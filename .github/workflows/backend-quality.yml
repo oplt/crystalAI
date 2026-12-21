@@ -1,0 +1,226 @@
+name: Backend quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: backend
+
+jobs:
+  static:
+    name: Ruff, Pyright, and architecture
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+
+      - name: Install locked backend dependencies
+        run: uv sync --locked --group dev --all-extras
+
+      - name: Verify development environment
+        run: |
+          uv run --no-sync python --version
+          uv run --no-sync ruff --version
+          uv run --no-sync pyright --version
+
+      - name: Ruff lint
+        run: uv run --no-sync ruff check .
+
+      - name: Ruff formatting
+        run: uv run --no-sync ruff format --check .
+
+      - name: Pyright type checking
+        run: uv run --no-sync pyright -p pyproject.toml
+
+      - name: Import architecture
+        run: uv run --no-sync lint-imports ../.importlinter --no-cache
+
+      - name: Route architecture
+        run: uv run --no-sync python scripts/check_architecture.py
+
+      - name: Detect unused backend code
+        run: uv run --no-sync vulture
+        continue-on-error: true
+
+      - name: Validate runtime OpenAPI
+        run: |
+          uv run --no-sync python scripts/export_openapi.py \
+            --profile runtime \
+            --output /tmp/runtime-openapi.json
+
+          uv run --no-sync python scripts/validate_openapi.py \
+            --input /tmp/runtime-openapi.json
+
+  tests-and-migrations:
+    name: PostgreSQL tests and migration validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: fullstack_blueprint
+          POSTGRES_PASSWORD: fullstack_blueprint
+          POSTGRES_DB: fullstack_blueprint
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fullstack_blueprint -d fullstack_blueprint"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgresql+asyncpg://fullstack_blueprint:fullstack_blueprint@127.0.0.1:5432/fullstack_blueprint
+      RAG_INTEGRATION_DATABASE_URL: postgresql+asyncpg://fullstack_blueprint:fullstack_blueprint@127.0.0.1:5432/fullstack_blueprint
+      MEMORY_INDEX_TEST_URL: postgresql+asyncpg://fullstack_blueprint:fullstack_blueprint@127.0.0.1:5432/memory_index_ci
+      REDIS_URL: redis://127.0.0.1:6379/0
+      JWT_SECRET: ci-only-ephemeral-secret-0123456789abcdef
+      JWT_ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: 15
+      REFRESH_TOKEN_EXPIRE_DAYS: 7
+      LOG_TO_FILE: false
+      HEALTH_READY_PUBLIC: true
+      COOKIE_SECURE: false
+      REQUIRE_EMAIL_VERIFICATION: false
+      CELERY_TASK_ALWAYS_EAGER: true
+      AI_ENABLED: false
+      RAG_ENABLED: false
+      MEMORY_ENABLED: false
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          version: "0.13.9"
+
+      - name: Install locked backend dependencies
+        run: uv sync --locked --group dev --all-extras
+
+      - name: Install audio inspection dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Apply migrations to disposable PostgreSQL
+        run: uv run --no-sync alembic upgrade head
+
+      - name: Check migration graph
+        run: uv run --no-sync alembic check
+
+      - name: Provision disposable memory index database
+        run: |
+          uv run --no-sync python - <<'PY'
+          import asyncio
+          import os
+
+          import asyncpg
+          from sqlalchemy.engine import make_url
+
+          async def provision():
+              url = make_url(os.environ["DATABASE_URL"])
+              admin = await asyncpg.connect(
+                  url.set(drivername="postgresql", database="postgres").render_as_string(False)
+              )
+              try:
+                  await admin.execute("CREATE DATABASE memory_index_ci")
+              finally:
+                  await admin.close()
+              memory_url = make_url(os.environ["MEMORY_INDEX_TEST_URL"])
+              database = await asyncpg.connect(
+                  memory_url.set(drivername="postgresql").render_as_string(False)
+              )
+              try:
+                  await database.execute("CREATE EXTENSION IF NOT EXISTS vector")
+              finally:
+                  await database.close()
+
+          asyncio.run(provision())
+          PY
+
+      - name: Run backend tests with coverage and JUnit output
+        run: |
+          rm -f .coverage coverage.xml test-results.xml
+          uv run --no-sync pytest tests \
+            --cov=. \
+            --cov-config=pyproject.toml \
+            --cov-branch \
+            --cov-report=term-missing \
+            --cov-report=xml:coverage.xml \
+            --junitxml=test-results.xml
+
+      - name: Verify memory PostgreSQL tests ran
+        run: |
+          uv run --no-sync python - <<'PY'
+          from xml.etree import ElementTree
+
+          expected = {
+              "test_candidate_index",
+              "test_entity_links",
+              "test_hybrid_search",
+              "test_lifecycle",
+              "test_native_provider",
+              "test_review_management",
+          }
+          cases = ElementTree.parse("test-results.xml").iter("testcase")
+          covered = set()
+          for case in cases:
+              classname = case.get("classname", "")
+              if not classname.startswith("tests.integration.memory."):
+                  continue
+              module = classname.rsplit(".", 1)[-1]
+              if module in expected:
+                  covered.add(module)
+                  if case.find("skipped") is not None:
+                      raise SystemExit(f"Memory PostgreSQL test skipped: {classname}.{case.get('name')}")
+          if missing := expected - covered:
+              raise SystemExit(f"Memory PostgreSQL tests not collected: {', '.join(sorted(missing))}")
+          PY
+
+      - name: Enforce application statement coverage
+        run: uv run --no-sync python scripts/check_coverage.py coverage.xml
+
+      - name: Upload backend reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: backend-quality-reports
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            backend/coverage.xml
+            backend/test-results.xml

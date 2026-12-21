@@ -1,0 +1,468 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fullstack-blueprint"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "starlette>=1.1.0",
+    "uvicorn[standard]",
+    "celery",
+    "sqlalchemy[asyncio]",
+    "asyncpg",
+    "alembic",
+    "redis",
+    "pydantic",
+    "pydantic-settings",
+    "pyjwt",
+    "passlib[argon2]",
+    "python-multipart",
+    "email-validator",
+    "httpx",
+    "aiosmtplib",
+    "pyotp",
+    "sentry-sdk",
+    "prometheus-client",
+    "opentelemetry-api",
+    "opentelemetry-sdk",
+    "opentelemetry-instrumentation-fastapi",
+    "opentelemetry-instrumentation-sqlalchemy",
+    "opentelemetry-exporter-otlp-proto-http",
+    "opentelemetry-exporter-otlp-proto-grpc",
+    "pgvector",
+    "cryptography>=43.0.0",
+    "tzdata>=2026.6",
+    "faster-whisper>=1.2.1",
+    "numpy>=1.24",
+    "grimp>=3.20",
+]
+
+[project.optional-dependencies]
+rag-security = ["clamd"]
+memory = ["mem0ai==2.2.1"]
+storage = ["boto3", "botocore"]
+rag = ["boto3", "botocore", "langchain-community", "pypdf", "python-docx", "tiktoken"]
+rag-eval = ["simplemma"]
+ai = ["pydantic-ai-slim[openai,anthropic]>=1.0"]
+agentic = [
+    "mcp>=1.30.0,<2",
+    "jsonschema>=4.26,<5",
+    "referencing",
+]
+durable = ["temporalio>=1.7"]
+# pip install -e ".[dev]" (CI / local). Keep in sync with [dependency-groups].dev.
+dev = [
+    "honcho>=2.0.0",
+    "import-linter>=2.3.0",
+    "openapi-spec-validator>=0.7.2",
+    "pip-audit>=2.9.0",
+    "pre-commit>=4.0.0",
+    "pyright>=1.1.390",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "pytest-cov>=6.0.0",
+    "ruff>=0.11.2",
+    "langchain-community",
+    "pypdf",
+    "python-docx",
+    "vulture>=2.16",
+    "defusedxml>=0.7.1",
+    "pytest-timeout>=2.4.0",
+    "pytest-benchmark>=5.3.1",
+    "hypothesis>=6.170.29",
+    "schemathesis>=4,<5",
+    "mutmut>=3.9,<4",
+]
+pdf = ["pymupdf>=1.24", "pypdf"]
+pdf-ocr = ["pymupdf>=1.24", "pypdf", "pillow>=10", "pytesseract>=0.3.13"]
+
+# Editable install lives in backend/, but import root is the repo package `backend.*`
+# (not sibling top-level api/core/db/...). Discover from parent so semantics stay clear.
+[tool.setuptools.package-dir]
+"" = ".."
+
+[tool.setuptools.packages.find]
+where = [".."]
+include = ["backend*"]
+exclude = [
+    "backend.alembic*",
+    "backend.tests*",
+    "backend.logs*",
+    "backend.scripts*",
+    "backend.*.tests*",
+    "backend.modules.*.tests*",
+    "backend.modules.*.*.tests*",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# Applied Alembic revisions are immutable history; keep their generated shape.
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 6
+max-branches = 12
+max-returns = 6
+max-statements = 50
+
+[tool.ruff.lint]
+select = [
+    "E", # Style
+    "F", # Python errors
+    "I", # Import sorting
+    "UP", # Modern Python
+    "B", # Potential bugs
+    "SIM", # Simplification
+    "C90", # Cyclomatic complexity
+    "PLR", # Structural complexity
+    "ARG", # Unused arguments
+    "S", # Security
+    "ASYNC", # Async correctness
+    "RUF", # Ruff-specific rules
+    "PERF", # Performance
+    "T20", # Print statements
+]
+extend-select = ["PL","B", "RET"]
+ignore = ["B008"]  # FastAPI Depends() in defaults
+# Turkish dotless i is intentional in multilingual RAG.
+allowed-confusables = ["ı"]
+
+[tool.ruff.lint.per-file-ignores]
+# Applied migration files are immutable history; their generated upgrade functions
+# and Alembic-template typing retain their original shape and line lengths.
+"alembic/versions/*.py" = ["E501", "I001", "PLR0915", "UP007", "UP035"]
+"alembic/env.py" = ["E402"]
+# Assertions and numeric fixtures are intentional in test code.
+"**/tests/**/*.py" = ["S101", "PLR2004"]
+"tests/benchmarks/rag/chunking_experiments.py" = ["T201"]
+"tests/benchmarks/rag/citation_entailment_experiment.py" = ["T201"]
+"tests/benchmarks/rag/rerank_experiments.py" = ["T201"]
+"tests/evaluations/rag/retrieval_eval.py" = ["T201"]
+"tests/benchmarks/rag/run_pgvector_load.py" = ["T201"]
+# This benchmark uses seeded pseudo-random vectors to make runs reproducible.
+"tests/benchmarks/rag/live_benchmark.py" = ["S311", "C901", "PLR0915"]
+# These are fake unusable hashes in one auth test fixture, not credentials.
+"tests/integration/rag/test_index_health.py" = ["S106"]
+"tests/integration/rag/test_answer_run.py" = ["S106"]
+"tests/integration/speech/test_transcription.py" = ["S106"]
+# Documented structural-complexity exceptions. These orchestration and
+# algorithmic modules intentionally coordinate many explicit inputs or long
+# staged pipelines (retrieval, ingestion, run finalization, provider adapters).
+# Keeping the parameters/steps explicit is clearer and safer than packing them
+# into untyped bags; decomposition is tracked separately. Only the structural
+# complexity rules are relaxed here, never correctness or security rules.
+"core/api_contracts.py" = ["PLR0913"]
+"core/audit/repository.py" = ["PLR0913"]
+"core/audit/request_logging.py" = ["PLR0913"]
+"core/cache.py" = ["C901"]
+"core/db/pool_observability.py" = ["C901"]
+"modules/agents/context.py" = ["PLR0913"]
+"modules/ai/speech/service.py" = ["PLR0913", "PLR0917"]
+"modules/speech/repository.py" = ["PLR0913"]
+"modules/speech/service.py" = ["C901", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
+"modules/speech/router.py" = ["C901", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
+"modules/speech/engine.py" = ["PLR0913", "PLR0917"]
+"modules/notes/service.py" = ["C901", "PLR0913"]
+"modules/notes/router.py" = ["PLR0913", "PLR0917"]
+"modules/meetings/service.py" = ["PLR0912", "PLR0913", "C901"]
+"modules/meetings/router.py" = ["PLR0913", "PLR0917"]
+"modules/agents/runtime.py" = ["C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
+"modules/agents/service.py" = ["PLR0913"]
+"modules/ai/document_service.py" = ["PLR0913"]
+"modules/ai/errors.py" = ["PLR0913"]
+"modules/ai/runs.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
+"modules/ai/streaming.py" = ["PLR0913"]
+"modules/ai/stream_routes.py" = ["C901", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
+"modules/ai/assistant.py" = ["PLR0913"]
+"modules/calendar/repository.py" = ["PLR0913", "PLR0917"]
+"modules/integrations/api_keys.py" = ["PLR0913"]
+"modules/integrations/storage.py" = ["PLR0913"]
+"modules/memory/cache.py" = ["PLR0913"]
+"modules/memory/config.py" = ["PLR0912"]
+"modules/memory/consolidation.py" = ["C901", "PLR0911"]
+"modules/memory/domain.py" = ["C901"]
+"modules/memory/entities.py" = ["C901", "PLR0912"]
+"modules/memory/extraction.py" = ["PLR0911"]
+"modules/memory/governance.py" = ["PLR0913"]
+"modules/memory/processing.py" = ["PLR0911", "PLR0913"]
+"modules/memory/provider.py" = ["C901", "PLR0913"]
+"modules/memory/repository.py" = ["PLR0913"]
+"modules/memory/service.py" = ["C901", "PLR0913"]
+"modules/notifications/repository.py" = ["PLR0913"]
+"modules/notifications/service.py" = ["PLR0913"]
+"modules/projects/repository.py" = ["PLR0913", "PLR0917"]
+"modules/rag/answers.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
+"modules/rag/embedding_cache.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
+"modules/rag/generation.py" = ["PLR0913"]
+"modules/rag/ingestion.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
+"modules/rag/parsers/pdf.py" = ["C901", "PLR0912", "PLR0915"]
+"modules/rag/prompt_context_service.py" = ["PLR0913"]
+"modules/rag/repository.py" = ["C901", "PLR0911", "PLR0912", "PLR0913"]
+"modules/rag/retrieval.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
+"modules/rag/retrieval_cache.py" = ["PLR0913"]
+"modules/rag/service.py" = ["PLR0913"]
+"modules/rag/storage.py" = ["C901", "PLR0913"]
+"tests/evaluations/rag/end_to_end_eval.py" = ["PLR0913"]
+"tests/evaluations/rag/metrics.py" = ["PLR0913"]
+"tests/benchmarks/rag/pgvector_benchmark.py" = ["C901", "PLR0913", "PLR0915"]
+"workers/async_dispatch.py" = ["PLR0913"]
+"workers/tasks.py" = ["PLR0913"]
+
+[dependency-groups]
+dev = [
+    "honcho>=2.0.0",
+    "import-linter>=2.3.0",
+    "openapi-spec-validator>=0.7.2",
+    "pip-audit>=2.9.0",
+    "pre-commit>=4.0.0",
+    "pyright>=1.1.390",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "pytest-cov>=6.0.0",
+    "ruff>=0.11.2",
+    "langchain-community",
+    "pypdf",
+    "python-docx",
+    "vulture>=2.16",
+    "memray>=1.21.0",
+    "opentelemetry-distro>=0.66b2",
+    "opentelemetry-instrumentation-fastapi>=0.66b2",
+    "deptry>=0.25.1",
+    "pylint>=4.1.4",
+    "defusedxml>=0.7.1",
+    "pytest-timeout>=2.4.0",
+    "pytest-benchmark>=5.3.1",
+    "hypothesis>=6.170.29",
+    "schemathesis>=4,<5",
+    "mutmut>=3.9,<4",
+    "pytest-queryguard>=1.1.0",
+]
+
+[tool.uv]
+# Wait for newly published packages to settle before resolving them.
+exclude-newer = "7 days"
+# Reviewed cooldown exceptions: dev-only Memray and the LangSmith/meteorjson
+# releases replacing vulnerable orjson (PYSEC-2026-4403 through 4406).
+exclude-newer-package = { memray = "2026-11-28T23:59:59Z", langsmith = "2026-12-10T23:59:59Z", meteorjson = "2026-12-10T23:59:59Z" }
+package = true
+default-groups = ["dev"]
+required-version = ">=0.13.9"
+
+[tool.pytest.ini_options]
+faulthandler_timeout = 30
+timeout = 120
+timeout_method = "signal"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "--import-mode=importlib",
+]
+asyncio_mode = "strict"
+asyncio_debug = true
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = [
+    # A converted dispatch function that is called without ``await`` only
+    # surfaces as a garbage-collection warning. Fail the suite instead.
+    "error:coroutine .* was never awaited:RuntimeWarning",
+    "error::ResourceWarning",
+    "error::pytest.PytestUnraisableExceptionWarning",
+]
+markers = [
+    "unit: isolated in-process tests",
+    "integration: requires disposable services",
+    "contract: public interface compatibility regression",
+    "architecture: module boundary and registration regression",
+    "postgres: requires PostgreSQL",
+    "redis: requires Redis",
+    "ffmpeg: requires ffmpeg/ffprobe",
+    "migration: migration regression",
+    "worker: real worker regression",
+    "security: authorization and security regression",
+    "rag: AI and RAG regression",
+    "evaluation: AI quality evaluation",
+    "production: production configuration regression",
+    "slow: extended-running regression",
+    "benchmark: performance measurement",
+    "external: requires an external provider or service",
+    "tenant_isolation",
+    "auth_security",
+    "csrf_cors",
+    "rate_limits",
+    "connection_leaks",
+    "worker_retries",
+    "prompt_injection",
+    "tool_authorization",
+    "document_isolation",
+    "memory_isolation",
+    "malformed_ingestion",
+    "provider_resilience",
+    "embedding_compatibility",
+    "ai_cost_controls",
+    "answer_quality: answer quality evaluation",
+]
+queryguard_mode = "fail"
+queryguard_repeat_threshold = 5
+queryguard_index_check = true
+
+[tool.coverage.run]
+branch = true
+source = ["backend"]
+relative_files = true
+
+omit = [
+    "*/alembic/*",
+    "*/scripts/*",
+    "*/tests/*",
+    "*/test_*.py",
+    "*/conftest.py",
+    "*/__pycache__/*",
+]
+
+[tool.coverage.report]
+exclude_also = [
+    "if TYPE_CHECKING:",
+]
+
+skip_covered = true
+show_missing = true
+precision = 2
+
+[tool.pyright]
+include = ["."]
+venvPath = "."
+venv = ".venv"
+exclude = [
+    "**/__pycache__",
+    ".venv",
+    "**/tests",
+    "tests/rag",
+    "alembic/versions",
+]
+extraPaths = [".."]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+reportMissingTypeStubs = "none"
+reportUnknownMemberType = "none"
+reportUnknownVariableType = "none"
+reportUnknownArgumentType = "none"
+reportUnknownParameterType = "none"
+reportMissingImports = "error"
+reportOptionalMemberAccess = "error"
+reportOptionalSubscript = "error"
+reportArgumentType = "error"
+reportReturnType = "error"
+
+[tool.vulture]
+paths = ["."]
+exclude = [
+    "*/.venv/*",
+    "*/__pycache__/*",
+    "*/alembic/versions/*",
+]
+min_confidence = 60
+sort_by_size = true
+
+[tool.deptry]
+known_first_party = ["backend"]
+optional_dependencies_dev_groups = ["dev"]
+# Documented runtime/optional exceptions:
+# - docling is an optional parser imported lazily and validated at startup.
+# - python-multipart, email-validator and tzdata are runtime plugins used by
+#   FastAPI/pydantic/zoneinfo without a direct import.
+# - simplemma powers the offline multilingual evaluation tests.
+# - defusedxml/openapi-spec-validator/pytest are used by developer CLI scripts.
+per_rule_ignores = { DEP001 = ["docling"], DEP002 = ["python-multipart", "email-validator", "tzdata", "simplemma"], DEP004 = ["defusedxml", "openapi_spec_validator", "pytest"] }
+
+
+[tool.importlinter]
+root_package = "backend"
+include_external_packages = false
+exclude_type_checking_imports = false
+
+[[tool.importlinter.contracts]]
+name = "Business modules must not depend on API composition"
+type = "forbidden"
+source_modules = ["backend.modules"]
+forbidden_modules = ["backend.api"]
+
+[[tool.importlinter.contracts]]
+name = "Core must not depend on business modules"
+type = "forbidden"
+source_modules = ["backend.core"]
+forbidden_modules = ["backend.modules"]
+
+[[tool.importlinter.contracts]]
+name = "Production modules must not depend on test or offline evaluation code"
+type = "forbidden"
+source_modules = ["backend.modules"]
+forbidden_modules = ["backend.tests"]
+
+[[tool.importlinter.contracts]]
+name = "AI providers must not depend on routing"
+type = "forbidden"
+source_modules = ["backend.modules.ai.providers"]
+forbidden_modules = [
+    "backend.modules.ai.routing",
+    "backend.modules.ai.router",
+    "backend.modules.ai.run_routes",
+]
+
+# Pylint: complementary design and architecture analysis.
+
+[tool.pylint.main]
+ignore = [
+    ".venv",
+    "tests",
+    "alembic",
+    "migrations",
+    "__pycache__",
+]
+
+[tool.pylint.messages_control]
+disable = ["all"]
+enable = [
+    # Cyclic imports are intentionally localized with function-scoped imports
+    # (annotated ``# noqa: PLC0415``); Pylint cannot see the runtime break.
+    "too-many-ancestors",
+    "too-many-instance-attributes",
+    "too-many-public-methods",
+    "too-many-locals",
+    "too-many-boolean-expressions",
+    "too-many-nested-blocks",
+    "inconsistent-return-statements",
+]
+
+# Structural thresholds reflect the current documented baseline: SQLAlchemy
+# models mirror wide tables (largest model has 64 columns), and orchestration
+# services keep staged pipeline state explicit instead of in untyped bags.
+[tool.pylint.design]
+max-parents = 8
+max-attributes = 65
+max-public-methods = 55
+max-locals = 90
+max-bool-expr = 8
+
+[tool.pylint.refactoring]
+max-nested-blocks = 4
+
+[tool.pylint.similarities]
+min-similarity-lines = 6
+ignore-comments = true
+ignore-docstrings = true
+ignore-imports = true
+ignore-signatures = true
+
+[tool.pylint.reports]
+reports = false
+score = false
