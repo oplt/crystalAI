@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 PROBLEM_JSON_MEDIA_TYPE = "application/problem+json"
-PROBLEM_TYPE_BASE = "https://fullstack-blueprint.dev/problems"
+PROBLEM_TYPE_BASE = "https://crystalai.dev/problems"
 
 
 class ProblemDetails(BaseModel):

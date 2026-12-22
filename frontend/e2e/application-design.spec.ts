@@ -48,8 +48,8 @@ test.describe("application responsive design", () => {
             const { context, page } = await authenticatedPage(browser);
             for (const theme of ["light", "dark"] as const) {
                 await page.addInitScript(({ theme }) => {
-                    localStorage.setItem("fullstack-blueprint.theme", JSON.stringify({ colorMode: theme }));
-                    localStorage.setItem("fullstack-blueprint.language", "nl");
+                    localStorage.setItem("crystalai.theme", JSON.stringify({ colorMode: theme }));
+                    localStorage.setItem("crystalai.language", "nl");
                 }, { theme });
                 for (const viewport of viewports) {
                     await page.setViewportSize(viewport);

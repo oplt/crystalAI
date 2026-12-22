@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-const meta = { title: "Blueprint/Foundations/Design tokens", tags: ["autodocs"] } satisfies Meta;
+const meta = { title: "crystalai/Foundations/Design tokens", tags: ["autodocs"] } satisfies Meta;
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const SemanticTokens: Story = {

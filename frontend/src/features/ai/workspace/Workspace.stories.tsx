@@ -20,7 +20,7 @@ const messages: AiMessage[] = [
     },
 ];
 const meta = {
-    title: "Blueprint/AI workspace",
+    title: "crystalai/AI workspace",
     component: ConversationHistory,
     tags: ["autodocs"],
     parameters: { layout: "fullscreen" },

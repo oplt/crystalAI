@@ -16,6 +16,7 @@ const MeetingsPage = lazy(() => import("../features/meetings/MeetingsPage"));
 const MeetingDetailPage = lazy(() => import("../features/meetings/MeetingDetailPage"));
 const ProjectsPage = lazy(() => import("../features/projects/ProjectsPage"));
 const ProjectDetailPage = lazy(() => import("../features/projects/ProjectDetailPage"));
+const CrystalPage = lazy(() => import("../features/crystal/CrystalPage"));
 const IntegrationsPage = lazy(() => import("../features/integrations/IntegrationsPage"));
 const ProfilePage = lazy(() => import("../features/identity/ProfilePage"));
 const NotificationsPage = lazy(() => import("../features/notifications/NotificationsPage"));
@@ -67,6 +68,7 @@ const MANAGED_ROUTES: ManagedRoute[] = [
     { path: ROUTES.meeting, Component: MeetingDetailPage },
     { path: ROUTES.projects, Component: ProjectsPage },
     { path: ROUTES.project, Component: ProjectDetailPage },
+    { path: ROUTES.crystal, Component: CrystalPage },
     {
         path: ROUTES.observability,
         adminOnly: true,

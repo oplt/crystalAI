@@ -1,4 +1,4 @@
-# Blueprint frontend
+# crystalai frontend
 
 Branding and application configuration live in [`docs/frontend/CONFIGURATION.md`](../docs/frontend/CONFIGURATION.md). Use `AppProviders`' `configuration` prop for generated overrides.
 

@@ -6,7 +6,7 @@ import { EmptyState } from "../Feedback";
 import { ErrorState } from "../Feedback";
 import { LoadingState } from "../Feedback";
 
-const meta = { title: "Blueprint/UI/Feedback states", component: LoadingState, tags: ["autodocs"] } satisfies Meta<
+const meta = { title: "crystalai/UI/Feedback states", component: LoadingState, tags: ["autodocs"] } satisfies Meta<
     typeof LoadingState
 >;
 export default meta;

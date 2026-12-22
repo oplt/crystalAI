@@ -120,7 +120,7 @@ export default function VerifyEmailPage() {
     const [resending, setResending] = useState(false);
     const [resendError, setResendError] = useState("");
     const verificationToken = useRef<string | null>(null);
-    const appName = "Fullstack Blueprint";
+    const appName = "CrystalAI";
 
     useEffect(() => {
         if (!token) {

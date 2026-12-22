@@ -27,7 +27,7 @@ const chartData = [
 const chartSeries = [{ dataKey: "count", label: "Count" }];
 
 const meta = {
-    title: "Blueprint/Design contracts",
+    title: "crystalai/Design contracts",
     parameters: { layout: "fullscreen" },
 } satisfies Meta;
 export default meta;

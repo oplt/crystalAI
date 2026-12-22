@@ -1,9 +1,9 @@
-const CSRF_COOKIE_NAME = import.meta.env.VITE_CSRF_COOKIE_NAME || "blueprint_csrf";
+const CSRF_COOKIE_NAME = import.meta.env.VITE_CSRF_COOKIE_NAME || "crystalai_csrf";
 const CSRF_HEADER_NAME = import.meta.env.VITE_CSRF_HEADER_NAME || "X-CSRF-Token";
 const API_BASE = import.meta.env.VITE_API_BASE ?? "/api/v1";
 
 let refreshPromise: Promise<boolean> | null = null;
-const REFRESH_LOCK_NAME = "blueprint-auth-refresh";
+const REFRESH_LOCK_NAME = "crystalai-auth-refresh";
 let authGeneration = 0;
 let logoutInProgress = false;
 const SESSION_PROBE_TTL_MS = 10_000;

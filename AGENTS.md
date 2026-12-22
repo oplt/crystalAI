@@ -2,9 +2,6 @@
 
 ## Architecture
 
-- This repository is a reusable modular FastAPI/React monolith.
-- Preserve optional AI, agents, RAG, memory and calendar capabilities and their feature gates across API, UI, routes and background operations.
-- Use `backend/modules/projects` and the task CRUD flow as references for new domain features.
 - The backend owns business rules, authorization and API contracts. Projects and memberships define tenancy boundaries.
 - Preserve the reusable template structure and supported deployment configurations.
 - Reuse existing patterns, dependencies and infrastructure. Do not introduce competing frameworks, persistence layers or services without a concrete need.
@@ -30,31 +27,7 @@
 6. Fix failures caused by the task and rerun checks invalidated by subsequent changes. Report unrelated pre-existing failures without expanding scope unless requested.
 7. Stop when the requested work is complete and sufficiently validated.
 
-### Select Checks by Change Type
 
-| Change | Validation |
-| --- | --- |
-| Documentation or comments only | No application tests unless executable examples or configuration are affected. |
-| Isolated backend logic | Focused pytest, changed-file Ruff checks. |
-| Isolated frontend logic | Focused Vitest, changed-file ESLint and formatting checks. |
-| Shared code or interfaces | Affected consumer tests and relevant type checks. |
-| UI, layout or theme | Relevant component tests, design checks and browser/accessibility checks as warranted. |
-| API contract | Relevant contract tests, generated API synchronization and affected consumer checks. |
-| Database schema or persistence | Relevant migration or integration tests against disposable services. |
-| Authentication, authorization or tenancy | Relevant security and integration regression tests. |
-| AI, agents, RAG or memory | Affected deterministic tests; relevant quality or adversarial evaluations when behavior changes. |
-| Infrastructure, dependencies or performance | Relevant build, dependency, security or performance checks. |
-
-### Direct Commands
-
-Use existing installed tools. Examples from the repository root:
-
-- Backend tests: `backend/.venv/bin/python -m pytest -c backend/pyproject.toml <test-path>`
-- Python lint: `backend/.venv/bin/ruff check <changed-python-files>`
-- Python formatting: `backend/.venv/bin/ruff format --check <changed-python-files>`
-- Frontend tests: `cd frontend && npm test -- <test-path>`
-- Frontend lint: `cd frontend && ./node_modules/.bin/eslint <changed-files>`
-- Frontend formatting: `cd frontend && ./node_modules/.bin/prettier --check <changed-files>`
 
 Paths must be selected for the actual change. Do not omit a required path filter or substitute an unfiltered full-suite command.
 

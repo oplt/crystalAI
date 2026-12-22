@@ -77,13 +77,13 @@ jobs:
       postgres:
         image: pgvector/pgvector:pg16
         env:
-          POSTGRES_USER: fullstack_blueprint
-          POSTGRES_PASSWORD: fullstack_blueprint
-          POSTGRES_DB: fullstack_blueprint
+          POSTGRES_USER: crystal
+          POSTGRES_PASSWORD: 123456
+          POSTGRES_DB: crystal
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U fullstack_blueprint -d fullstack_blueprint"
+          --health-cmd "pg_isready -U crystal -d crystal"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
@@ -100,9 +100,9 @@ jobs:
 
     env:
       APP_ENV: test
-      DATABASE_URL: postgresql+asyncpg://fullstack_blueprint:fullstack_blueprint@127.0.0.1:5432/fullstack_blueprint
-      RAG_INTEGRATION_DATABASE_URL: postgresql+asyncpg://fullstack_blueprint:fullstack_blueprint@127.0.0.1:5432/fullstack_blueprint
-      MEMORY_INDEX_TEST_URL: postgresql+asyncpg://fullstack_blueprint:fullstack_blueprint@127.0.0.1:5432/memory_index_ci
+      DATABASE_URL: postgresql+asyncpg://crystal:123456@127.0.0.1:5432/crystal
+      RAG_INTEGRATION_DATABASE_URL: postgresql+asyncpg://crystal:123456@127.0.0.1:5432/crystal
+      MEMORY_INDEX_TEST_URL: postgresql+asyncpg://crystal:123456@127.0.0.1:5432/memory_index_ci
       REDIS_URL: redis://127.0.0.1:6379/0
       JWT_SECRET: ci-only-ephemeral-secret-0123456789abcdef
       JWT_ALGORITHM: HS256

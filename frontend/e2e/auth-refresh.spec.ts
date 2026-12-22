@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("tabs sharing a cookie jar reuse the completed refresh", async ({ browser }, testInfo) => {
     const baseURL = String(testInfo.project.use.baseURL ?? "http://127.0.0.1:5173");
     const context = await browser.newContext();
-    await context.addCookies([{ name: "blueprint_csrf", value: "initial", url: baseURL }]);
+    await context.addCookies([{ name: "crystalai_csrf", value: "initial", url: baseURL }]);
 
     let activeSession = false;
     let refreshCount = 0;
@@ -24,7 +24,7 @@ test("tabs sharing a cookie jar reuse the completed refresh", async ({ browser }
             activeSession = true;
             return route.fulfill({
                 status: 204,
-                headers: { "Set-Cookie": "blueprint_csrf=rotated; Path=/; SameSite=Lax" },
+                headers: { "Set-Cookie": "crystalai_csrf=rotated; Path=/; SameSite=Lax" },
             });
         }
         if (pathname.endsWith("/projects") || pathname.endsWith("/notifications")) {

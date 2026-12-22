@@ -1,4 +1,4 @@
-export const THEME_PREFERENCES_STORAGE_KEY = "fullstack-blueprint.theme";
+export const THEME_PREFERENCES_STORAGE_KEY = "crystalai.theme";
 export type ColorMode = "light" | "dark" | "system";
 export type ThemePreferences = { colorMode: ColorMode };
 

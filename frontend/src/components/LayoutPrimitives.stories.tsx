@@ -10,7 +10,7 @@ import { StatCard } from "./Metrics";
 import { ResponsiveCardGrid } from "./Section";
 
 const meta = {
-    title: "Blueprint/Layout primitives",
+    title: "crystalai/Layout primitives",
     parameters: { layout: "fullscreen" },
 } satisfies Meta;
 export default meta;

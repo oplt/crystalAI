@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 const meta = {
-    title: "Blueprint/Design system/Typography",
+    title: "crystalai/Design system/Typography",
     tags: ["autodocs"],
     parameters: { layout: "padded" },
 } satisfies Meta;
@@ -27,7 +27,7 @@ export const Scale: Story = {
 export const LongContent: Story = {
     render: () => (
         <p className="max-w-prose">
-            Blueprint typography is designed for sustained reading. This fixture intentionally contains a longer
+            crystalai typography is designed for sustained reading. This fixture intentionally contains a longer
             paragraph so wrapping, line height, contrast, and dark-mode surfaces can be reviewed at desktop and mobile
             widths without a backend or generated content.
         </p>

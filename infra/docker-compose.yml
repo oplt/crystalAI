@@ -98,11 +98,11 @@ services:
   postgres:
     image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg18}
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-fullstack_blueprint}
-      POSTGRES_USER: ${POSTGRES_USER:-fullstack_blueprint}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fullstack_blueprint}
+      POSTGRES_DB: ${POSTGRES_DB:-crystal}
+      POSTGRES_USER: ${POSTGRES_USER:-crystal}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-123456}
     ports:
-      - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:${POSTGRES_DATA_MOUNT:-/var/lib/postgresql}
     healthcheck:
@@ -124,7 +124,7 @@ services:
   prometheus:
     image: prom/prometheus:v3.5.0
     ports:
-      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+      - "127.0.0.1:${PROMETHEUS_PORT:-19090}:9090"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -141,9 +141,9 @@ services:
   tempo:
     image: grafana/tempo:2.8.2
     ports:
-      - "127.0.0.1:${TEMPO_PORT:-3200}:3200"
+      - "127.0.0.1:${TEMPO_PORT:-13200}:3200"
       - "127.0.0.1:${TEMPO_OTLP_GRPC_PORT:-4317}:4317"
-      - "127.0.0.1:${TEMPO_OTLP_HTTP_PORT:-4318}:4318"
+      - "127.0.0.1:${TEMPO_OTLP_HTTP_PORT:-14318}:4318"
     volumes:
       - ./observability/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
     tmpfs:
@@ -160,7 +160,7 @@ services:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
     ports:
-      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+      - "127.0.0.1:${GRAFANA_PORT:-13000}:3000"
     volumes:
       - grafana_data:/var/lib/grafana
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -202,7 +202,7 @@ services:
       dockerfile: infra/backend.Dockerfile
     environment:
       APP_ENV: ${APP_ENV:-dev}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fullstack_blueprint}:${POSTGRES_PASSWORD:-fullstack_blueprint}@postgres:5432/${POSTGRES_DB:-fullstack_blueprint}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crystalai}:${POSTGRES_PASSWORD:-crystalai}@postgres:5432/${POSTGRES_DB:-crystalai}
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me-32-characters}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
@@ -224,7 +224,7 @@ services:
     environment:
       <<: [*messaging-environment, *memory-environment]
       APP_ENV: ${APP_ENV:-dev}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fullstack_blueprint}:${POSTGRES_PASSWORD:-fullstack_blueprint}@postgres:5432/${POSTGRES_DB:-fullstack_blueprint}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crystalai}:${POSTGRES_PASSWORD:-crystalai}@postgres:5432/${POSTGRES_DB:-crystalai}
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me-32-characters}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
@@ -253,7 +253,7 @@ services:
     environment:
       <<: *db-budget-environment
       APP_ENV: ${APP_ENV:-dev}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fullstack_blueprint}:${POSTGRES_PASSWORD:-fullstack_blueprint}@postgres:5432/${POSTGRES_DB:-fullstack_blueprint}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crystalai}:${POSTGRES_PASSWORD:-crystalai}@postgres:5432/${POSTGRES_DB:-crystalai}
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me-32-characters}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
@@ -327,7 +327,7 @@ services:
     environment:
       <<: [*messaging-environment, *memory-environment]
       APP_ENV: ${APP_ENV:-dev}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-fullstack_blueprint}:${POSTGRES_PASSWORD:-fullstack_blueprint}@postgres:5432/${POSTGRES_DB:-fullstack_blueprint}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crystal}:${POSTGRES_PASSWORD:-123456}@postgres:5432/${POSTGRES_DB:-crystal}
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me-32-characters}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}

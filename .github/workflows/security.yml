@@ -28,10 +28,10 @@ jobs:
         run: uv sync --locked --all-extras
         working-directory: backend
       - name: Export the locked dependency graph
-        run: uv export --locked --all-extras --no-emit-project --output-file /tmp/blueprint-requirements.txt >/dev/null
+        run: uv export --locked --all-extras --no-emit-project --output-file /tmp/crystalai-requirements.txt >/dev/null
         working-directory: backend
       - name: Audit Python dependencies
-        run: uv run pip-audit --strict --cache-dir /tmp/blueprint-pip-audit-cache --requirement /tmp/blueprint-requirements.txt
+        run: uv run pip-audit --strict --cache-dir /tmp/crystalai-pip-audit-cache --requirement /tmp/crystalai-requirements.txt
         working-directory: backend
 
   secrets:

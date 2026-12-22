@@ -4,7 +4,7 @@ The supported integration is a personal, administrator-curated, read-only MCP
 client. It uses the shared AI gateway, agent runtime, typed tool registry,
 integration credential store, processing policies, and audit events. OAuth,
 organization-owned accounts, external writes, resources/prompts, and an inbound
-Blueprint MCP server are not implemented. See the [implementation status](../../../docs/architecture/mcp-decisions.md).
+crystalai MCP server are not implemented. See the [implementation status](../../../docs/architecture/mcp-decisions.md).
 
 ## Configuration
 
@@ -193,7 +193,7 @@ require disposable PostgreSQL/pgvector.
 
 ## Inbound MCP status
 
-Blueprint does not expose an authenticated inbound MCP server. The existing
+crystalai does not expose an authenticated inbound MCP server. The existing
 FastMCP fixture is local test-only ASGI protocol coverage and is never mounted
 as an application route. Inbound MCP requires a separate product use case,
 verified issuer/audience/token scopes, a default-off deployment flag, isolated

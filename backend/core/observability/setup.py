@@ -32,7 +32,7 @@ def env_str(name: str, default: str) -> str:
 @dataclass(frozen=True)
 class ObservabilityConfig:
     enabled: bool = True
-    service_name: str = "fullstack-blueprint"
+    service_name: str = "crystalai"
     environment: str = "local"
     otlp_endpoint: str = "http://localhost:4318"
     otlp_protocol: str = "http/protobuf"

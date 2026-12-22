@@ -1,4 +1,4 @@
-import { AudioLines, Bot, FolderKanban, LayoutDashboard, ShieldCheck } from "lucide-react";
+import { AudioLines, Bot, FolderKanban, LayoutDashboard, ScanEye, ShieldCheck } from "lucide-react";
 
 import { ROUTES } from "../routes";
 import type { NavigationGroupId, NavigationItem } from "./types";
@@ -26,6 +26,14 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
         icon: FolderKanban,
         group: "workspace",
         order: 20,
+    },
+    {
+        id: "crystal",
+        labelKey: "sidebar.crystal",
+        path: ROUTES.crystal,
+        icon: ScanEye,
+        group: "workspace",
+        order: 25,
     },
     {
         id: "meetings",

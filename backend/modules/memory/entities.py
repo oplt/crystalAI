@@ -62,8 +62,8 @@ TECHNOLOGY_ALIASES: Final[dict[str, str]] = {
 
 # Multi-word canonical entities are matched before single tokens.
 _MULTI_WORD_ALIASES: Final[dict[str, str]] = {
-    "fullstack blueprint": "Fullstack Blueprint",
-    "full stack blueprint": "Fullstack Blueprint",
+    "crystalai": "CrystalAI",
+    "crystalai": "CrystalAI",
     "tailwind css": "Tailwind CSS",
     "next js": "Next.js",
     "shadcn ui": "shadcn/ui",

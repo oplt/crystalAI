@@ -100,7 +100,7 @@ describe("conversation store helpers", () => {
     });
 
     it("builds user-scoped storage keys", () => {
-        expect(storageKeyForUser("user/one")).toBe("blueprint:ai-chat:v1:user%2Fone");
+        expect(storageKeyForUser("user/one")).toBe("crystalai:ai-chat:v1:user%2Fone");
         expect(storageKeyForUser(null)).toBeNull();
     });
 

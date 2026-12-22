@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const story = "blueprint-design-contracts--gallery";
-const extendedStory = "blueprint-design-contracts--extended";
+const story = "crystalai-design-contracts--gallery";
+const extendedStory = "crystalai-design-contracts--extended";
 
 async function openStory(page: Page, viewport = { width: 1280, height: 900 }, storyId = story) {
     await page.setViewportSize(viewport);

@@ -42,7 +42,7 @@ export default function AuthHomePage() {
     const [mode, setMode] = useState<Mode>("signIn");
     const [successMsg, setSuccessMsg] = useState("");
 
-    const appName = "Fullstack Blueprint";
+    const appName = "CrystalAI";
     const coreDomainPlural = "projects";
 
     const domainName = coreDomainPlural.toLowerCase();

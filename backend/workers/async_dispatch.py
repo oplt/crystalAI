@@ -57,7 +57,7 @@ class _WorkerAsyncRuntime:
         self._redis = create_redis_client()
         self._startup_error: BaseException | None = None
         self._jobs: Queue[tuple[Coroutine[Any, Any, Any], Future[Any], str | None] | None] = Queue()
-        self._thread = Thread(target=self._run, name="blueprint-worker-async", daemon=True)
+        self._thread = Thread(target=self._run, name="crystalai-worker-async", daemon=True)
         self._thread.start()
         self._ready.wait()
         if self._startup_error is not None:
@@ -183,7 +183,7 @@ def _eager_executor_for_settings() -> tuple[ThreadPoolExecutor, BoundedSemaphore
             pending = max(workers, settings.EAGER_BACKGROUND_MAX_PENDING)
             _eager_executor = ThreadPoolExecutor(
                 max_workers=workers,
-                thread_name_prefix="blueprint-eager",
+                thread_name_prefix="crystalai-eager",
             )
             _eager_slots = BoundedSemaphore(pending)
         if _eager_slots is None:

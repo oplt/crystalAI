@@ -13,7 +13,7 @@ function UploadStory() {
     );
 }
 
-const meta = { title: "Blueprint/UI/Forms", component: Input, tags: ["autodocs"] } satisfies Meta<typeof Input>;
+const meta = { title: "crystalai/UI/Forms", component: Input, tags: ["autodocs"] } satisfies Meta<typeof Input>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 export const Fields: Story = {

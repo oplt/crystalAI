@@ -1,8 +1,8 @@
-# Fullstack Blueprint — Design System
+# CrystalAI — Design System
 
 ## Design System Architecture
 
-This document is the authoritative UI design specification for Fullstack Blueprint. Geist by Vercel is the visual reference, not a required runtime font or UI framework. The marketing examples below describe the visual language for optional public-facing pages; application components follow the same foundations without requiring those pages to exist.
+This document is the authoritative UI design specification for CrystalAI. Geist by Vercel is the visual reference, not a required runtime font or UI framework. The marketing examples below describe the visual language for optional public-facing pages; application components follow the same foundations without requiring those pages to exist.
 
 ### Source of Truth
 
@@ -46,7 +46,7 @@ Surfaces barely lift. In light mode, cards are white (`{colors.canvas-elevated}`
 
 ## Colors
 
-> Visual references from the original specification: Vercel’s home page, AI Gateway page, customers page and pricing page. Values below define the blueprint’s own design contract, including light and dark application themes.
+> Visual references from the original specification: Vercel’s home page, AI Gateway page, customers page and pricing page. Values below define the crystalai’s own design contract, including light and dark application themes.
 
 ### Brand & Accent
 - **Ink** (`{colors.primary}` / `--foreground` — #171717): the brand's defining near-black. Headings, primary CTA fill, logo, and the darkest text tier. Paired with `{colors.on-primary}` (white).

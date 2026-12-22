@@ -7,7 +7,7 @@ import { useAuth } from "@/features/identity/authContext";
 export const MAX_CHATS = 10;
 export const MAX_MESSAGES = 40;
 const MAX_STORED_LENGTH = 1_000_000;
-const STORAGE_PREFIX = "blueprint:ai-chat:v1:";
+const STORAGE_PREFIX = "crystalai:ai-chat:v1:";
 
 const storedMessage = z.object({
     id: z.string().min(1),

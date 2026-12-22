@@ -14,7 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 import { LineChartCard } from "./charts";
 
 const meta = {
-    title: "Blueprint/Validation/Design system",
+    title: "crystalai/Validation/Design system",
     parameters: { layout: "fullscreen", a11y: { test: "error" } },
 } satisfies Meta;
 export default meta;

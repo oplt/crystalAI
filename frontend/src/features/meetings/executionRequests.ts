@@ -1,7 +1,7 @@
 import { ApiError } from "@/lib/api";
 import type { useMeetingActions } from "./useMeetingActions";
 
-const EXECUTION_REQUEST_PREFIX = "blueprint:meeting-execution:v1";
+const EXECUTION_REQUEST_PREFIX = "crystalai:meeting-execution:v1";
 
 function executionStorageKey(meetingId: string, signature: string) {
     return `${EXECUTION_REQUEST_PREFIX}:${meetingId}:${signature}`;

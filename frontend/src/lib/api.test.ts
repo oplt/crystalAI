@@ -5,7 +5,7 @@ import { ApiError, apiFetch, apiFetchStream, bumpAuthGeneration } from "@/lib/ap
 describe("apiFetch", () => {
     afterEach(() => {
         bumpAuthGeneration();
-        document.cookie = "blueprint_csrf=; Max-Age=0; Path=/";
+        document.cookie = "crystalai_csrf=; Max-Age=0; Path=/";
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
@@ -131,7 +131,7 @@ describe("apiFetch", () => {
     });
 
     it("refreshes an expired session before sending a write, without replaying it", async () => {
-        document.cookie = "blueprint_csrf=token; Path=/";
+        document.cookie = "crystalai_csrf=token; Path=/";
         const fetchMock = vi.fn().mockImplementation(async (url: string) => {
             if (url.endsWith("/auth/me")) return new Response(null, { status: 401 });
             if (url.endsWith("/auth/refresh")) return new Response(null, { status: 204 });
@@ -146,12 +146,12 @@ describe("apiFetch", () => {
                 "/api/v1/projects",
             ]);
         } finally {
-            document.cookie = "blueprint_csrf=; Max-Age=0; Path=/";
+            document.cookie = "crystalai_csrf=; Max-Age=0; Path=/";
         }
     });
 
     it("shares a brief successful session probe across writes and rechecks after expiry", async () => {
-        document.cookie = "blueprint_csrf=token; Path=/";
+        document.cookie = "crystalai_csrf=token; Path=/";
         let now = 0;
         vi.spyOn(performance, "now").mockImplementation(() => now);
         const fetchMock = vi.fn(
@@ -169,7 +169,7 @@ describe("apiFetch", () => {
     });
 
     it("uses a successful bootstrap session check for the first write", async () => {
-        document.cookie = "blueprint_csrf=token; Path=/";
+        document.cookie = "crystalai_csrf=token; Path=/";
         const fetchMock = vi.fn(async (url: string) =>
             url.endsWith("/auth/me") ? Response.json({ id: "user-1" }) : new Response(null, { status: 204 }),
         );
@@ -182,7 +182,7 @@ describe("apiFetch", () => {
     });
 
     it("shares a probe without letting one cancelled write cancel another", async () => {
-        document.cookie = "blueprint_csrf=token; Path=/";
+        document.cookie = "crystalai_csrf=token; Path=/";
         let releaseProbe = () => {};
         const probeBarrier = new Promise<void>((resolve) => {
             releaseProbe = resolve;
@@ -211,21 +211,21 @@ describe("apiFetch", () => {
     });
 
     it("rechecks when another tab rotates the CSRF cookie", async () => {
-        document.cookie = "blueprint_csrf=token0; Path=/";
+        document.cookie = "crystalai_csrf=token0; Path=/";
         const fetchMock = vi.fn(
             async (url: string) => new Response(null, { status: url.endsWith("/auth/me") ? 200 : 204 }),
         );
         vi.stubGlobal("fetch", fetchMock);
 
         await apiFetch("/projects", { method: "POST" });
-        document.cookie = "blueprint_csrf=token1; Path=/";
+        document.cookie = "crystalai_csrf=token1; Path=/";
         await apiFetch("/projects", { method: "POST" });
 
         expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/auth/me"))).toHaveLength(2);
     });
 
     it("does not send a write when the CSRF context changes during its probe", async () => {
-        document.cookie = "blueprint_csrf=token0; Path=/";
+        document.cookie = "crystalai_csrf=token0; Path=/";
         let releaseProbe = () => {};
         const probeBarrier = new Promise<void>((resolve) => {
             releaseProbe = resolve;
@@ -238,7 +238,7 @@ describe("apiFetch", () => {
         const write = apiFetch("/projects", { method: "POST" });
         try {
             await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-            document.cookie = "blueprint_csrf=token1; Path=/";
+            document.cookie = "crystalai_csrf=token1; Path=/";
             releaseProbe();
             await expect(write).rejects.toMatchObject({ name: "AbortError" });
             expect(fetchMock).toHaveBeenCalledOnce();
@@ -248,7 +248,7 @@ describe("apiFetch", () => {
     });
 
     it("never replays a rejected write and invalidates a cached probe", async () => {
-        document.cookie = "blueprint_csrf=token; Path=/";
+        document.cookie = "crystalai_csrf=token; Path=/";
         let writes = 0;
         const fetchMock = vi.fn(async (url: string) => {
             if (url.endsWith("/auth/me")) return new Response(null, { status: 200 });
@@ -266,7 +266,7 @@ describe("apiFetch", () => {
     });
 
     it("does not send a waiting write after logout changes the identity generation", async () => {
-        document.cookie = "blueprint_csrf=token; Path=/";
+        document.cookie = "crystalai_csrf=token; Path=/";
         let releaseProbe = () => {};
         const probeBarrier = new Promise<void>((resolve) => {
             releaseProbe = resolve;
@@ -319,7 +319,7 @@ describe("apiFetch", () => {
     });
 
     it("does not refresh an anonymous session without a CSRF cookie", async () => {
-        document.cookie = "blueprint_csrf=; Max-Age=0; Path=/";
+        document.cookie = "crystalai_csrf=; Max-Age=0; Path=/";
         const fetchMock = vi.fn(async () => Response.json({ detail: "Authentication required" }, { status: 401 }));
         vi.stubGlobal("fetch", fetchMock);
 
@@ -330,7 +330,7 @@ describe("apiFetch", () => {
     });
 
     it("refreshes an expired session during bootstrap when the CSRF cookie exists", async () => {
-        document.cookie = "blueprint_csrf=token; Path=/";
+        document.cookie = "crystalai_csrf=token; Path=/";
         const fetchMock = vi
             .fn()
             .mockResolvedValueOnce(new Response(null, { status: 401 }))
@@ -342,12 +342,12 @@ describe("apiFetch", () => {
             await expect(apiFetch("/auth/me")).resolves.toEqual({ id: "user-1" });
             expect(fetchMock.mock.calls.filter(([url]) => url === "/api/v1/auth/refresh")).toHaveLength(1);
         } finally {
-            document.cookie = "blueprint_csrf=; Max-Age=0; Path=/";
+            document.cookie = "crystalai_csrf=; Max-Age=0; Path=/";
         }
     });
 
     it("does not probe /auth/me again before refreshing an expired bootstrap session", async () => {
-        document.cookie = "blueprint_csrf=token; Path=/";
+        document.cookie = "crystalai_csrf=token; Path=/";
         const fetchMock = vi
             .fn()
             .mockResolvedValueOnce(new Response(null, { status: 401 }))
@@ -363,7 +363,7 @@ describe("apiFetch", () => {
                 "/api/v1/auth/me",
             ]);
         } finally {
-            document.cookie = "blueprint_csrf=; Max-Age=0; Path=/";
+            document.cookie = "crystalai_csrf=; Max-Age=0; Path=/";
         }
     });
 
@@ -392,14 +392,14 @@ describe("apiFetch", () => {
     });
 
     it.each(["bad%zz", "%0A"])("handles an invalid csrf cookie (%s) using the server response", async (cookie) => {
-        document.cookie = "blueprint_csrf=" + cookie;
+        document.cookie = "crystalai_csrf=" + cookie;
         const fetchMock = vi.fn().mockResolvedValue(new Response('{"detail":"Invalid CSRF token"}', { status: 403 }));
         vi.stubGlobal("fetch", fetchMock);
         try {
             await expect(apiFetch("/projects", { method: "POST" })).rejects.toMatchObject({ status: 403 });
             expect(fetchMock.mock.calls[0][1].headers.has("X-CSRF-Token")).toBe(false);
         } finally {
-            document.cookie = "blueprint_csrf=; Max-Age=0";
+            document.cookie = "crystalai_csrf=; Max-Age=0";
         }
     });
 
@@ -428,17 +428,17 @@ describe("apiFetch", () => {
                 rotations.push(new Headers(options.headers).get("X-CSRF-Token") ?? "");
                 if (rotations.length === 1) await first;
                 sessionActive = true;
-                document.cookie = "blueprint_csrf=token1";
+                document.cookie = "crystalai_csrf=token1";
             }
             return new Response(null, { status: 204 });
         });
-        document.cookie = "blueprint_csrf=token0";
+        document.cookie = "crystalai_csrf=token0";
         try {
             const requests = Promise.all([apiFetch("/projects"), otherTab.apiFetch("/notifications")]);
             await vi.waitFor(() => expect(acquire).toHaveBeenCalledTimes(2));
             expect(acquire.mock.calls.map(([name]) => name)).toEqual([
-                "blueprint-auth-refresh",
-                "blueprint-auth-refresh",
+                "crystalai-auth-refresh",
+                "crystalai-auth-refresh",
             ]);
             expect(rotations).toEqual(["token0"]);
             releaseFirst();
@@ -446,7 +446,7 @@ describe("apiFetch", () => {
             expect(rotations).toEqual(["token0"]);
         } finally {
             releaseFirst();
-            document.cookie = "blueprint_csrf=; Max-Age=0";
+            document.cookie = "crystalai_csrf=; Max-Age=0";
         }
     });
 
@@ -553,14 +553,14 @@ describe("apiFetch", () => {
                 if (attempt <= 2) await refreshBarrier;
                 if (attempt === 1) {
                     sessionActive = true;
-                    document.cookie = "blueprint_csrf=token1";
+                    document.cookie = "crystalai_csrf=token1";
                     return new Response(null, { status: 204 });
                 }
                 return new Response(null, { status: 401 });
             }
             return new Response('{"ok":true}', { headers: { "Content-Type": "application/json" } });
         });
-        document.cookie = "blueprint_csrf=token0";
+        document.cookie = "crystalai_csrf=token0";
 
         await expect(Promise.all([apiFetch("/projects"), otherTab.apiFetch("/notifications")])).resolves.toEqual([
             { ok: true },

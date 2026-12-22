@@ -11,6 +11,7 @@ export const ROUTES = {
     meetings: "/meetings",
     meeting: "/meetings/:meetingId",
     projects: "/projects",
+    crystal: "Crystal",
     project: "/projects/:projectId",
     ai: "/ai",
     aiModels: "/ai/models",

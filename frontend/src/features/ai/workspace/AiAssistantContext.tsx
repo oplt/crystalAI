@@ -50,7 +50,7 @@ type AssistantContextValue = Readonly<{
     consumeRequestedChat: () => void;
 }>;
 
-const STORAGE_KEY = "blueprint.assistant.context-enabled";
+const STORAGE_KEY = "crystalai.assistant.context-enabled";
 const EMPTY_RESOURCES: ResourceContext = {};
 
 const AiAssistantContext = createContext<AssistantContextValue | null>(null);

@@ -4,10 +4,10 @@ import { extname, join, resolve } from "node:path";
 
 const dist = resolve(process.cwd(), "dist");
 const budgets = {
-    totalGzip: Number(process.env.BLUEPRINT_BUNDLE_MAX_GZIP ?? 1_200_000),
-    javascriptGzip: Number(process.env.BLUEPRINT_JS_MAX_GZIP ?? 400_000),
-    cssGzip: Number(process.env.BLUEPRINT_CSS_MAX_GZIP ?? 35_000),
-    assetCount: Number(process.env.BLUEPRINT_MAX_ASSET_COUNT ?? 60),
+    totalGzip: Number(process.env.crystalai_BUNDLE_MAX_GZIP ?? 1_200_000),
+    javascriptGzip: Number(process.env.crystalai_JS_MAX_GZIP ?? 400_000),
+    cssGzip: Number(process.env.crystalai_CSS_MAX_GZIP ?? 35_000),
+    assetCount: Number(process.env.crystalai_MAX_ASSET_COUNT ?? 60),
 };
 
 if (!statSync(dist, { throwIfNoEntry: false })) {

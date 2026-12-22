@@ -34,7 +34,7 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
         env_ignore_empty=True,
     )
-    APP_NAME: str = "Fullstack Blueprint"
+    APP_NAME: str = "CrystalAI"
     APP_ENV: str = "dev"
     # Containerized deployments must listen on the container interface.
     APP_HOST: str = "0.0.0.0"  # noqa: S104
@@ -102,7 +102,7 @@ class Settings(BaseSettings):
     CELERY_SPEECH_TRANSCRIBE_QUEUE: str = "speech-transcribe"
     CELERY_SPEECH_MEETINGS_QUEUE: str = "speech-meetings"
     CELERY_MEETING_ANALYSIS_QUEUE: str = "meeting-analysis"
-    CELERY_BROKER_KEY_PREFIX: str = Field(default="fullstack-blueprint:", min_length=1)
+    CELERY_BROKER_KEY_PREFIX: str = Field(default="crystalai:", min_length=1)
     CELERY_MEETING_ANALYSIS_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=5, le=300)
     CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=10)
     CELERY_CONCURRENCY: int = Field(default=2, ge=1)
@@ -127,9 +127,9 @@ class Settings(BaseSettings):
     COOKIE_SAMESITE: str = "lax"
     COOKIE_DOMAIN: str | None = None
     ADMIN_SIGNUP_INVITE_CODE: str = ""
-    ACCESS_COOKIE_NAME: str = "blueprint_access"
-    REFRESH_COOKIE_NAME: str = "blueprint_refresh"
-    CSRF_COOKIE_NAME: str = "blueprint_csrf"
+    ACCESS_COOKIE_NAME: str = "crystalai_access"
+    REFRESH_COOKIE_NAME: str = "crystalai_refresh"
+    CSRF_COOKIE_NAME: str = "crystalai_csrf"
     CSRF_HEADER_NAME: str = "X-CSRF-Token"
     PUBLIC_RATE_LIMIT_REQUESTS: int = 120
     PUBLIC_RATE_LIMIT_WINDOW_SECONDS: int = 60
@@ -230,7 +230,7 @@ class Settings(BaseSettings):
     PROMETHEUS_METRICS_ENABLED: bool = True
     PROMETHEUS_METRICS_PATH: str = "/metrics"
     OTEL_METRICS_EXPORTER: str = "none"
-    OTEL_SERVICE_NAME: str = "fullstack-blueprint"
+    OTEL_SERVICE_NAME: str = "crystalai"
     OTEL_EXPORTER_OTLP_ENDPOINT: str = ""
     OTEL_EXPORTER_OTLP_PROTOCOL: str = "http/protobuf"
     OTEL_TRACES_EXPORTER: str = "none"
@@ -459,7 +459,7 @@ class Settings(BaseSettings):
     MEM0_OSS_EMBEDDER_BASE_URL: str = ""
     MEM0_OSS_VECTOR_STORE_PROVIDER: str = "qdrant"
     MEM0_OSS_VECTOR_STORE_CONFIG_JSON: str = ""
-    MEM0_OSS_COLLECTION_NAME: str = "blueprint_memory"
+    MEM0_OSS_COLLECTION_NAME: str = "crystalai_memory"
     MEM0_OSS_EMBEDDING_DIMENSIONS: int = 0
     MEMORY_ENABLED: bool = False
     MEMORY_WRITE_ENABLED: bool = True

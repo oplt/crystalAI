@@ -26,7 +26,7 @@ export type ApplicationConfigurationInput = Partial<ApplicationConfiguration>;
 
 export function createApplicationConfiguration(input: ApplicationConfigurationInput = {}): ApplicationConfiguration {
     return {
-        appName: input.appName ?? "Fullstack Blueprint",
+        appName: input.appName ?? "CrystalAI",
         branding: input.branding ?? {},
         defaultLanguage: input.defaultLanguage ?? "en",
         layoutVariants: input.layoutVariants ?? {},

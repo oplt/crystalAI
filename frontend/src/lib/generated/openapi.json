@@ -14942,7 +14942,7 @@
       "accessCookie": {
         "description": "HttpOnly access cookie for the configured deployment.",
         "in": "cookie",
-        "name": "blueprint_access",
+        "name": "crystalai_access",
         "type": "apiKey"
       },
       "csrfToken": {
@@ -14955,7 +14955,7 @@
   },
   "info": {
     "description": "Versioned modular-monolith API. Authentication uses the configured access cookie and state-changing cookie requests require the CSRF header.",
-    "title": "Fullstack Blueprint",
+    "title": "Crystal AI",
     "version": "1.0.0"
   },
   "openapi": "3.1.0",
@@ -14966,7 +14966,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -14977,7 +14977,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15019,7 +15019,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15030,7 +15030,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15108,7 +15108,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15119,7 +15119,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15166,7 +15166,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15177,7 +15177,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15224,7 +15224,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15235,7 +15235,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15283,7 +15283,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15294,7 +15294,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15350,7 +15350,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15361,7 +15361,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15432,7 +15432,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15443,7 +15443,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15495,7 +15495,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15506,7 +15506,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15563,7 +15563,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15574,7 +15574,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15628,7 +15628,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15639,7 +15639,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15696,7 +15696,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15707,7 +15707,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15779,7 +15779,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15790,7 +15790,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15837,7 +15837,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15848,7 +15848,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15911,7 +15911,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15922,7 +15922,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -15976,7 +15976,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -15987,7 +15987,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16071,7 +16071,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -16082,7 +16082,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16144,7 +16144,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -16155,7 +16155,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16214,7 +16214,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -16225,7 +16225,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16261,7 +16261,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -16272,7 +16272,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16320,7 +16320,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -16331,7 +16331,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16388,7 +16388,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -16399,7 +16399,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16460,7 +16460,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -16471,7 +16471,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16507,7 +16507,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -16518,7 +16518,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16575,7 +16575,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -16586,7 +16586,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16666,7 +16666,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -16677,7 +16677,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16722,7 +16722,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -16733,7 +16733,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16790,7 +16790,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -16801,7 +16801,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16872,7 +16872,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -16883,7 +16883,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16921,7 +16921,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -16932,7 +16932,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -16993,7 +16993,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17004,7 +17004,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -17040,7 +17040,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17051,7 +17051,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -17108,7 +17108,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17119,7 +17119,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -17199,7 +17199,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17210,7 +17210,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -17255,7 +17255,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17266,7 +17266,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -17332,7 +17332,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17343,7 +17343,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -17425,7 +17425,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17436,7 +17436,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -17474,7 +17474,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17485,7 +17485,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -17560,7 +17560,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17571,7 +17571,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -17618,7 +17618,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17629,7 +17629,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -17700,7 +17700,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17711,7 +17711,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -17747,7 +17747,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17758,7 +17758,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -17824,7 +17824,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17835,7 +17835,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -17889,7 +17889,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17900,7 +17900,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -17980,7 +17980,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -17991,7 +17991,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -18036,7 +18036,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -18047,7 +18047,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -18104,7 +18104,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -18115,7 +18115,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -18179,7 +18179,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -18190,7 +18190,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -18262,7 +18262,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -18273,7 +18273,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -18343,7 +18343,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_refresh",
+            "name": "crystalai_refresh",
             "required": false,
             "schema": {
               "anyOf": [
@@ -18354,7 +18354,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Refresh"
+              "title": "crystalai Refresh"
             }
           }
         ],
@@ -18385,7 +18385,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -18396,7 +18396,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -18434,7 +18434,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -18445,7 +18445,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -18486,7 +18486,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -18497,7 +18497,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -18535,7 +18535,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -18546,7 +18546,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -18587,7 +18587,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_refresh",
+            "name": "crystalai_refresh",
             "required": false,
             "schema": {
               "anyOf": [
@@ -18598,7 +18598,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Refresh"
+              "title": "crystalai Refresh"
             }
           }
         ],
@@ -18863,7 +18863,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -18874,7 +18874,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -18910,7 +18910,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -18921,7 +18921,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -18992,7 +18992,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19003,7 +19003,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -19039,7 +19039,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19050,7 +19050,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -19107,7 +19107,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19118,7 +19118,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -19165,7 +19165,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19176,7 +19176,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -19247,7 +19247,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19258,7 +19258,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -19294,7 +19294,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19305,7 +19305,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -19362,7 +19362,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19373,7 +19373,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -19411,7 +19411,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19422,7 +19422,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -19479,7 +19479,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19490,7 +19490,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -19544,7 +19544,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19555,7 +19555,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -19613,7 +19613,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19624,7 +19624,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -19701,7 +19701,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19712,7 +19712,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -19776,7 +19776,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19787,7 +19787,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -19848,7 +19848,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19859,7 +19859,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -19932,7 +19932,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -19943,7 +19943,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -20016,7 +20016,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20027,7 +20027,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -20084,7 +20084,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20095,7 +20095,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -20151,7 +20151,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20162,7 +20162,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -20265,7 +20265,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20276,7 +20276,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -20339,7 +20339,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20350,7 +20350,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -20406,7 +20406,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20417,7 +20417,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -20513,7 +20513,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20524,7 +20524,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -20587,7 +20587,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20598,7 +20598,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -20671,7 +20671,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20682,7 +20682,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -20745,7 +20745,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20756,7 +20756,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -20819,7 +20819,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20830,7 +20830,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -20894,7 +20894,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -20905,7 +20905,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -21003,7 +21003,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -21014,7 +21014,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -21066,7 +21066,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -21077,7 +21077,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -21150,7 +21150,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -21161,7 +21161,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -21215,7 +21215,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -21226,7 +21226,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -21289,7 +21289,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -21300,7 +21300,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -21373,7 +21373,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -21384,7 +21384,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -21451,7 +21451,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -21462,7 +21462,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -21539,7 +21539,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -21550,7 +21550,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -21627,7 +21627,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -21638,7 +21638,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -21720,7 +21720,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -21731,7 +21731,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -21804,7 +21804,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -21815,7 +21815,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -21876,7 +21876,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -21887,7 +21887,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -21950,7 +21950,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -21961,7 +21961,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -22033,7 +22033,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -22044,7 +22044,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -22116,7 +22116,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -22127,7 +22127,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -22191,7 +22191,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -22202,7 +22202,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -22265,7 +22265,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -22276,7 +22276,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -22349,7 +22349,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -22360,7 +22360,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -22427,7 +22427,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -22438,7 +22438,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -22511,7 +22511,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -22522,7 +22522,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -22595,7 +22595,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -22606,7 +22606,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -22669,7 +22669,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -22680,7 +22680,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -22743,7 +22743,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -22754,7 +22754,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -22909,7 +22909,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -22920,7 +22920,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -22956,7 +22956,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -22967,7 +22967,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23038,7 +23038,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23049,7 +23049,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23087,7 +23087,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23098,7 +23098,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23146,7 +23146,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23157,7 +23157,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23204,7 +23204,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23215,7 +23215,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23256,7 +23256,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23267,7 +23267,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23340,7 +23340,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23351,7 +23351,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23389,7 +23389,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23400,7 +23400,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23463,7 +23463,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23474,7 +23474,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23547,7 +23547,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23558,7 +23558,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23638,7 +23638,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23649,7 +23649,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23712,7 +23712,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23723,7 +23723,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23770,7 +23770,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23781,7 +23781,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23823,7 +23823,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23834,7 +23834,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23890,7 +23890,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23901,7 +23901,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23933,7 +23933,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23944,7 +23944,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -23983,7 +23983,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -23994,7 +23994,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -24056,7 +24056,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -24067,7 +24067,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -24108,7 +24108,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -24119,7 +24119,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -24177,7 +24177,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -24188,7 +24188,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -24229,7 +24229,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -24240,7 +24240,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -24281,7 +24281,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -24292,7 +24292,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -24350,7 +24350,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -24361,7 +24361,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -24409,7 +24409,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -24420,7 +24420,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -24466,7 +24466,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -24477,7 +24477,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -24525,7 +24525,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -24536,7 +24536,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -24707,7 +24707,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -24718,7 +24718,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -24755,7 +24755,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -24766,7 +24766,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -24824,7 +24824,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -24835,7 +24835,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -24883,7 +24883,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -24894,7 +24894,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -24943,7 +24943,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -24954,7 +24954,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -25016,7 +25016,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -25027,7 +25027,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -25083,7 +25083,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -25094,7 +25094,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -25133,7 +25133,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -25144,7 +25144,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -25192,7 +25192,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -25203,7 +25203,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -25235,7 +25235,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -25246,7 +25246,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -25289,7 +25289,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -25300,7 +25300,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -25604,7 +25604,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -25615,7 +25615,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -25667,7 +25667,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -25678,7 +25678,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -25751,7 +25751,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -25762,7 +25762,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -25850,7 +25850,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -25861,7 +25861,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -25924,7 +25924,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -25935,7 +25935,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -25989,7 +25989,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26000,7 +26000,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26061,7 +26061,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26072,7 +26072,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26145,7 +26145,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26156,7 +26156,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26219,7 +26219,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26230,7 +26230,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26293,7 +26293,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26304,7 +26304,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26379,7 +26379,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26390,7 +26390,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26457,7 +26457,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26468,7 +26468,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26539,7 +26539,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26550,7 +26550,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26588,7 +26588,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26599,7 +26599,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26637,7 +26637,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26648,7 +26648,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26684,7 +26684,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26695,7 +26695,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26743,7 +26743,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26754,7 +26754,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26794,7 +26794,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26805,7 +26805,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26836,7 +26836,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26847,7 +26847,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26885,7 +26885,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26896,7 +26896,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26934,7 +26934,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26945,7 +26945,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -26985,7 +26985,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -26996,7 +26996,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27053,7 +27053,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27064,7 +27064,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27111,7 +27111,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27122,7 +27122,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27171,7 +27171,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27182,7 +27182,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27239,7 +27239,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27250,7 +27250,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27298,7 +27298,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27309,7 +27309,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27345,7 +27345,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27356,7 +27356,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27404,7 +27404,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27415,7 +27415,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27444,7 +27444,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27455,7 +27455,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27526,7 +27526,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27537,7 +27537,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27573,7 +27573,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27584,7 +27584,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27641,7 +27641,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27652,7 +27652,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27722,7 +27722,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27733,7 +27733,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27789,7 +27789,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27800,7 +27800,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27847,7 +27847,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27858,7 +27858,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27915,7 +27915,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -27926,7 +27926,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -27996,7 +27996,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28007,7 +28007,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28052,7 +28052,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28063,7 +28063,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28120,7 +28120,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28131,7 +28131,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28197,7 +28197,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28208,7 +28208,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28255,7 +28255,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28266,7 +28266,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28314,7 +28314,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28325,7 +28325,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28412,7 +28412,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28423,7 +28423,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28461,7 +28461,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28472,7 +28472,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28529,7 +28529,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28540,7 +28540,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28578,7 +28578,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28589,7 +28589,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28672,7 +28672,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28683,7 +28683,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28756,7 +28756,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28767,7 +28767,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28814,7 +28814,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28825,7 +28825,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28872,7 +28872,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28883,7 +28883,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28944,7 +28944,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -28955,7 +28955,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -28993,7 +28993,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29004,7 +29004,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -29052,7 +29052,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29063,7 +29063,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -29111,7 +29111,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29122,7 +29122,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -29158,7 +29158,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29169,7 +29169,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -29217,7 +29217,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29228,7 +29228,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -29268,7 +29268,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29279,7 +29279,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -29336,7 +29336,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29347,7 +29347,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -29385,7 +29385,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29396,7 +29396,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -29469,7 +29469,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29480,7 +29480,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -29534,7 +29534,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29545,7 +29545,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -29680,7 +29680,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29691,7 +29691,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -29743,7 +29743,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29754,7 +29754,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -29827,7 +29827,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29838,7 +29838,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -29892,7 +29892,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29903,7 +29903,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -29966,7 +29966,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -29977,7 +29977,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -30066,7 +30066,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -30077,7 +30077,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -30140,7 +30140,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -30151,7 +30151,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -30216,7 +30216,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -30227,7 +30227,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -30300,7 +30300,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -30311,7 +30311,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -30395,7 +30395,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -30406,7 +30406,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -30479,7 +30479,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -30490,7 +30490,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -30551,7 +30551,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -30562,7 +30562,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -30651,7 +30651,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -30662,7 +30662,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -30723,7 +30723,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -30734,7 +30734,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -30772,7 +30772,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -30783,7 +30783,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -30819,7 +30819,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -30830,7 +30830,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -30878,7 +30878,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -30889,7 +30889,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -30930,7 +30930,7 @@
         "parameters": [
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -30941,7 +30941,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -30992,7 +30992,7 @@
           },
           {
             "in": "cookie",
-            "name": "blueprint_access",
+            "name": "crystalai_access",
             "required": false,
             "schema": {
               "anyOf": [
@@ -31003,7 +31003,7 @@
                   "type": "null"
                 }
               ],
-              "title": "Blueprint Access"
+              "title": "crystalai Access"
             }
           }
         ],
@@ -31105,6 +31105,6 @@
       }
     }
   },
-  "x-blueprint-api-version": "v1",
-  "x-blueprint-contract-version": "v1"
+  "x-crystalai-api-version": "v1",
+  "x-crystalai-contract-version": "v1"
 }

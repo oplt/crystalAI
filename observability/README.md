@@ -85,7 +85,7 @@ To enable backend instrumentation and the frontend status page, set:
 ```dotenv
 OBSERVABILITY_ENABLED=true
 PROMETHEUS_METRICS_ENABLED=true
-OTEL_SERVICE_NAME=fullstack-blueprint
+OTEL_SERVICE_NAME=crystalai
 OTEL_TRACES_EXPORTER=otlp
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf

@@ -6,7 +6,7 @@ from backend.core.observability.logging import setup_logging
 setup_logging()
 
 celery_app = Celery(
-    "fullstack_blueprint",
+    "crystalai",
     broker=settings.celery_broker_url,
     backend=settings.celery_result_backend,
     include=["backend.workers.tasks"],

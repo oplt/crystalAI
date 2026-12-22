@@ -93,7 +93,7 @@ export default function ResetPasswordPage() {
     const token = useOneTimeAuthToken() ?? "";
     const [done, setDone] = useState(false);
     const [serverError, setServerError] = useState("");
-    const appName = "Fullstack Blueprint";
+    const appName = "CrystalAI";
 
     const {
         register,

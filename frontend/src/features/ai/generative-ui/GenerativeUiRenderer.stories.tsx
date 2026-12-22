@@ -4,7 +4,7 @@ import { GenerativeUiRenderer } from "./GenerativeUiRenderer";
 import { generativeUiExamples } from "./examples";
 
 const meta = {
-    title: "Blueprint/AI/Generative UI",
+    title: "crystalai/AI/Generative UI",
     component: GenerativeUiRenderer,
     tags: ["autodocs"],
     parameters: { layout: "fullscreen" },

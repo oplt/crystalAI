@@ -15,7 +15,7 @@ const columns = [
     helper.accessor("value", { header: "Value" }),
 ];
 const meta = {
-    title: "Blueprint/Business/Data table",
+    title: "crystalai/Business/Data table",
     component: AdvancedDataTable,
     tags: ["autodocs"],
     args: { columns, data: rows, ariaLabel: "Projects table" },

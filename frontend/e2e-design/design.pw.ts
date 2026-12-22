@@ -1,8 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-const galleryStory = "blueprint-validation-design-system--gallery";
-const overlayStory = "blueprint-validation-design-system--nested-overlay";
+const galleryStory = "crystalai-validation-design-system--gallery";
+const overlayStory = "crystalai-validation-design-system--nested-overlay";
 async function openStory(page: Page, story: string, theme: "light" | "dark" = "light") {
     await page.goto(`/iframe.html?id=${story}&viewMode=story&globals=theme:${theme}`);
     await page.locator("#storybook-root").waitFor();

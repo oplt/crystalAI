@@ -8,7 +8,7 @@ const items = [
     { label: "Settings", path: "/settings", icon: Settings },
 ];
 const meta = {
-    title: "Blueprint/Navigation",
+    title: "crystalai/Navigation",
     tags: ["autodocs"],
     parameters: { layout: "fullscreen", viewport: { defaultViewport: "responsive" } },
 } satisfies Meta;
@@ -19,7 +19,7 @@ export const Responsive: Story = {
         <MemoryRouter initialEntries={["/dashboard"]}>
             <div className="flex min-h-72 w-full border border-border bg-card">
                 <aside className="hidden w-56 border-r p-3 sm:block">
-                    <p className="mb-3 px-3 font-semibold">Blueprint</p>
+                    <p className="mb-3 px-3 font-semibold">crystalai</p>
                     <nav aria-label="Main navigation" className="flex flex-col gap-1">
                         {items.map(({ label, path, icon: Icon }) => (
                             <NavLink

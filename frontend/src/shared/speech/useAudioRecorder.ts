@@ -9,7 +9,7 @@ const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
 const STOP_WATCHDOG_MS = 5_000;
 const CHUNK_MS = 1_000;
 const RECOVERY_TTL_MS = 24 * 60 * 60 * 1_000;
-const DB_NAME = "blueprint-speech-recovery";
+const DB_NAME = "crystalai-speech-recovery";
 const STORE = "audio-checkpoints";
 
 /** Supply an authenticated user/workspace scope; omit for private, memory-only capture. */

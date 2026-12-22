@@ -61,10 +61,10 @@ test.describe("authenticated AI flow", () => {
 
     test("ask via agent run API after document ingest", async ({ browser }) => {
         const context = await createAuthenticatedContext(browser);
-        const csrfToken = (await context.cookies()).find((cookie) => cookie.name === (process.env.E2E_CSRF_COOKIE ?? "blueprint_csrf"))?.value;
+        const csrfToken = (await context.cookies()).find((cookie) => cookie.name === (process.env.E2E_CSRF_COOKIE ?? "crystalai_csrf"))?.value;
 
         const headers = csrfToken ? { "X-CSRF-Token": csrfToken, Origin: frontendOrigin } : undefined;
-        const content = `Blueprint stores violet notebooks in the supply cabinet. Reference ${randomUUID()}.`;
+        const content = `crystalai stores violet notebooks in the supply cabinet. Reference ${randomUUID()}.`;
         const upload = await context.request.post(`${apiBaseUrl}/api/v1/ai/documents`, {
             headers,
             data: { title: `Notebook ${randomUUID()}`, content, content_type: "text/plain" },

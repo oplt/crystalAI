@@ -73,7 +73,7 @@ function emit(name: WebVitalName, value: number, options: WebVitalsOptions) {
         navigationId: typeof performance !== "undefined" ? performance.timeOrigin.toString() : undefined,
     };
     options.onMetric?.(metric);
-    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("blueprint:web-vital", { detail: metric }));
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("crystalai:web-vital", { detail: metric }));
 }
 
 /** Observe browser vitals without adding a telemetry vendor or sending sensitive data. */

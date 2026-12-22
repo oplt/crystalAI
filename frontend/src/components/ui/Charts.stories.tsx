@@ -11,7 +11,7 @@ const series = [
     { dataKey: "failures", label: "Failures" },
 ];
 const meta = {
-    title: "Blueprint/Business/Charts",
+    title: "crystalai/Business/Charts",
     component: LineChartCard,
     tags: ["autodocs"],
     parameters: { layout: "fullscreen" },

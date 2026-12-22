@@ -81,8 +81,8 @@ export default defineConfig({
                           maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
                       },
                       manifest: {
-                          name: "Fullstack Blueprint",
-                          short_name: "Blueprint",
+                          name: "CrystalAI",
+                          short_name: "crystalai",
                           description: "Fullstack application workspace",
                           theme_color: readCssToken("primary"),
                           background_color: readCssToken("background"),

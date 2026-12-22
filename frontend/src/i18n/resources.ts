@@ -1,7 +1,7 @@
 export const resources = {
     en: {
         translation: {
-            app: { name: "Fullstack Blueprint" },
+            app: { name: "CrystalAI" },
             navigation: {
                 dashboard: "Dashboard",
                 projects: "Projects",
@@ -50,6 +50,7 @@ export const resources = {
             sidebar: {
                 overview: "Overview",
                 projects: "Projects",
+                crystal: "Crystal",
                 calendar: "Calendar",
                 meetings: "Meetings",
                 aiStudio: "AI Studio",
@@ -230,6 +231,7 @@ export const resources = {
             sidebar: {
                 overview: "Overzicht",
                 projects: "Projecten",
+                crystal: "Crystal",
                 calendar: "Kalender",
                 meetings: "Besprechungen",
                 aiStudio: "AI Studio",
@@ -408,6 +410,7 @@ export const resources = {
             sidebar: {
                 overview: "Vue d’ensemble",
                 projects: "Projets",
+                crystal: "Crystal",
                 calendar: "Calendrier",
                 meetings: "Réunions",
                 aiStudio: "Studio IA",

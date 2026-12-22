@@ -21,7 +21,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /app/backend/.venv /app/backend/.venv
 COPY backend /app/backend
-RUN groupadd --gid 10001 blueprint && useradd --uid 10001 --gid 10001 --create-home blueprint && chown 10001:10001 /app
+RUN groupadd --gid 10001 crystalai && useradd --uid 10001 --gid 10001 --create-home crystalai && chown 10001:10001 /app
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

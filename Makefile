@@ -250,13 +250,13 @@ $(process_helpers); pg=; redis=; app_pid=; worker_pid=; api_container=; net=; cl
 }; trap cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; \
 docker_host=$${DOCKER_HOST:-}; if [[ -n $${DOCKER_CONTEXT:-} || -z $$docker_host ]]; then docker_host=$$(docker context inspect --format '{{.Endpoints.docker.Host}}'); fi; \
 [[ $$docker_host == unix://* ]] || { echo 'ERROR: Disposable loopback tests require a local Unix-socket Docker daemon' >&2; exit 2; }; \
-pg=$$(docker run --rm -d -e POSTGRES_USER=blueprint_test -e POSTGRES_PASSWORD=ephemeral_test_only -e POSTGRES_DB=blueprint_test -p 127.0.0.1::5432 "$(POSTGRES_TEST_IMAGE)"); \
+pg=$$(docker run --rm -d -e POSTGRES_USER=crystalai_test -e POSTGRES_PASSWORD=ephemeral_test_only -e POSTGRES_DB=crystalai_test -p 127.0.0.1::5432 "$(POSTGRES_TEST_IMAGE)"); \
 redis=$$(docker run --rm -d -p 127.0.0.1::6379 "$(REDIS_TEST_IMAGE)"); \
 pg_port=$$(docker port "$$pg" 5432/tcp | awk -F: 'NR==1 {print $$NF}'); redis_port=$$(docker port "$$redis" 6379/tcp | awk -F: 'NR==1 {print $$NF}'); \
 [[ $$pg_port =~ ^[0-9]+$$ && $$redis_port =~ ^[0-9]+$$ ]]; \
-end=$$((SECONDS+90)); ready=0; while ((SECONDS<end)); do if timeout 5 docker exec "$$pg" pg_isready -h 127.0.0.1 -U blueprint_test -d blueprint_test >/dev/null 2>&1 && timeout 5 docker exec "$$redis" redis-cli ping | grep -qx PONG; then ready=1; break; fi; sleep 1; done; \
+end=$$((SECONDS+90)); ready=0; while ((SECONDS<end)); do if timeout 5 docker exec "$$pg" pg_isready -h 127.0.0.1 -U crystalai_test -d crystalai_test >/dev/null 2>&1 && timeout 5 docker exec "$$redis" redis-cli ping | grep -qx PONG; then ready=1; break; fi; sleep 1; done; \
 if ((!ready)); then docker logs "$$pg" >&2 || true; docker logs "$$redis" >&2 || true; echo 'ERROR: Disposable services did not become ready' >&2; exit 1; fi; \
-export APP_ENV=test DATABASE_URL="postgresql+asyncpg://blueprint_test:ephemeral_test_only@127.0.0.1:$$pg_port/blueprint_test" REDIS_URL="redis://127.0.0.1:$$redis_port/0"; \
+export APP_ENV=test DATABASE_URL="postgresql+asyncpg://crystalai_test:ephemeral_test_only@127.0.0.1:$$pg_port/crystalai_test" REDIS_URL="redis://127.0.0.1:$$redis_port/0"; \
 export JWT_SECRET=$$("$(BACKEND_PYTHON)" -c 'import secrets; print(secrets.token_urlsafe(48))') JWT_ALGORITHM=HS256 ACCESS_TOKEN_EXPIRE_MINUTES=15 REFRESH_TOKEN_EXPIRE_DAYS=7 LOG_TO_FILE=false; \
 export CELERY_TASK_ALWAYS_EAGER=true CELERY_BROKER_URL="$$REDIS_URL" CELERY_RESULT_BACKEND="$$REDIS_URL" STORAGE_BUCKET= SMTP_HOST= SENTRY_DSN= OTLP_ENDPOINT= OBSERVABILITY_ENABLED=false AI_ENABLED=false RAG_ENABLED=false MEMORY_ENABLED=false; \
 unset RAG_INTEGRATION_DATABASE_URL E2E_TEST_EMAIL E2E_TEST_PASSWORD E2E_ADMIN_EMAIL E2E_ADMIN_PASSWORD E2E_AI_RAG; \
@@ -344,7 +344,6 @@ dev: ## Start one development supervisor per checkout.
 .PHONY: _dev-run
 _dev-run:
 	@$(BACKEND_PYTHON) -m backend.workers.dev_cleanup
-	@$(BACKEND_PYTHON) scripts/check_dev_ports.py "$(BACKEND_PORT)" "$(FRONTEND_PORT)"
 	+$(MAKE) _dev-services
 
 .PHONY: _dev-services
@@ -659,7 +658,7 @@ _test-ready: _local-ready
 _backend-unit: _local-ready
 	@mkdir -p "$(ARTIFACT_DIR)"
 	@rm -f "$(CURDIR)/.coverage" "$(ARTIFACT_DIR)/backend-coverage.xml" "$(ARTIFACT_DIR)/backend-junit.xml"
-	@env -u RAG_INTEGRATION_DATABASE_URL APP_ENV=test DATABASE_URL=postgresql+asyncpg://blueprint@127.0.0.1:1/unused REDIS_URL=redis://127.0.0.1:1/0 CELERY_BROKER_URL=redis://127.0.0.1:1/0 CELERY_RESULT_BACKEND=redis://127.0.0.1:1/0 CELERY_TASK_ALWAYS_EAGER=true JWT_SECRET=$$("$(BACKEND_PYTHON)" -c 'import secrets; print(secrets.token_urlsafe(48))') JWT_ALGORITHM=HS256 ACCESS_TOKEN_EXPIRE_MINUTES=15 REFRESH_TOKEN_EXPIRE_DAYS=7 LOG_TO_FILE=false AI_ENABLED=false RAG_ENABLED=false MEMORY_ENABLED=false STORAGE_BUCKET= SMTP_HOST= OBSERVABILITY_ENABLED=false SENTRY_DSN= AI_MCP_ENABLED=false INTEGRATIONS_ENABLED=false ANALYTICS_ENABLED=false ANALYTICS_POSTHOG_ENABLED=false OPENAI_API_KEY='' AI_DEFAULT_PROVIDER=local AI_EMBEDDING_PROVIDER=local \
+	@env -u RAG_INTEGRATION_DATABASE_URL APP_ENV=test DATABASE_URL=postgresql+asyncpg://crystalai@127.0.0.1:1/unused REDIS_URL=redis://127.0.0.1:1/0 CELERY_BROKER_URL=redis://127.0.0.1:1/0 CELERY_RESULT_BACKEND=redis://127.0.0.1:1/0 CELERY_TASK_ALWAYS_EAGER=true JWT_SECRET=$$("$(BACKEND_PYTHON)" -c 'import secrets; print(secrets.token_urlsafe(48))') JWT_ALGORITHM=HS256 ACCESS_TOKEN_EXPIRE_MINUTES=15 REFRESH_TOKEN_EXPIRE_DAYS=7 LOG_TO_FILE=false AI_ENABLED=false RAG_ENABLED=false MEMORY_ENABLED=false STORAGE_BUCKET= SMTP_HOST= OBSERVABILITY_ENABLED=false SENTRY_DSN= AI_MCP_ENABLED=false INTEGRATIONS_ENABLED=false ANALYTICS_ENABLED=false ANALYTICS_POSTHOG_ENABLED=false OPENAI_API_KEY='' AI_DEFAULT_PROVIDER=local AI_EMBEDDING_PROVIDER=local \
 	 ANTHROPIC_API_KEY='' $(PYTEST) backend/tests/unit backend/tests/contracts backend/tests/architecture -m "not ($(call join_or,$(UNIT_EXCLUDE_MARKERS)))" --cov="$(CURDIR)/backend" --cov-config="$(CURDIR)/backend/pyproject.toml" --cov-branch --cov-report=term-missing --cov-report=xml:"$(ARTIFACT_DIR)/backend-coverage.xml" --junitxml="$(ARTIFACT_DIR)/backend-junit.xml"
 	@"$(BACKEND_PYTHON)" -c "$$COVERAGE_CODE" "$(ARTIFACT_DIR)/backend-coverage.xml" "$(_RELEASE)"
 
@@ -667,20 +666,20 @@ _backend-migration: _test-ready
 	@$(isolated_services); \
 	 if [[ -n $$PREVIOUS_DB_REVISION ]]; then [[ $$PREVIOUS_DB_REVISION =~ ^[A-Za-z0-9_]+$$ ]]; $(call alembic_run,upgrade "$$PREVIOUS_DB_REVISION"); fi; \
 	 $(call alembic_run,upgrade head); $(call alembic_run,check); \
-	 docker exec "$$pg" psql -X -v ON_ERROR_STOP=1 -U blueprint_test -d blueprint_test -c "CREATE TABLE release_restore_probe (value text NOT NULL); INSERT INTO release_restore_probe VALUES ('restore-ok')"; \
-	 docker exec "$$pg" pg_dump -U blueprint_test -Fc -f /tmp/blueprint.dump blueprint_test; \
-	 docker exec "$$pg" createdb -U blueprint_test blueprint_restore; \
-	 docker exec "$$pg" pg_restore -U blueprint_test -d blueprint_restore --exit-on-error --single-transaction --no-owner --no-privileges /tmp/blueprint.dump; \
-	 [[ $$(docker exec "$$pg" psql -XAt -U blueprint_test -d blueprint_restore -c 'SELECT value FROM release_restore_probe') = restore-ok ]]; \
-	 docker exec "$$pg" psql -X -v ON_ERROR_STOP=1 -U blueprint_test -d blueprint_restore -c 'DROP TABLE release_restore_probe'; \
-	 export DATABASE_URL="$${DATABASE_URL%/*}/blueprint_restore"; $(call alembic_run,check); \
+	 docker exec "$$pg" psql -X -v ON_ERROR_STOP=1 -U crystalai_test -d crystalai_test -c "CREATE TABLE release_restore_probe (value text NOT NULL); INSERT INTO release_restore_probe VALUES ('restore-ok')"; \
+	 docker exec "$$pg" pg_dump -U crystalai_test -Fc -f /tmp/crystalai.dump crystalai_test; \
+	 docker exec "$$pg" createdb -U crystalai_test crystalai_restore; \
+	 docker exec "$$pg" pg_restore -U crystalai_test -d crystalai_restore --exit-on-error --single-transaction --no-owner --no-privileges /tmp/crystalai.dump; \
+	 [[ $$(docker exec "$$pg" psql -XAt -U crystalai_test -d crystalai_restore -c 'SELECT value FROM release_restore_probe') = restore-ok ]]; \
+	 docker exec "$$pg" psql -X -v ON_ERROR_STOP=1 -U crystalai_test -d crystalai_restore -c 'DROP TABLE release_restore_probe'; \
+	 export DATABASE_URL="$${DATABASE_URL%/*}/crystalai_restore"; $(call alembic_run,check); \
 	 echo 'Migration, schema drift and disposable backup/restore passed'
 
 _backend-integration: _test-ready
 	@$(isolated_services); $(call alembic_run,upgrade head); $(call alembic_run,check); \
-	 docker exec "$$pg" createdb -U blueprint_test blueprint_memory; \
-	 docker exec "$$pg" psql -X -v ON_ERROR_STOP=1 -U blueprint_test -d blueprint_memory -c 'CREATE EXTENSION IF NOT EXISTS vector'; \
-	 export MEMORY_INDEX_TEST_URL="$${DATABASE_URL%/*}/blueprint_memory" RAG_INTEGRATION_DATABASE_URL="$$DATABASE_URL"; \
+	 docker exec "$$pg" createdb -U crystalai_test crystalai_memory; \
+	 docker exec "$$pg" psql -X -v ON_ERROR_STOP=1 -U crystalai_test -d crystalai_memory -c 'CREATE EXTENSION IF NOT EXISTS vector'; \
+	 export MEMORY_INDEX_TEST_URL="$${DATABASE_URL%/*}/crystalai_memory" RAG_INTEGRATION_DATABASE_URL="$$DATABASE_URL"; \
 	 $(call mandatory_tests,$(CORE_MARKERS),($(call join_or,$(CORE_MARKERS))) and not (production or $(call join_or,$(WORKER_MARKERS)) or $(call join_or,$(AI_MARKERS))),integration); \
 	 $(PYTEST) backend/tests --ignore=backend/tests/unit --ignore=backend/tests/contracts --ignore=backend/tests/architecture --ignore=backend/tests/benchmarks -m "not ($(call join_or,$(UNIT_EXCLUDE_MARKERS)))" --junitxml="$(ARTIFACT_DIR)/unmarked-junit.xml"
 
@@ -736,7 +735,7 @@ _frontend-e2e: _test-ready $(FRONTEND_BUILD_STAMP)
 	@$(isolated_services); \
 	 export APP_ENV=dev BACKEND_PORT=$(E2E_BACKEND_PORT) FRONTEND_PORT=$(E2E_FRONTEND_PORT) DEV_OPEN=0 BACKEND_RELOAD=0 DEV_READY_TIMEOUT=90 E2E_RELAX_RATE_LIMITS=true; \
 	 export FRONTEND_URL="http://127.0.0.1:$$FRONTEND_PORT" CORS_ALLOWED_ORIGINS="http://127.0.0.1:$$FRONTEND_PORT,http://localhost:$$FRONTEND_PORT" E2E_API_URL="http://127.0.0.1:$$BACKEND_PORT" E2E_BASE_URL="http://127.0.0.1:$$FRONTEND_PORT"; \
-	 export E2E_WORKERS=1 ADMIN_API_ENABLED=false VITE_API_BASE=/api/v1 VITE_CSRF_COOKIE_NAME=blueprint_csrf VITE_CSRF_HEADER_NAME=X-CSRF-Token CSRF_COOKIE_NAME=blueprint_csrf CSRF_HEADER_NAME=X-CSRF-Token ACCESS_COOKIE_NAME=blueprint_access REFRESH_COOKIE_NAME=blueprint_refresh E2E_ACCESS_COOKIE=blueprint_access E2E_CSRF_COOKIE=blueprint_csrf; \
+	 export E2E_WORKERS=1 ADMIN_API_ENABLED=false VITE_API_BASE=/api/v1 VITE_CSRF_COOKIE_NAME=crystalai_csrf VITE_CSRF_HEADER_NAME=X-CSRF-Token CSRF_COOKIE_NAME=crystalai_csrf CSRF_HEADER_NAME=X-CSRF-Token ACCESS_COOKIE_NAME=crystalai_access REFRESH_COOKIE_NAME=crystalai_refresh E2E_ACCESS_COOKIE=crystalai_access E2E_CSRF_COOKIE=crystalai_csrf; \
 	 $(call alembic_run,upgrade head); $(call alembic_run,check); \
 	 mkdir -p "$(ARTIFACT_DIR)"; setsid "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend >"$(ARTIFACT_DIR)/e2e-services.log" 2>&1 & app_pid=$$!; \
 	 wait_http "$$app_pid" 120 "$$E2E_API_URL/health/ready" "$$E2E_BASE_URL/" || { tail -n 80 "$(ARTIFACT_DIR)/e2e-services.log" >&2; exit 1; }; \
@@ -794,8 +793,8 @@ _production-check: _production-endpoints _test-ready _container-build
 	@$(isolated_services); $(call alembic_run,upgrade head); $(call alembic_run,check); \
 	 [[ $$RELEASE_IMAGE_REF =~ @sha256:[0-9a-f]{64}$$ ]]; image=$$(docker image inspect --format '{{.Id}}' "$$RELEASE_IMAGE_REF"); \
 	 image_user=$$(docker image inspect --format '{{.Config.User}}' "$$image"); image_user=$${image_user%%:*}; [[ -n $$image_user && $$image_user != root && ! $$image_user =~ ^0+$$ ]] || { echo 'API image must run as non-root' >&2; exit 1; }; \
-	 net=$$(docker network create --internal "blueprint-release-$${RANDOM}-$${BASHPID}"); docker network connect --alias postgres "$$net" "$$pg"; docker network connect --alias redis "$$net" "$$redis"; \
-	 export APP_ENV=production DATABASE_URL=postgresql+asyncpg://blueprint_test:ephemeral_test_only@postgres:5432/blueprint_test REDIS_URL=redis://redis:6379/0 CELERY_BROKER_URL=redis://redis:6379/0 CELERY_RESULT_BACKEND=redis://redis:6379/0; \
+	 net=$$(docker network create --internal "crystalai-release-$${RANDOM}-$${BASHPID}"); docker network connect --alias postgres "$$net" "$$pg"; docker network connect --alias redis "$$net" "$$redis"; \
+	 export APP_ENV=production DATABASE_URL=postgresql+asyncpg://crystalai_test:ephemeral_test_only@postgres:5432/crystalai_test REDIS_URL=redis://redis:6379/0 CELERY_BROKER_URL=redis://redis:6379/0 CELERY_RESULT_BACKEND=redis://redis:6379/0; \
 	 export JWT_SECRET=$$("$(BACKEND_PYTHON)" -c 'import secrets; print(secrets.token_urlsafe(48))') COOKIE_SECURE=true RATE_LIMIT_FAIL_OPEN=false LOG_FORMAT=json FRONTEND_URL=https://localhost CORS_ALLOWED_ORIGINS=https://localhost ALLOWED_HOSTS=localhost,127.0.0.1 E2E_RELAX_RATE_LIMITS=false; \
 	 api_container=$$(docker run -d --pull=never --network "$$net" -e APP_ENV -e DATABASE_URL -e REDIS_URL -e CELERY_BROKER_URL -e CELERY_RESULT_BACKEND -e JWT_SECRET -e JWT_ALGORITHM -e ACCESS_TOKEN_EXPIRE_MINUTES -e REFRESH_TOKEN_EXPIRE_DAYS -e COOKIE_SECURE -e RATE_LIMIT_FAIL_OPEN -e LOG_FORMAT -e FRONTEND_URL -e CORS_ALLOWED_ORIGINS -e ALLOWED_HOSTS -e E2E_RELAX_RATE_LIMITS -e HEALTH_READY_PUBLIC=true -e WORKER_HEALTH_REQUIRED=false -e CELERY_TASK_ALWAYS_EAGER=true -e AI_ENABLED=false -e RAG_ENABLED=false -e MEMORY_ENABLED=false "$$image"); \
 	 end=$$((SECONDS+90)); ready=0; while ((SECONDS<end)); do if timeout 5 docker exec "$$api_container" python -c 'import urllib.request; [urllib.request.urlopen("http://127.0.0.1:8000/health/"+p,timeout=2).close() for p in ("live","ready")]' >/dev/null 2>&1; then ready=1; break; fi; sleep 1; done; \

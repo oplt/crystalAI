@@ -66,8 +66,8 @@ def build_openapi(app: FastAPI) -> dict[str, Any]:
             "description": "Required for cookie-authenticated state-changing requests.",
         },
     )
-    schema["x-blueprint-contract-version"] = "v1"
-    schema["x-blueprint-api-version"] = "v1"
+    schema["x-crystalai-contract-version"] = "v1"
+    schema["x-crystalai-api-version"] = "v1"
 
     # FastAPI derives operation IDs from Python function names. Keep an
     # explicit, path-derived fallback for mounted routers that do not provide

@@ -76,7 +76,7 @@ function LanguageDocumentSync({ children }: PropsWithChildren) {
     useEffect(() => {
         if (language === defaultLanguage) return;
         try {
-            if (window.localStorage.getItem("fullstack-blueprint.language")) return;
+            if (window.localStorage.getItem("crystalai.language")) return;
         } catch {
             /* storage is optional */
         }

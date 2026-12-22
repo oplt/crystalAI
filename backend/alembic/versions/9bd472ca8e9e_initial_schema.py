@@ -1,43 +1,23 @@
-"""initial_schema
+"""initial schema
 
-Revision ID: 0001
+Revision ID: 9bd472ca8e9e
 Revises: 
-Create Date: 2026-12-11 09:40:27.189503
+Create Date: 2026-12-21 23:27:01.000165
 
 """
 from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
+from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects import postgresql
 import pgvector.sqlalchemy
 
 # revision identifiers, used by Alembic.
-revision: str = '0001'
+revision: str = '9bd472ca8e9e'
 down_revision: Union[str, Sequence[str], None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
-
-
-def _guard_baseline_downgrade() -> None:
-    # Keep online and rendered SQL rollbacks from discarding remote deletion work.
-    checks = (
-        (
-            "EXISTS (SELECT 1 FROM memory_provider_purge_targets)",
-            "Resolve remote memory purges before dropping the baseline schema",
-        ),
-        (
-            "EXISTS (SELECT 1 FROM memory_registry WHERE provider_instance_id IS NOT NULL)",
-            "Export provider identities before dropping the baseline schema",
-        ),
-    )
-    for condition, message in checks:
-        if op.get_context().as_sql:
-            op.execute(
-                f"DO $$ BEGIN IF {condition} THEN RAISE EXCEPTION '{message}'; END IF; END $$"
-            )
-        elif op.get_bind().scalar(sa.text(f"SELECT {condition}")):
-            raise RuntimeError(message)
 
 
 def upgrade() -> None:
@@ -1919,97 +1899,11 @@ def upgrade() -> None:
     sa.UniqueConstraint('note_id', 'version', name='uq_voice_note_versions_version')
     )
     op.create_index(op.f('ix_voice_note_versions_note_id'), 'voice_note_versions', ['note_id'], unique=False)
-    op.create_foreign_key(
-        "fk_template_active_version",
-        "ai_prompt_templates",
-        "ai_prompt_versions",
-        ["active_version_id"],
-        ["id"],
-        ondelete="SET NULL",
-    )
-    op.create_foreign_key(
-        "fk_rag_documents_current_revision",
-        "rag_documents",
-        "rag_document_revisions",
-        ["current_revision_id"],
-        ["id"],
-        ondelete="SET NULL",
-    )
-
-    op.execute(
-        """
-        CREATE OR REPLACE FUNCTION queue_memory_provider_purge() RETURNS trigger AS $$
-        DECLARE operation_id text;
-        BEGIN
-            IF OLD.status = 'deleted' OR OLD.external_memory_id LIKE 'native:%' THEN
-                RETURN OLD;
-            END IF;
-            IF OLD.external_memory_id LIKE 'proposal:%' THEN
-                BEGIN
-                    operation_id := OLD.provenance_json::jsonb ->> 'operation_id';
-                EXCEPTION WHEN others THEN
-                    operation_id := NULL;
-                END;
-                IF operation_id IS NULL THEN
-                    RETURN OLD;
-                END IF;
-                INSERT INTO memory_provider_purge_targets
-                    (external_memory_id, provider_instance_id, purge_after, purge_attempts, created_at)
-                VALUES ('operation:' || operation_id, OLD.provider_instance_id, now(), 0, now())
-                ON CONFLICT DO NOTHING;
-                RETURN OLD;
-            END IF;
-            INSERT INTO memory_provider_purge_targets
-                (external_memory_id, provider_instance_id, purge_after, purge_attempts, created_at)
-            VALUES (OLD.external_memory_id, OLD.provider_instance_id, now(), 0, now())
-            ON CONFLICT DO NOTHING;
-            RETURN OLD;
-        END;
-        $$ LANGUAGE plpgsql
-        """
-    )
-    op.execute(
-        """
-        CREATE OR REPLACE FUNCTION queue_native_import_origin_purge() RETURNS trigger AS $$
-        BEGIN
-            IF OLD.purge_on_delete THEN
-                INSERT INTO memory_provider_purge_targets
-                    (external_memory_id, provider_instance_id, purge_after, purge_attempts, created_at)
-                VALUES (OLD.original_external_id, OLD.original_provider_id, now(), 0, now())
-                ON CONFLICT DO NOTHING;
-            END IF;
-            RETURN OLD;
-        END;
-        $$ LANGUAGE plpgsql
-        """
-    )
-    op.execute(
-        """
-        CREATE TRIGGER memory_registry_provider_purge
-        BEFORE DELETE ON memory_registry FOR EACH ROW
-        EXECUTE FUNCTION queue_memory_provider_purge()
-        """
-    )
-    op.execute(
-        """
-        CREATE TRIGGER native_memory_import_origin_purge
-        BEFORE DELETE ON native_memory_imports FOR EACH ROW
-        EXECUTE FUNCTION queue_native_import_origin_purge()
-        """
-    )
     # ### end Alembic commands ###
 
 
 def downgrade() -> None:
     """Downgrade schema."""
-    _guard_baseline_downgrade()
-    op.execute("DROP TRIGGER native_memory_import_origin_purge ON native_memory_imports")
-    op.execute("DROP FUNCTION queue_native_import_origin_purge()")
-    op.execute("DROP TRIGGER memory_registry_provider_purge ON memory_registry")
-    op.execute("DROP FUNCTION queue_memory_provider_purge()")
-
-    op.drop_constraint("fk_rag_documents_current_revision", "rag_documents", type_="foreignkey")
-    op.drop_constraint("fk_template_active_version", "ai_prompt_templates", type_="foreignkey")
     # ### commands auto generated by Alembic - please adjust! ###
     op.drop_index(op.f('ix_voice_note_versions_note_id'), table_name='voice_note_versions')
     op.drop_table('voice_note_versions')

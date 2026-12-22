@@ -4,7 +4,7 @@ import { Plus } from "lucide-react";
 import { Button } from "./button";
 
 const meta = {
-    title: "Blueprint/UI/Button",
+    title: "crystalai/UI/Button",
     component: Button,
     tags: ["autodocs"],
     args: { children: "Continue", type: "button" },

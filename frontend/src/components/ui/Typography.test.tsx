@@ -17,7 +17,7 @@ describe("semantic typography roles", () => {
     it("uses the mono eyebrow, responsive display roles, and dense highlight cards", () => {
         render(
             <AuthMarketingPanel
-                appName="Blueprint"
+                appName="crystalai"
                 eyebrow="Launch-ready workspace"
                 title="Manage your workspace"
                 description="Organize projects and keep up with account activity."

@@ -27,7 +27,7 @@ import { AiAssistantProvider } from "@/features/ai/workspace/AiAssistantContext"
 import { AiAssistantHost } from "@/features/ai/workspace/AiAssistantHost";
 import { AiConversationsProvider } from "@/features/ai/workspace/conversationStore";
 
-const SIDEBAR_KEY = "blueprint.sidebar.collapsed";
+const SIDEBAR_KEY = "crystalai.sidebar.collapsed";
 
 // eslint-disable-next-line complexity
 function ShellPageTitle({ pathname, title }: { pathname: string; title: string }) {
@@ -81,6 +81,7 @@ const BREADCRUMB_LABELS: Record<string, string> = {
     calendar: "Calendar",
     meetings: "Meetings",
     projects: "Projects",
+    crystal: "Crystal",
     profile: "Profile",
     ai: "AI Studio",
     admin: "Administration",

@@ -46,7 +46,7 @@ async def _seed(sessions):
         )
         db.add(user)
         await db.flush()
-        project = await ProjectsRepository(db).create(user_id, "Blueprint", None)
+        project = await ProjectsRepository(db).create(user_id, "crystalai", None)
         await db.commit()
         user = await db.get(User, user_id)
         return user, project.id

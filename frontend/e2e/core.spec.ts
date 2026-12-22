@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 test("registers, signs in, manages a workspace and signs out", async ({ page, context }) => {
-    const email = `blueprint-${randomUUID()}@example.com`;
-    const password = "Blueprint-test-password-28!";
+    const email = `crystalai-${randomUUID()}@example.com`;
+    const password = "crystalai-test-password-28!";
     const apiBaseUrl = process.env.E2E_API_URL ?? "http://localhost:8000";
     // Authenticated writes are cookie-based, so the API also requires the
     // request Origin to match an allowed frontend origin (CSRF defense in depth).
@@ -18,7 +18,7 @@ test("registers, signs in, manages a workspace and signs out", async ({ page, co
     await expect(page).toHaveURL(/\/$/);
     await page.getByRole("button", { name: "Create account", exact: true }).click();
     const form = page.locator("form").first();
-    await form.getByLabel("Full name").fill("Blueprint Test");
+    await form.getByLabel("Full name").fill("crystalai Test");
     await form.getByLabel("Email", { exact: true }).fill(email);
     await form.getByLabel("Password", { exact: true }).fill(password);
     await form.getByRole("button", { name: "Create account" }).click();
@@ -31,7 +31,7 @@ test("registers, signs in, manages a workspace and signs out", async ({ page, co
     await expect(page.getByRole("main")).toBeVisible();
     await expect(page.getByRole("link", { name: "Skip to main content" })).toBeAttached();
 
-    const csrfCookieName = process.env.E2E_CSRF_COOKIE ?? "blueprint_csrf";
+    const csrfCookieName = process.env.E2E_CSRF_COOKIE ?? "crystalai_csrf";
     // Read every cookie instead of filtering by one URL host. The browser and
     // API may legitimately use either localhost or 127.0.0.1, and host-only
     // cookies are then invisible to a URL-filtered lookup for the other host.
@@ -60,15 +60,15 @@ test("registers, signs in, manages a workspace and signs out", async ({ page, co
     await page.getByRole("link", { name: "Projects", exact: true }).click();
     await expect(page).toHaveURL(/\/projects$/);
     await page.getByRole("button", { name: "New project" }).first().click();
-    await page.getByLabel("Project name").fill("Blueprint example");
+    await page.getByLabel("Project name").fill("crystalai example");
     await page.getByRole("button", { name: "Create Project", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Blueprint example" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "crystalai example" })).toBeVisible();
 
-    await context.clearCookies({ name: process.env.E2E_ACCESS_COOKIE ?? "blueprint_access" });
+    await context.clearCookies({ name: process.env.E2E_ACCESS_COOKIE ?? "crystalai_access" });
     const refreshed = page.waitForResponse((response) => response.url().endsWith("/auth/refresh") && response.ok());
     await page.reload();
     await refreshed;
-    await expect(page.getByRole("heading", { name: "Blueprint example" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "crystalai example" })).toBeVisible();
 
     await page.goto("/profile");
     await expect(page.getByRole("heading", { name: "Profile", exact: true })).toBeVisible();

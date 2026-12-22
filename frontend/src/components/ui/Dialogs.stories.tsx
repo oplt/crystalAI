@@ -13,7 +13,7 @@ import {
 } from "./dialog";
 
 const meta = {
-    title: "Blueprint/UI/Dialog",
+    title: "crystalai/UI/Dialog",
     component: Dialog,
     tags: ["autodocs"],
     parameters: { layout: "centered" },

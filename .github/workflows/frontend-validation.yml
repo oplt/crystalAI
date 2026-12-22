@@ -113,13 +113,13 @@ jobs:
       postgres:
         image: pgvector/pgvector:pg16
         env:
-          POSTGRES_USER: fullstack_blueprint
-          POSTGRES_PASSWORD: fullstack_blueprint
-          POSTGRES_DB: fullstack_blueprint
+          POSTGRES_USER: crystal
+          POSTGRES_PASSWORD: f123456
+          POSTGRES_DB: crystal
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U fullstack_blueprint -d fullstack_blueprint"
+          --health-cmd "pg_isready -U crystal -d crystal"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
@@ -136,7 +136,7 @@ jobs:
       APP_ENV: dev
       APP_HOST: 127.0.0.1
       APP_PORT: 8000
-      DATABASE_URL: postgresql+asyncpg://fullstack_blueprint:fullstack_blueprint@127.0.0.1:5432/fullstack_blueprint
+      DATABASE_URL: postgresql+asyncpg://crystal:123456@127.0.0.1:5432/crystal
       REDIS_URL: redis://127.0.0.1:6379/0
       JWT_SECRET: ci-only-ephemeral-secret-0123456789abcdef
       JWT_ALGORITHM: HS256
@@ -182,13 +182,13 @@ jobs:
         working-directory: backend
       - name: Start disposable API
         run: |
-          nohup uv run uvicorn backend.api.main:app --host 127.0.0.1 --port 8000 > /tmp/blueprint-api.log 2>&1 &
-          echo $! > /tmp/blueprint-api.pid
+          nohup uv run uvicorn backend.api.main:app --host 127.0.0.1 --port 8000 > /tmp/crystalai-api.log 2>&1 &
+          echo $! > /tmp/crystalai-api.pid
           for _ in $(seq 1 60); do
             if curl --fail --silent http://127.0.0.1:8000/health/ready > /dev/null; then exit 0; fi
             sleep 1
           done
-          cat /tmp/blueprint-api.log
+          cat /tmp/crystalai-api.log
           exit 1
         working-directory: backend
       - name: Install Chromium for browser and PWA checks
@@ -198,24 +198,24 @@ jobs:
         run: |
           npm run build
           npm run pwa:check
-          nohup npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/blueprint-preview.log 2>&1 &
-          echo $! > /tmp/blueprint-preview.pid
+          nohup npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/crystalai-preview.log 2>&1 &
+          echo $! > /tmp/crystalai-preview.pid
           for _ in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then break; fi
             sleep 1
           done
           PWA_BASE_URL=http://127.0.0.1:4173 npm run pwa:browser
-          kill "$(cat /tmp/blueprint-preview.pid)" || true
+          kill "$(cat /tmp/crystalai-preview.pid)" || true
         working-directory: frontend
       - name: Start frontend for browser journeys
         run: |
-          nohup npm run dev -- --host 127.0.0.1 --port 5173 > /tmp/blueprint-frontend.log 2>&1 &
-          echo $! > /tmp/blueprint-frontend.pid
+          nohup npm run dev -- --host 127.0.0.1 --port 5173 > /tmp/crystalai-frontend.log 2>&1 &
+          echo $! > /tmp/crystalai-frontend.pid
           for _ in $(seq 1 60); do
             if curl --fail --silent http://127.0.0.1:5173/ > /dev/null; then exit 0; fi
             sleep 1
           done
-          cat /tmp/blueprint-frontend.log
+          cat /tmp/crystalai-frontend.log
           exit 1
         working-directory: frontend
       - name: Run Chromium E2E journeys against disposable services
@@ -231,9 +231,9 @@ jobs:
           path: |
             frontend/playwright-report
             frontend/test-results
-            /tmp/blueprint-api.log
-            /tmp/blueprint-frontend.log
-            /tmp/blueprint-preview.log
+            /tmp/crystalai-api.log
+            /tmp/crystalai-frontend.log
+            /tmp/crystalai-preview.log
       - name: Write validation classification
         if: always()
         run: |

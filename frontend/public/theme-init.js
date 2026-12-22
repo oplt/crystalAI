@@ -2,7 +2,7 @@
 (() => {
     let preference;
     try {
-        preference = JSON.parse(localStorage.getItem("fullstack-blueprint.theme"))?.colorMode;
+        preference = JSON.parse(localStorage.getItem("crystalai.theme"))?.colorMode;
     } catch { /* Storage can be blocked or contain an obsolete value. */ }
 
     const dark = preference === "dark" ||

@@ -31,7 +31,7 @@ test.describe("messaging integration responsive and accessible states", () => {
                 await page.setViewportSize(viewport);
                 await page.goto("/integrations");
                 await page.evaluate((value) => {
-                    localStorage.setItem("fullstack-blueprint.theme", JSON.stringify({ colorMode: value }));
+                    localStorage.setItem("crystalai.theme", JSON.stringify({ colorMode: value }));
                 }, theme);
                 await page.reload();
                 const tab = page.getByRole("tab", { name: "Messaging" });
