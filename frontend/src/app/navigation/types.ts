@@ -16,7 +16,6 @@ export type NavigationItem = {
     group: NavigationGroupId;
     order: number;
     path?: string;
-    /** Any-of server feature names that also reveal this item. */
     adminOnly?: boolean;
     requiresProject?: boolean;
     /** Additional prefixes used to keep a section active on nested pages. */

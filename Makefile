@@ -2,6 +2,43 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 
+define DEV_KILL_CODE
+import os, re, signal, time
+from pathlib import Path
+root = Path.cwd().resolve()
+pattern = re.compile(r"(?:^|[/\s\[])(?:celery|celeryd|honcho|uvicorn|vite)(?![\w.-])|backend\.(?:workers\.(?!dev_cleanup)|modules\.messaging\.worker)")
+procs = {}
+for d in Path("/proc").iterdir():
+    if not d.name.isdigit(): continue
+    try:
+        if d.stat().st_uid != os.getuid(): continue
+        ppid = int((d / "stat").read_text().rsplit(")", 1)[1].split()[1])
+        cmd = (d / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        procs[int(d.name)] = (ppid, cmd, (d / "cwd").resolve())
+    except OSError: continue
+mine, pid = set(), os.getpid()
+while pid in procs:
+    mine.add(pid); pid = procs[pid][0]
+targets = {p for p, (_, cmd, cwd) in procs.items() if p not in mine and cwd.is_relative_to(root) and pattern.search(cmd)}
+while True:
+    children = {p for p, v in procs.items() if v[0] in targets and p not in targets | mine}
+    if not children: break
+    targets |= children
+def send(p, sig):
+    try: os.kill(p, sig); return True
+    except ProcessLookupError: return False
+for p in sorted(targets):
+    print(f"Stopping leftover PID {p}: {procs[p][1][:120]}")
+    send(p, signal.SIGTERM)
+def running(p):
+    try: return Path(f"/proc/{p}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError: return False
+end = time.monotonic() + 10
+while any(map(running, targets)) and time.monotonic() < end: time.sleep(0.2)
+for p in filter(running, targets): send(p, signal.SIGKILL)
+endef
+export DEV_KILL_CODE
+
 # Self-contained inline validation code; no direct repository Python/shell helper invocation.
 define ARCHITECTURE_CODE
 import ast, re
@@ -160,8 +197,10 @@ BACKEND_PORT ?= 8000
 FRONTEND_PORT ?= 5173
 MINIO_API_PORT ?= 9000
 DEV_OPEN ?= 1
-# Local development only: reclaim occupied API/Vite ports before startup.
-DEV_KILL_PORTS ?= 1
+# Local development: never reclaim ports from unrelated processes.
+DEV_KILL_PORTS ?= 0
+DEV_STOP_TIMEOUT ?= 30
+export DEV_STOP_TIMEOUT
 DEV_MESSAGING_WORKER ?= 0
 DEV_READY_TIMEOUT ?= 90
 BACKEND_RELOAD ?= 1
@@ -308,7 +347,7 @@ ifneq ($(strip $(foreach v,LEVEL SUITE MODE TARGET DEAD_CODE_MODE,$(if $(filter 
 $(error Removed quality selectors: use make check, make test or make build without LEVEL/SUITE/MODE/TARGET/DEAD_CODE_MODE)
 endif
 help: ## Show available commands.
-	@awk 'BEGIN {FS=":.*## "} /^[a-zA-Z][a-zA-Z0-9-]*:.*## / {printf "  %-13s %s\n", $$1,$$2}' Makefile
+	@awk 'BEGIN {FS=":.*## "} /^[a-zA-Z][a-zA-Z0-9-]*:.*## / {printf "  %-13s %s\n", $$1,$$2}' "$(firstword $(MAKEFILE_LIST))"
 	@printf '\nOperational selectors: infra/db ACTION=...; update UPGRADE=1. See command descriptions.\n'
 
 doctor: _host-versions ## Validate all local, security and release tools and configuration.
@@ -337,18 +376,82 @@ update: ## Refresh lockfiles and requirements; UPGRADE=1 upgrades allowed versio
 	@cd frontend; if [[ $$UPGRADE = 1 ]]; then npm update --package-lock-only --ignore-scripts; else npm install --package-lock-only --ignore-scripts; fi
 	@echo 'Review lockfile changes, then run make install and make check.'
 
-dev: ## Start one development supervisor per checkout.
-	@mkdir -p .runtime
-	+flock --nonblock --conflict-exit-code 73 .runtime/dev.lock $(MAKE) _dev-run
+# A transient systemd user service owns the entire development cgroup, including
+# Honcho children that create separate process groups. Docker is not part of it.
+# The lifecycle lock serializes changes, not the lifetime of the service.
+define dev_lifecycle
+command -v systemd-run >/dev/null && command -v systemctl >/dev/null && command -v flock >/dev/null && command -v journalctl >/dev/null || { echo 'Development lifecycle requires systemd user services and util-linux' >&2; exit 2; }; \
+ systemctl --user show-environment >/dev/null || { echo 'No systemd user manager available' >&2; exit 2; }; \
+ mkdir -p .runtime; \
+ unit="crystalai-dev-$$(printf '%s' "$$(pwd -P)" | sha256sum | cut -c1-24).service"; \
+ exec 9>.runtime/lifecycle.lock; flock -n 9 || { echo 'Another development lifecycle operation is in progress' >&2; exit 73; }
+endef
 
-.PHONY: _dev-run
+.PHONY: dev-start dev-stop dev-restart dev-status dev-logs _dev-run _dev-kill
+
+dev: _dev-kill ## Kill leftover project processes and start a clean session.
+	@$(call dev_launch,restart)
+
+_dev-kill:
+	@"$(BACKEND_PYTHON)" -c "$$DEV_KILL_CODE"
+
+dev-start: ## Start development only when no session is active.
+	@$(call dev_launch,start)
+
+dev-restart: dev ## Alias for a clean development restart.
+
+dev-stop: ## Stop the development cgroup; preserve infrastructure and data.
+	@$(dev_lifecycle); if [[ $$(systemctl --user show -p LoadState --value "$$unit") != not-found ]]; then systemctl --user stop "$$unit"; fi; echo 'Development session stopped'
+
+dev-status: ## Show development service and cgroup status.
+	@$(dev_lifecycle); systemctl --user status --no-pager "$$unit"
+
+dev-logs: ## Follow development logs (Ctrl+C exits log viewing only).
+	@$(dev_lifecycle); flock -u 9; exec 9>&-; exec journalctl --user -u "$$unit" -n 100 -f
+
+# Start in the journal, then follow logs in the foreground. Ctrl+C stops only
+# the invocation this terminal started, never a replacement session.
+define dev_launch
+$(dev_lifecycle); \
+ [[ $$DEV_STOP_TIMEOUT =~ ^[1-9][0-9]{0,2}$$ ]] && ((DEV_STOP_TIMEOUT<=600)) || { echo 'DEV_STOP_TIMEOUT must be 1..600' >&2; exit 2; }; \
+ if [[ "$(1)" == restart ]]; then if [[ $$(systemctl --user show -p LoadState --value "$$unit") != not-found ]]; then systemctl --user stop "$$unit"; fi; \
+ elif systemctl --user is-active --quiet "$$unit"; then echo 'Development session already active' >&2; exit 73; fi; \
+ env_args=(); for key in BACKEND_PYTHON BACKEND_PORT FRONTEND_PORT DEV_OPEN BACKEND_RELOAD DEV_MESSAGING_WORKER DEV_READY_TIMEOUT DEV_KILL_PORTS DEV_WORKER_MODE DEV_SPEECH_SPLIT PATH UV_PROJECT_ENVIRONMENT; do \
+   if [[ -v $$key ]]; then env_args+=("--setenv=$$key=$${!key}"); fi; \
+ done; \
+ systemd-run --user --unit="$$unit" --collect --service-type=exec --working-directory="$(CURDIR)" \
+   --property=KillMode=control-group --property=TimeoutStopSec="$$DEV_STOP_TIMEOUT" --property=SendSIGKILL=yes \
+   "$${env_args[@]}" -- "$(MAKE)" -f "$(abspath $(firstword $(MAKEFILE_LIST)))" _dev-run \
+   "VENV=$(VENV)" "COMPOSE_FILE=$(COMPOSE_FILE)" "COMPOSE=$(COMPOSE)" "MINIO_API_PORT=$(MINIO_API_PORT)" 9>&-; \
+ invocation=$$(systemctl --user show -p InvocationID --value "$$unit"); \
+ [[ -n $$invocation && $$invocation != 00000000000000000000000000000000 ]] || { echo 'Development service exited during startup; inspect journal' >&2; exit 1; }; \
+ flock -u 9; \
+ log_pid=; cleanup() { \
+   if [[ -n $$log_pid ]]; then kill "$$log_pid" 2>/dev/null || true; wait "$$log_pid" 2>/dev/null || true; fi; \
+   flock 9; current=$$(systemctl --user show -p InvocationID --value "$$unit" 2>/dev/null || true); \
+   if [[ $$current == "$$invocation" ]]; then systemctl --user stop "$$unit" || true; fi; flock -u 9; \
+ }; \
+ trap cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP; \
+ journalctl --user -u "$$unit" "_SYSTEMD_INVOCATION_ID=$$invocation" -n all -f --no-pager -o cat 9>&- & log_pid=$$!; \
+ while [[ $$(systemctl --user show -p InvocationID --value "$$unit" 2>/dev/null || true) == "$$invocation" ]] && systemctl --user is-active --quiet "$$unit"; do sleep 1; done; \
+ echo 'Development session ended; inspect make dev-logs for details'; exit 1
+endef
+
 _dev-run:
-	@$(BACKEND_PYTHON) -m backend.workers.dev_cleanup
+	@mkdir -p .runtime
+	@flock --close --nonblock --conflict-exit-code 73 .runtime/dev.lock $(MAKE_CMD) _dev-locked
+
+.PHONY: _dev-locked
+_dev-locked:
+	@"$(BACKEND_PYTHON)" -m backend.workers.dev_cleanup
 	+$(MAKE) _dev-services
 
 .PHONY: _dev-services
-_dev-services: _ports _db-check _dev-observability
-	@$(MAKE) _dev-storage
+_dev-services:
+	+$(MAKE) _ports
+	+$(MAKE) _db-check
+	+$(MAKE) _dev-observability
+	+$(MAKE) _dev-storage
 	@case "$${DEV_WORKER_MODE:-isolated}" in \
 	 isolated) workers='worker-general worker-maintenance worker-rag worker-ai-batch worker-speech worker-meeting-speech worker-meeting-analysis' ;; \
 	 shared) workers='worker' ;; \
@@ -456,35 +559,7 @@ _ports: _versions _local-ready _dev-config
 	@for port in "$$BACKEND_PORT" "$$FRONTEND_PORT"; do \
 	  [[ $$port =~ ^[1-9][0-9]{0,4}$$ ]] && ((10#$$port<=65535)) || { echo 'Use TCP ports in 1..65535, without leading zeros' >&2; exit 2; }; \
 	done; [[ $$BACKEND_PORT != "$$FRONTEND_PORT" ]] || { echo 'Use distinct TCP ports' >&2; exit 2; }
-	@if [[ $$DEV_KILL_PORTS = 1 ]]; then \
-	  echo "Releasing development ports $$BACKEND_PORT and $$FRONTEND_PORT..."; \
-	  port_free() { "$(BACKEND_PYTHON)" -S -c 'import socket,sys; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(("127.0.0.1",int(sys.argv[1]))); s.listen(1)' "$$1" >/dev/null 2>&1; }; \
-	  signal_listeners() { local port="$$1" signal="$$2" listeners pid cmd; \
-	    listeners=$$(ss -H -ltnp "sport = :$$port") || return 1; \
-	    while [[ $$listeners =~ pid=([0-9]+), ]]; do \
-	      pid=$${BASH_REMATCH[1]}; listeners=$${listeners#*pid=$$pid,}; \
-	      [[ $$pid != "$$$$" && $$pid != "$$PPID" ]] || continue; \
-	      kill -0 "$$pid" 2>/dev/null || continue; \
-	      cmd=$$(tr '\0' ' ' <"/proc/$$pid/cmdline" 2>/dev/null || true); \
-	      if [[ "$$cmd" != *"uvicorn"* && "$$cmd" != *"backend.api.main"* && "$$cmd" != *"vite"* && "$$cmd" != *"npm run dev"* ]]; then \
-	        echo "Refusing to signal PID $$pid (TCP port $$port): unrelated process"; \
-	        continue; \
-	      fi; \
-	      echo "Sending SIG$$signal to PID $$pid (TCP port $$port)"; \
-	      kill -s "$$signal" "$$pid" 2>/dev/null || true; \
-	    done; \
-	  }; \
-	  for port in "$$BACKEND_PORT" "$$FRONTEND_PORT"; do \
-	    port_free "$$port" && continue; \
-	    command -v ss >/dev/null 2>&1 || { echo 'ERROR: Install iproute2 (ss) or stop the port owner manually' >&2; exit 1; }; \
-	    signal_listeners "$$port" TERM; \
-	    end=$$((SECONDS+5)); while ((SECONDS<end)); do port_free "$$port" && break; sleep .2; done; \
-	    if ! port_free "$$port"; then \
-	      signal_listeners "$$port" KILL; \
-	      end=$$((SECONDS+2)); while ((SECONDS<end)); do port_free "$$port" && break; sleep .2; done; \
-	    fi; \
-	  done; \
-	fi
+	@if [[ $$DEV_KILL_PORTS = 1 ]]; then echo "DEV_KILL_PORTS is deprecated; only the managed development cgroup is stopped"; fi
 	@$(call ports_free,$(BACKEND_PORT),$(FRONTEND_PORT))
 
 _db-check: _dev-config

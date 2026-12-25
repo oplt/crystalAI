@@ -12,6 +12,7 @@ describe("route contract", () => {
         expect(ROUTES.observabilityLegacy).toBe("/observability");
         expect(projectPath("project/one")).toBe("/projects/project%2Fone");
         expect(projectPath("  ")).toBe(ROUTES.projects);
+        expect(ROUTES.crystal).toBe("/crystal");
         expect(ROUTES.aiModels).toBe("/ai/models");
         expect(ROUTES.aiKnowledge).toBe("/ai/rag");
         expect(ROUTES.aiMemory).toBe("/ai/memory");

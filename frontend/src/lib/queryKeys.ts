@@ -39,6 +39,10 @@ export const queryKeys = {
         counts: ["notifications", "counts"] as const,
         preferences: ["notifications", "preferences"] as const,
     },
+    crystal: {
+        all: ["crystal"] as const,
+        overview: (projectId?: string) => ["crystal", "overview", projectId ?? "all"] as const,
+    },
     projects: {
         all: ["projects"] as const,
         detail: (projectId: string) => ["projects", projectId] as const,

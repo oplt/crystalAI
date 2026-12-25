@@ -11,6 +11,7 @@ export const QUERY_STALE_TIMES = {
     userDirectory: 60_000,
     /** Projects list/detail — moderate freshness */
     projects: 30_000,
+    crystalOverview: 30_000,
     calendar: 60_000,
     agentRuns: 30_000,
     aiOverview: 60_000,

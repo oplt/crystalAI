@@ -35,6 +35,7 @@ function ShellPageTitle({ pathname, title }: { pathname: string; title: string }
         matchPath({ path: ROUTES.dashboard, end: true }, pathname) ||
         matchPath({ path: ROUTES.calendar, end: true }, pathname) ||
         matchPath({ path: ROUTES.projects, end: false }, pathname) ||
+        matchPath({ path: ROUTES.crystal, end: false }, pathname) ||
         matchPath({ path: ROUTES.profile, end: true }, pathname) ||
         matchPath({ path: ROUTES.observability, end: true }, pathname) ||
         matchPath({ path: ROUTES.admin, end: true }, pathname) ||
@@ -91,7 +92,15 @@ const BREADCRUMB_LABELS: Record<string, string> = {
     observability: "Observability",
     notifications: "Notifications",
 };
-const BREADCRUMB_LINK_PREFIXES = new Set(["/dashboard", "/calendar", "/meetings", "/projects", "/profile", "/ai"]);
+const BREADCRUMB_LINK_PREFIXES = new Set([
+    "/dashboard",
+    "/calendar",
+    "/meetings",
+    "/projects",
+    "/crystal",
+    "/profile",
+    "/ai",
+]);
 
 function breadcrumbLabel(segment: string): string {
     return BREADCRUMB_LABELS[segment] ?? segment.replaceAll("-", " ");

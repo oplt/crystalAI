@@ -4917,6 +4917,105 @@
         "title": "CredentialUpdateRequest",
         "type": "object"
       },
+      "CrystalModuleResponse": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "key": {
+            "enum": [
+              "stations",
+              "cameras",
+              "recipes",
+              "inspections",
+              "datasets",
+              "training",
+              "analytics"
+            ],
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "available"
+        ],
+        "title": "CrystalModuleResponse",
+        "type": "object"
+      },
+      "CrystalOverviewResponse": {
+        "properties": {
+          "accessible_project_count": {
+            "title": "Accessible Project Count",
+            "type": "integer"
+          },
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/CrystalModuleResponse"
+            },
+            "title": "Modules",
+            "type": "array"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CrystalProjectResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/CrystalProjectResponse"
+            },
+            "title": "Projects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "project",
+          "projects",
+          "accessible_project_count",
+          "modules"
+        ],
+        "title": "CrystalOverviewResponse",
+        "type": "object"
+      },
+      "CrystalProjectResponse": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CrystalProjectResponse",
+        "type": "object"
+      },
+      "CrystalStatusResponse": {
+        "properties": {
+          "status": {
+            "const": "available",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "CrystalStatusResponse",
+        "type": "object"
+      },
       "DatabaseSettingCreate": {
         "additionalProperties": false,
         "properties": {
@@ -14977,7 +15076,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15030,7 +15129,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15119,7 +15218,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15177,7 +15276,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15235,7 +15334,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15294,7 +15393,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15361,7 +15460,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15443,7 +15542,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15506,7 +15605,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15574,7 +15673,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15639,7 +15738,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15707,7 +15806,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15790,7 +15889,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15848,7 +15947,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15922,7 +16021,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -15987,7 +16086,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -16082,7 +16181,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -16155,7 +16254,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -16225,7 +16324,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -16272,7 +16371,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -16331,7 +16430,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -16399,7 +16498,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -16471,7 +16570,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -16518,7 +16617,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -16586,7 +16685,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -16677,7 +16776,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -16733,7 +16832,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -16801,7 +16900,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -16883,7 +16982,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -16932,7 +17031,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17004,7 +17103,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17051,7 +17150,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17119,7 +17218,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17210,7 +17309,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17266,7 +17365,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17343,7 +17442,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17436,7 +17535,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17485,7 +17584,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17571,7 +17670,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17629,7 +17728,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17711,7 +17810,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17758,7 +17857,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17835,7 +17934,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17900,7 +17999,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -17991,7 +18090,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -18047,7 +18146,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -18115,7 +18214,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -18190,7 +18289,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -18273,7 +18372,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -18354,7 +18453,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Refresh"
+              "title": "Crystalai Refresh"
             }
           }
         ],
@@ -18396,7 +18495,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -18445,7 +18544,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -18497,7 +18596,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -18546,7 +18645,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -18598,7 +18697,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Refresh"
+              "title": "Crystalai Refresh"
             }
           }
         ],
@@ -18874,7 +18973,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -18921,7 +19020,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -18960,6 +19059,122 @@
         "summary": "Create Calendar Item",
         "tags": [
           "calendar"
+        ]
+      }
+    },
+    "/api/v1/crystal/overview": {
+      "get": {
+        "operationId": "get_crystal_overview_api_v1_crystal_overview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrystalOverviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Crystal Overview",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/status": {
+      "get": {
+        "operationId": "get_crystal_status_api_v1_crystal_status_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrystalStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Crystal Status",
+        "tags": [
+          "crystal"
         ]
       }
     },
@@ -19003,7 +19218,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -19050,7 +19265,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -19118,7 +19333,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -19176,7 +19391,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -19258,7 +19473,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -19305,7 +19520,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -19373,7 +19588,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -19422,7 +19637,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -19490,7 +19705,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -19555,7 +19770,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -19624,7 +19839,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -19712,7 +19927,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -19787,7 +20002,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -19859,7 +20074,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -19943,7 +20158,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -20027,7 +20242,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -20095,7 +20310,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -20162,7 +20377,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -20276,7 +20491,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -20350,7 +20565,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -20417,7 +20632,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -20524,7 +20739,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -20598,7 +20813,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -20682,7 +20897,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -20756,7 +20971,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -20830,7 +21045,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -20905,7 +21120,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -21014,7 +21229,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -21077,7 +21292,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -21161,7 +21376,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -21226,7 +21441,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -21300,7 +21515,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -21384,7 +21599,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -21462,7 +21677,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -21550,7 +21765,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -21638,7 +21853,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -21731,7 +21946,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -21815,7 +22030,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -21887,7 +22102,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -21961,7 +22176,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -22044,7 +22259,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -22127,7 +22342,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -22202,7 +22417,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -22276,7 +22491,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -22360,7 +22575,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -22438,7 +22653,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -22522,7 +22737,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -22606,7 +22821,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -22680,7 +22895,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -22754,7 +22969,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -22920,7 +23135,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -22967,7 +23182,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23049,7 +23264,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23098,7 +23313,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23157,7 +23372,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23215,7 +23430,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23267,7 +23482,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23351,7 +23566,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23400,7 +23615,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23474,7 +23689,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23558,7 +23773,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23649,7 +23864,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23723,7 +23938,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23781,7 +23996,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23834,7 +24049,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23901,7 +24116,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23944,7 +24159,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -23994,7 +24209,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -24067,7 +24282,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -24119,7 +24334,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -24188,7 +24403,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -24240,7 +24455,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -24292,7 +24507,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -24361,7 +24576,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -24420,7 +24635,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -24477,7 +24692,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -24536,7 +24751,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -24718,7 +24933,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -24766,7 +24981,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -24835,7 +25050,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -24894,7 +25109,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -24954,7 +25169,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -25027,7 +25242,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -25094,7 +25309,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -25144,7 +25359,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -25203,7 +25418,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -25246,7 +25461,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -25300,7 +25515,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -25615,7 +25830,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -25678,7 +25893,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -25762,7 +25977,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -25861,7 +26076,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -25935,7 +26150,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26000,7 +26215,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26072,7 +26287,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26156,7 +26371,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26230,7 +26445,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26304,7 +26519,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26390,7 +26605,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26468,7 +26683,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26550,7 +26765,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26599,7 +26814,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26648,7 +26863,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26695,7 +26910,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26754,7 +26969,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26805,7 +27020,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26847,7 +27062,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26896,7 +27111,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26945,7 +27160,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -26996,7 +27211,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27064,7 +27279,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27122,7 +27337,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27182,7 +27397,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27250,7 +27465,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27309,7 +27524,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27356,7 +27571,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27415,7 +27630,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27455,7 +27670,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27537,7 +27752,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27584,7 +27799,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27652,7 +27867,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27733,7 +27948,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27800,7 +28015,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27858,7 +28073,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -27926,7 +28141,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28007,7 +28222,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28063,7 +28278,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28131,7 +28346,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28208,7 +28423,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28266,7 +28481,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28325,7 +28540,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28423,7 +28638,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28472,7 +28687,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28540,7 +28755,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28589,7 +28804,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28683,7 +28898,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28767,7 +28982,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28825,7 +29040,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28883,7 +29098,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -28955,7 +29170,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29004,7 +29219,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29063,7 +29278,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29122,7 +29337,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29169,7 +29384,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29228,7 +29443,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29279,7 +29494,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29347,7 +29562,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29396,7 +29611,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29480,7 +29695,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29545,7 +29760,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29691,7 +29906,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29754,7 +29969,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29838,7 +30053,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29903,7 +30118,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -29977,7 +30192,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -30077,7 +30292,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -30151,7 +30366,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -30227,7 +30442,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -30311,7 +30526,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -30406,7 +30621,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -30490,7 +30705,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -30562,7 +30777,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -30662,7 +30877,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -30734,7 +30949,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -30783,7 +30998,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -30830,7 +31045,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -30889,7 +31104,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -30941,7 +31156,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],
@@ -31003,7 +31218,7 @@
                   "type": "null"
                 }
               ],
-              "title": "crystalai Access"
+              "title": "Crystalai Access"
             }
           }
         ],

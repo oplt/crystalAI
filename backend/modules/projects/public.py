@@ -7,18 +7,51 @@ from typing import Literal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.modules.identity.public import UserSummary
+from backend.modules.projects.errors import ProjectError, ProjectErrorCode
 from backend.modules.projects.repository import ProjectsRepository
 from backend.modules.projects.schemas import ProjectTaskCreate
 from backend.modules.projects.service import ProjectsService
 
 __all__ = [
     "CalendarTaskCommand",
+    "ProjectAccessSummary",
     "ProjectCalendarTask",
     "count_due_tasks",
     "create_calendar_task",
+    "ensure_project_access",
     "has_project_membership",
+    "list_accessible_projects",
     "list_due_tasks",
 ]
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectAccessSummary:
+    id: str
+    name: str
+
+
+async def ensure_project_access(
+    db: AsyncSession, user_id: str, project_id: str
+) -> ProjectAccessSummary:
+    """Resolve a project only when the user is a member of it."""
+    project = await ProjectsRepository(db).get_by_id_for_user(project_id, user_id)
+    if project is None:
+        raise ProjectError(ProjectErrorCode.PROJECT_ACCESS_DENIED)
+    return ProjectAccessSummary(id=project.id, name=project.name)
+
+
+async def list_accessible_projects(
+    db: AsyncSession,
+    user_id: str,
+    *,
+    limit: int,
+) -> tuple[list[ProjectAccessSummary], int]:
+    """Return bounded project summaries visible to the user and the total count."""
+    rows, total = await ProjectsRepository(db).list_accessible_by_user(
+        user_id, limit=limit, offset=0
+    )
+    return [ProjectAccessSummary(id=project.id, name=project.name) for project in rows], total
 
 
 @dataclass(frozen=True, slots=True)

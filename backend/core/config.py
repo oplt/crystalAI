@@ -273,6 +273,7 @@ class Settings(BaseSettings):
     INTEGRATION_ALLOWED_HOSTS: str = ""
     ANALYTICS_ENABLED: bool = False
     ANALYTICS_POSTHOG_ENABLED: bool = False
+    CRYSTAL_OVERVIEW_PROJECT_LIMIT: int = Field(default=100, ge=1, le=500)
     ANALYTICS_POSTHOG_HOST: str = ""
     ANALYTICS_POSTHOG_API_KEY: str = ""
 

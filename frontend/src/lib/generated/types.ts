@@ -175,6 +175,12 @@ export type ApiPaths = {
     get: {"operationId":"list_calendar_items_api_v1_calendar_items_get","tags":["calendar"]};
     post: {"operationId":"create_calendar_item_api_v1_calendar_items_post","tags":["calendar"]};
   };
+  "/api/v1/crystal/overview": {
+    get: {"operationId":"get_crystal_overview_api_v1_crystal_overview_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/status": {
+    get: {"operationId":"get_crystal_status_api_v1_crystal_status_get","tags":["crystal"]};
+  };
   "/api/v1/integrations/api-keys": {
     get: {"operationId":"list_api_keys_api_v1_integrations_api_keys_get","tags":["integrations"]};
     post: {"operationId":"create_api_key_api_v1_integrations_api_keys_post","tags":["integrations"]};
@@ -1441,6 +1447,27 @@ export type ConnectRequest = {
 
 export type CredentialUpdateRequest = {
     "bearer_token"?: string | null;
+  };
+
+export type CrystalModuleResponse = {
+    "available": boolean;
+    "key": "stations" | "cameras" | "recipes" | "inspections" | "datasets" | "training" | "analytics";
+  };
+
+export type CrystalOverviewResponse = {
+    "accessible_project_count": number;
+    "modules": Array<CrystalModuleResponse>;
+    "project": CrystalProjectResponse | null;
+    "projects": Array<CrystalProjectResponse>;
+  };
+
+export type CrystalProjectResponse = {
+    "id": string;
+    "name": string;
+  };
+
+export type CrystalStatusResponse = {
+    "status": string;
   };
 
 export type DatabaseSettingCreate = {

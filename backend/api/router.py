@@ -6,6 +6,7 @@ from backend.modules.admin.settings.router import router as settings_router
 from backend.modules.agents.router import router as agents_router
 from backend.modules.ai.router import router as ai_router
 from backend.modules.calendar.router import router as calendar_router
+from backend.modules.crystal.router import router as crystal_router
 from backend.modules.identity.auth_routes import router as auth_router
 from backend.modules.identity.organizations.router import router as organizations_router
 from backend.modules.identity.router import profile_router, users_router
@@ -36,6 +37,7 @@ def build_api_router() -> APIRouter:
         (notes_router, "/notes", "notes"),
         (meetings_router, "/meetings", "meetings"),
         (calendar_router, "/calendar", "calendar"),
+        (crystal_router, "/crystal", "crystal"),
         (organizations_router, "/organizations", "organizations"),
         (projects_router, "/projects", "projects"),
         (notifications_router, "/notifications", "notifications"),

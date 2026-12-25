@@ -7,6 +7,7 @@ describe("navigation registry", () => {
         expect(navigationByGroup("workspace").map((item) => item.id)).toEqual([
             "overview",
             "projects",
+            "crystal",
             "meetings",
             "ai-studio",
         ]);
