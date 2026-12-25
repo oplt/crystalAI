@@ -10,7 +10,7 @@ from contextvars import copy_context
 from importlib import import_module
 from queue import Queue
 from threading import BoundedSemaphore, Event, Lock, Thread
-from time import perf_counter, time
+from time import perf_counter, sleep, time
 from typing import Any, TypeVar
 from uuid import uuid4
 
@@ -195,6 +195,16 @@ def _release_eager_slot(_: Future[Any], slots: BoundedSemaphore) -> None:
     slots.release()
 
 
+def _apply_countdown(apply_kwargs: dict[str, Any], countdown: float | None) -> None:
+    if countdown is not None:
+        apply_kwargs["countdown"] = countdown
+
+
+def _sleep_countdown(countdown: float | None) -> None:
+    if countdown is not None and countdown > 0:
+        sleep(countdown)
+
+
 def dispatch_background_sync_job(
     *,
     target: Callable[..., None],
@@ -204,6 +214,7 @@ def dispatch_background_sync_job(
     queue: str,
     job_name: str,
     task_id: str | None = None,
+    countdown: float | None = None,
 ) -> str | None:
     """Queue work on Celery, or a bounded local executor in eager mode."""
     global _eager_warning_logged  # noqa: PLW0603 - process-lifetime log guard
@@ -257,6 +268,7 @@ def dispatch_background_sync_job(
             finally:
                 reset_correlation_id(token)
 
+        _sleep_countdown(countdown)
         future = executor.submit(execute)
         future.add_done_callback(lambda completed: _release_eager_slot(completed, slots))
         return task_id
@@ -272,6 +284,7 @@ def dispatch_background_sync_job(
     }
     if task_id:
         apply_kwargs["task_id"] = task_id
+    _apply_countdown(apply_kwargs, countdown)
     return _apply_celery(celery_task, apply_kwargs, task_id=task_id, job_name=job_name)
 
 
@@ -334,6 +347,7 @@ async def dispatch_background_job(
     queue: str,
     job_name: str,
     task_id: str | None = None,
+    countdown: float | None = None,
 ) -> str | None:
     """Async dispatch that never blocks the event loop on broker I/O.
 
@@ -349,6 +363,7 @@ async def dispatch_background_job(
             queue=queue,
             job_name=job_name,
             task_id=task_id,
+            countdown=countdown,
         )
     if celery_task is None:
         raise RuntimeError(
@@ -361,6 +376,7 @@ async def dispatch_background_job(
     }
     if task_id:
         apply_kwargs["task_id"] = task_id
+    _apply_countdown(apply_kwargs, countdown)
     future = _submit_publication(celery_task, apply_kwargs, task_id=task_id, job_name=job_name)
     return await asyncio.wrap_future(future)
 

@@ -18,6 +18,14 @@ export type RagQueryListParams = {
     offset: number;
 };
 
+export type CrystalInspectionHistoryParams = {
+    projectId?: string;
+    status?: string;
+    decision?: string;
+    limit: number;
+    offset: number;
+};
+
 export const queryKeys = {
     assistant: {
         approval: (runId: string, approvalId: string) => ["assistant", "approval", runId, approvalId] as const,
@@ -42,6 +50,31 @@ export const queryKeys = {
     crystal: {
         all: ["crystal"] as const,
         overview: (projectId?: string) => ["crystal", "overview", projectId ?? "all"] as const,
+        stations: (projectId?: string) => ["crystal", "stations", projectId ?? "all"] as const,
+        camerasAll: ["crystal", "cameras"] as const,
+        cameraAll: ["crystal", "camera"] as const,
+        cameras: (projectId?: string) => ["crystal", "cameras", projectId ?? "all"] as const,
+        camera: (projectId: string | undefined, cameraId: string) =>
+            ["crystal", "camera", projectId ?? "all", cameraId] as const,
+        cameraHealth: (projectId: string | undefined, cameraId: string) =>
+            ["crystal", "camera-health", projectId ?? "all", cameraId] as const,
+        cameraPreview: (projectId: string | undefined, cameraId: string) =>
+            ["crystal", "camera-preview", projectId ?? "all", cameraId] as const,
+        modelsAll: ["crystal", "models"] as const,
+        modelAll: ["crystal", "model"] as const,
+        models: (projectId?: string) => ["crystal", "models", projectId ?? "all"] as const,
+        model: (projectId: string | undefined, modelId: string) =>
+            ["crystal", "model", projectId ?? "all", modelId] as const,
+        inspectionsAll: ["crystal", "inspections"] as const,
+        inspections: (projectId?: string) => ["crystal", "inspections", projectId ?? "all"] as const,
+        inspectionHistoryAll: ["crystal", "inspection-history"] as const,
+        inspection: (projectId: string | undefined, inspectionId: string) =>
+            ["crystal", "inspection", projectId ?? "all", inspectionId] as const,
+        inspectionResult: (projectId: string | undefined, inspectionId: string) =>
+            ["crystal", "inspection-result", projectId ?? "all", inspectionId] as const,
+        inspectionHistory: (params: CrystalInspectionHistoryParams) =>
+            ["crystal", "inspection-history", params] as const,
+        evidence: (inspectionId: string) => ["crystal", "evidence", inspectionId] as const,
     },
     projects: {
         all: ["projects"] as const,

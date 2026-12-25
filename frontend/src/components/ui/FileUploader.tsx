@@ -57,6 +57,8 @@ export function FileUploader({
     maxFiles,
     maxSizeBytes = 25 * 1024 * 1024,
     disabled = false,
+    inputId,
+    inputAriaLabel,
 }: {
     files?: File[];
     onFilesChange: (files: File[]) => void;
@@ -65,6 +67,8 @@ export function FileUploader({
     maxFiles?: number;
     maxSizeBytes?: number;
     disabled?: boolean;
+    inputId?: string;
+    inputAriaLabel?: string;
 }) {
     const inputRef = useRef<HTMLInputElement>(null);
     const [error, setError] = useState<string | null>(null);
@@ -99,6 +103,8 @@ export function FileUploader({
             </Button>
             <input
                 ref={inputRef}
+                id={inputId}
+                aria-label={inputAriaLabel}
                 className="sr-only"
                 type="file"
                 accept={accept}

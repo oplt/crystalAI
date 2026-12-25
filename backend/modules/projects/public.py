@@ -46,10 +46,11 @@ async def list_accessible_projects(
     user_id: str,
     *,
     limit: int,
+    offset: int = 0,
 ) -> tuple[list[ProjectAccessSummary], int]:
     """Return bounded project summaries visible to the user and the total count."""
     rows, total = await ProjectsRepository(db).list_accessible_by_user(
-        user_id, limit=limit, offset=0
+        user_id, limit=limit, offset=offset
     )
     return [ProjectAccessSummary(id=project.id, name=project.name) for project in rows], total
 

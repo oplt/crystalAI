@@ -20,12 +20,12 @@ CrystalModuleKey = Literal[
 ]
 
 PHASE_ONE_MODULES: tuple[tuple[CrystalModuleKey, bool], ...] = (
-    ("stations", False),
-    ("cameras", False),
-    ("recipes", False),
-    ("inspections", False),
-    ("datasets", False),
-    ("training", False),
+    ("stations", True),
+    ("cameras", True),
+    ("recipes", True),
+    ("inspections", True),
+    ("datasets", True),
+    ("training", True),
     ("analytics", False),
 )
 

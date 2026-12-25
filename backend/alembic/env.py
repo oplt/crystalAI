@@ -20,6 +20,14 @@ from backend.modules.admin import models as admin_models  # noqa: F401
 from backend.modules.admin.settings import models as settings_models  # noqa: F401
 from backend.modules.ai import models as ai_models  # noqa: F401
 from backend.modules.calendar import models as calendar_models  # noqa: F401
+from backend.modules.crystal.cameras import models as crystal_cameras_models  # noqa: F401
+from backend.modules.crystal.datasets import models as crystal_datasets_models  # noqa: F401
+from backend.modules.crystal.inspections import models as crystal_inspections_models  # noqa: F401
+from backend.modules.crystal.integrations import models as crystal_industrial_integrations_models  # noqa: F401
+from backend.modules.crystal.model_registry import models as crystal_model_registry_models  # noqa: F401
+from backend.modules.crystal.recipes import models as crystal_recipes_models  # noqa: F401
+from backend.modules.crystal.stations import models as crystal_stations_models  # noqa: F401
+from backend.modules.crystal.training import models as crystal_training_models  # noqa: F401
 from backend.modules.events import models as event_models  # noqa: F401
 from backend.modules.identity import models as identity_models  # noqa: F401
 from backend.modules.identity.organizations import models as organization_models  # noqa: F401

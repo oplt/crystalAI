@@ -452,8 +452,9 @@ _dev-services:
 	+$(MAKE) _db-check
 	+$(MAKE) _dev-observability
 	+$(MAKE) _dev-storage
+	+$(MAKE) _dev-runtime
 	@case "$${DEV_WORKER_MODE:-isolated}" in \
-	 isolated) workers='worker-general worker-maintenance worker-rag worker-ai-batch worker-speech worker-meeting-speech worker-meeting-analysis' ;; \
+	 isolated) workers='worker-general worker-maintenance worker-crystal-inference worker-rag worker-ai-batch worker-speech worker-meeting-speech worker-meeting-analysis' ;; \
 	 shared) workers='worker' ;; \
 	 *) echo 'DEV_WORKER_MODE must be isolated|shared' >&2; exit 2;; esac; \
 	 case "$${DEV_SPEECH_SPLIT:-0}" in \
@@ -464,6 +465,10 @@ _dev-services:
 	 0) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend $$workers beat ;; \
 	 1) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend $$workers beat messaging-worker ;; \
 	 *) echo 'DEV_MESSAGING_WORKER must be 0|1' >&2; exit 2;; esac
+
+.PHONY: _dev-runtime
+_dev-runtime:
+	cd services/crystal-runtime && UV_PROJECT_ENVIRONMENT="$(CURDIR)/services/crystal-runtime/.venv" uv sync --locked --no-dev
 
 .PHONY: _dev-observability
 _dev-observability:

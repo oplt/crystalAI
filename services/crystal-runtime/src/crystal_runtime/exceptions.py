@@ -1,0 +1,29 @@
+"""Explicit domain exceptions for Crystal runtime."""
+
+
+class CrystalRuntimeError(Exception):
+    """Base exception for all Crystal runtime errors."""
+
+
+class ImageAcquisitionError(CrystalRuntimeError):
+    """Raised when an image cannot be acquired from a source."""
+
+
+class ImageValidationError(CrystalRuntimeError):
+    """Raised when an acquired image fails validation."""
+
+
+class VideoEndError(ImageAcquisitionError):
+    """Raised when a finite recorded video reaches its end."""
+
+
+class TriggerTimeoutError(CrystalRuntimeError):
+    """Raised when a triggered inspection cannot be accepted or completed in time."""
+
+
+class UnsupportedModelFormatError(CrystalRuntimeError):
+    """Raised when an ONNX model's inputs or outputs are unsupported."""
+
+
+class InferenceError(CrystalRuntimeError):
+    """Raised when model loading or inference execution fails."""

@@ -16,7 +16,18 @@ const MeetingsPage = lazy(() => import("../features/meetings/MeetingsPage"));
 const MeetingDetailPage = lazy(() => import("../features/meetings/MeetingDetailPage"));
 const ProjectsPage = lazy(() => import("../features/projects/ProjectsPage"));
 const ProjectDetailPage = lazy(() => import("../features/projects/ProjectDetailPage"));
-const CrystalPage = lazy(() => import("../features/crystal/CrystalPage"));
+const CrystalOverviewPage = lazy(() => import("../features/crystal/pages/CrystalOverviewPage"));
+const CrystalCamerasPage = lazy(() => import("../features/crystal/pages/CrystalCamerasPage"));
+const CrystalCameraInspectionPage = lazy(() => import("../features/crystal/pages/CrystalCameraInspectionPage"));
+const CrystalModelsPage = lazy(() => import("../features/crystal/pages/CrystalModelsPage"));
+const CrystalInspectionPage = lazy(() => import("../features/crystal/pages/CrystalInspectionPage"));
+const CrystalHistoryPage = lazy(() => import("../features/crystal/pages/CrystalHistoryPage"));
+const CrystalStationsPage = lazy(() => import("../features/crystal/pages/CrystalStationsPage"));
+const CrystalRecipesPage = lazy(() => import("../features/crystal/pages/CrystalRecipesPage"));
+const CrystalDeploymentsPage = lazy(() => import("../features/crystal/pages/CrystalDeploymentsPage"));
+const CrystalDatasetsPage = lazy(() => import("../features/crystal/pages/CrystalDatasetsPage"));
+const CrystalTrainingPage = lazy(() => import("../features/crystal/pages/CrystalTrainingPage"));
+const CrystalIndustrialIntegrationsPage = lazy(() => import("../features/crystal/pages/CrystalIndustrialIntegrationsPage"));
 const IntegrationsPage = lazy(() => import("../features/integrations/IntegrationsPage"));
 const ProfilePage = lazy(() => import("../features/identity/ProfilePage"));
 const NotificationsPage = lazy(() => import("../features/notifications/NotificationsPage"));
@@ -68,7 +79,19 @@ const MANAGED_ROUTES: ManagedRoute[] = [
     { path: ROUTES.meeting, Component: MeetingDetailPage },
     { path: ROUTES.projects, Component: ProjectsPage },
     { path: ROUTES.project, Component: ProjectDetailPage },
-    { path: ROUTES.crystal, Component: CrystalPage },
+    { path: ROUTES.crystal, Component: CrystalOverviewPage },
+    { path: ROUTES.crystalCameras, Component: CrystalCamerasPage },
+    { path: ROUTES.crystalCamera, Component: CrystalCameraInspectionPage },
+    { path: ROUTES.crystalModels, Component: CrystalModelsPage },
+    { path: ROUTES.crystalInspectionNew, Component: CrystalInspectionPage },
+    { path: ROUTES.crystalInspection, Component: CrystalInspectionPage },
+    { path: ROUTES.crystalHistory, Component: CrystalHistoryPage },
+    { path: ROUTES.crystalStations, Component: CrystalStationsPage },
+    { path: ROUTES.crystalRecipes, Component: CrystalRecipesPage },
+    { path: ROUTES.crystalDeployments, Component: CrystalDeploymentsPage },
+    { path: ROUTES.crystalDatasets, Component: CrystalDatasetsPage },
+    { path: ROUTES.crystalTraining, Component: CrystalTrainingPage },
+    { path: ROUTES.crystalIntegrations, Component: CrystalIndustrialIntegrationsPage },
     {
         path: ROUTES.observability,
         adminOnly: true,

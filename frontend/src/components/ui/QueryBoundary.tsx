@@ -8,6 +8,7 @@ type QueryBoundaryProps = {
     error?: unknown;
     isEmpty?: boolean;
     errorFallback?: string;
+    errorDescription?: string;
     errorTitle?: string;
     severity?: "error" | "warning" | "info" | "success";
     onRetry?: () => void;
@@ -56,6 +57,7 @@ export function QueryBoundary({
     error,
     isEmpty,
     errorFallback = "Failed to load data.",
+    errorDescription,
     errorTitle,
     onRetry,
     loadingFallback,
@@ -68,7 +70,7 @@ export function QueryBoundary({
         return (
             <ErrorState
                 title={errorTitle}
-                description={getQueryErrorMessage(error, errorFallback)}
+                description={errorDescription ?? getQueryErrorMessage(error, errorFallback)}
                 actionLabel="Retry"
                 onRetry={onRetry}
             />

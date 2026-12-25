@@ -5,6 +5,28 @@ x-db-budget-environment: &db-budget-environment
   MESSAGING_WORKER_INSTANCE_COUNT: ${MESSAGING_WORKER_INSTANCE_COUNT:-1}
   DB_RESERVED_CONNECTIONS: ${DB_RESERVED_CONNECTIONS:-5}
 
+x-storage-environment: &storage-environment
+  STORAGE_BUCKET: ${STORAGE_BUCKET:-}
+  STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
+  STORAGE_ENDPOINT_URL: ${STORAGE_ENDPOINT_URL:-http://minio:9000}
+  STORAGE_ACCESS_KEY: ${MINIO_ROOT_USER:-}
+  STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-}
+  STORAGE_USE_SSL: ${STORAGE_USE_SSL:-false}
+  STORAGE_FORCE_PATH_STYLE: "true"
+  STORAGE_AUTO_CREATE_BUCKET: ${STORAGE_AUTO_CREATE_BUCKET:-true}
+  STORAGE_REQUIRED: ${STORAGE_REQUIRED:-false}
+  STORAGE_LOCAL_ROOT: ${STORAGE_LOCAL_ROOT:-var/storage}
+
+x-crystal-environment: &crystal-environment
+  CELERY_CRYSTAL_INFERENCE_QUEUE: ${CELERY_CRYSTAL_INFERENCE_QUEUE:-crystal-inference}
+  CRYSTAL_RUNTIME_COMMAND: ${CRYSTAL_RUNTIME_COMMAND:-crystal-runtime}
+  CRYSTAL_RUNTIME_TIMEOUT_SECONDS: ${CRYSTAL_RUNTIME_TIMEOUT_SECONDS:-30}
+  CRYSTAL_INSPECTION_LEASE_SECONDS: ${CRYSTAL_INSPECTION_LEASE_SECONDS:-300}
+  CRYSTAL_INSPECTION_RECOVERY_INTERVAL_SECONDS: ${CRYSTAL_INSPECTION_RECOVERY_INTERVAL_SECONDS:-60}
+  CRYSTAL_ALLOW_MOCK_INFERENCE: ${CRYSTAL_ALLOW_MOCK_INFERENCE:-false}
+  CRYSTAL_MAX_CONCURRENT_INSPECTIONS: ${CRYSTAL_MAX_CONCURRENT_INSPECTIONS:-4}
+  CRYSTAL_EVIDENCE_RETENTION_DAYS: ${CRYSTAL_EVIDENCE_RETENTION_DAYS:-30}
+
 x-messaging-environment: &messaging-environment
   AI_MAX_OUTPUT_TOKENS: ${AI_MAX_OUTPUT_TOKENS:-1024}
   AI_LOCAL_MODEL_NAME: ${AI_LOCAL_MODEL_NAME:-local-heuristic}
@@ -200,9 +222,12 @@ services:
     build:
       context: ..
       dockerfile: infra/backend.Dockerfile
+      args:
+        UV_EXTRAS: "--extra storage"
     environment:
+      <<: *storage-environment
       APP_ENV: ${APP_ENV:-dev}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crystalai}:${POSTGRES_PASSWORD:-crystalai}@postgres:5432/${POSTGRES_DB:-crystalai}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crystal}:${POSTGRES_PASSWORD:-123456}@postgres:5432/${POSTGRES_DB:-crystal}
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me-32-characters}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
@@ -221,10 +246,12 @@ services:
     build:
       context: ..
       dockerfile: infra/backend.Dockerfile
+      args:
+        UV_EXTRAS: "--extra storage"
     environment:
-      <<: [*messaging-environment, *memory-environment]
+      <<: [*messaging-environment, *memory-environment, *storage-environment, *crystal-environment]
       APP_ENV: ${APP_ENV:-dev}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crystalai}:${POSTGRES_PASSWORD:-crystalai}@postgres:5432/${POSTGRES_DB:-crystalai}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crystal}:${POSTGRES_PASSWORD:-123456}@postgres:5432/${POSTGRES_DB:-crystal}
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me-32-characters}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
@@ -239,6 +266,8 @@ services:
       LOG_FORMAT: ${LOG_FORMAT:-json}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - crystal_storage:/app/var/storage
     stop_grace_period: 40s
     depends_on:
       postgres:
@@ -250,10 +279,13 @@ services:
     build:
       context: ..
       dockerfile: infra/backend.Dockerfile
+      args:
+        UV_EXTRAS: "--extra storage"
+        INSTALL_CRYSTAL_RUNTIME: "false"
     environment:
-      <<: *db-budget-environment
+      <<: [*db-budget-environment, *storage-environment, *crystal-environment]
       APP_ENV: ${APP_ENV:-dev}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crystalai}:${POSTGRES_PASSWORD:-crystalai}@postgres:5432/${POSTGRES_DB:-crystalai}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crystal}:${POSTGRES_PASSWORD:-123456}@postgres:5432/${POSTGRES_DB:-crystal}
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me-32-characters}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
@@ -265,6 +297,8 @@ services:
       LOG_FORMAT: ${LOG_FORMAT:-json}
       AI_ENABLED: ${AI_ENABLED:-false}
       AI_COMPATIBLE_BASE_URL: ${AI_COMPATIBLE_BASE_URL:-}
+    volumes:
+      - crystal_storage:/app/var/storage
     command: ["python", "-m", "backend.workers.run_worker", "--profile", "general"]
     stop_grace_period: 31m
     healthcheck:
@@ -295,6 +329,15 @@ services:
   worker-maintenance:
     <<: *celery-worker
     command: ["python", "-m", "backend.workers.run_worker", "--profile", "maintenance"]
+  worker-crystal-inference:
+    <<: *celery-worker
+    build:
+      context: ..
+      dockerfile: infra/backend.Dockerfile
+      args:
+        UV_EXTRAS: "--extra storage"
+        INSTALL_CRYSTAL_RUNTIME: "true"
+    command: ["python", "-m", "backend.workers.run_worker", "--profile", "crystal-inference"]
   worker-rag:
     <<: *celery-worker
     command: ["python", "-m", "backend.workers.run_worker", "--profile", "rag"]
@@ -318,7 +361,20 @@ services:
   worker-all:
     <<: *celery-worker
     profiles: ["worker-all"]
+    build:
+      context: ..
+      dockerfile: infra/backend.Dockerfile
+      args:
+        UV_EXTRAS: "--extra storage"
+        INSTALL_CRYSTAL_RUNTIME: "true"
     command: ["python", "-m", "backend.workers.run_worker"]
+  beat:
+    <<: *celery-worker
+    profiles: ["worker", "worker-all"]
+    command: ["python", "-m", "celery", "-A", "backend.workers.celery_app:celery_app", "beat", "--loglevel=INFO"]
+    healthcheck:
+      disable: true
+    stop_grace_period: 40s
   messaging-worker:
     profiles: ["messaging"]
     build:
@@ -367,5 +423,6 @@ volumes:
   postgres_data:
   redis_data:
   object_data:
+  crystal_storage:
   prometheus_data:
   grafana_data:

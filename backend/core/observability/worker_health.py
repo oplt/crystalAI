@@ -21,6 +21,7 @@ def missing_required_queues(queues: set[str], config: Settings = settings) -> li
         config.CELERY_EMAIL_QUEUE,
         config.CELERY_MAINTENANCE_QUEUE,
         config.CELERY_AI_BATCH_QUEUE,
+        config.CELERY_CRYSTAL_INFERENCE_QUEUE,
     }
     if config.RAG_ENABLED or config.MEMORY_ENABLED:
         required.add(config.CELERY_RAG_QUEUE)
@@ -90,6 +91,7 @@ async def queue_depths() -> dict[str, int]:
                 settings.CELERY_MAINTENANCE_QUEUE,
                 settings.CELERY_RAG_QUEUE,
                 settings.CELERY_AI_BATCH_QUEUE,
+                settings.CELERY_CRYSTAL_INFERENCE_QUEUE,
                 settings.CELERY_SPEECH_INTERACTIVE_QUEUE,
                 settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,
                 settings.CELERY_SPEECH_MEETINGS_QUEUE,

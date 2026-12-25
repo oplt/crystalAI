@@ -1,0 +1,93 @@
+"""SQLAlchemy models for Crystal model registry."""
+
+from datetime import UTC, datetime
+from enum import StrEnum
+from uuid import uuid4
+
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from backend.core.db.base import Base
+
+
+class ModelVersionStatus(StrEnum):
+    """Lifecycle states for an immutable model version."""
+
+    UPLOADED = "uploaded"
+    VALIDATING = "validating"
+    READY = "ready"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    ARCHIVED = "archived"
+
+
+class CrystalModel(Base):
+    """Logical AI model scoped to a Crystal project."""
+
+    __tablename__ = "crystal_models"
+    __table_args__ = (
+        UniqueConstraint("project_id", "name", name="uq_crystal_models_project_name"),
+        Index("ix_crystal_models_project_id", "project_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    project_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    task_type: Mapped[str] = mapped_column(String(64), nullable=False, default="object_detection")
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    license_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_by_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )
+
+    versions: Mapped[list["CrystalModelVersion"]] = relationship(
+        back_populates="model",
+        cascade="all, delete-orphan",
+        order_by="CrystalModelVersion.created_at.desc()",
+    )
+
+
+class CrystalModelVersion(Base):
+    """Immutable versioned model artifact belonging to a CrystalModel."""
+
+    __tablename__ = "crystal_model_versions"
+    __table_args__ = (
+        UniqueConstraint("model_id", "version", name="uq_crystal_model_versions_model_version"),
+        Index("ix_crystal_model_versions_model_id", "model_id"),
+        Index("ix_crystal_model_versions_status", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    model_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("crystal_models.id", ondelete="CASCADE"), nullable=False
+    )
+    version: Mapped[str] = mapped_column(String(64), nullable=False)
+    format: Mapped[str] = mapped_column(String(32), nullable=False, default="onnx")
+    storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    checksum: Mapped[str] = mapped_column(String(128), nullable=False)
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default=ModelVersionStatus.UPLOADED.value
+    )
+    validation_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    approved_by_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )
+
+    model: Mapped[CrystalModel] = relationship(back_populates="versions")

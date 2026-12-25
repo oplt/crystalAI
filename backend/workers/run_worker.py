@@ -21,6 +21,7 @@ def worker_profiles() -> dict[str, tuple[str, ...]]:
         "speech-batch": (settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,),
         "meeting-speech": (settings.CELERY_SPEECH_MEETINGS_QUEUE,),
         "meeting-analysis": (settings.CELERY_MEETING_ANALYSIS_QUEUE,),
+        "crystal-inference": (settings.CELERY_CRYSTAL_INFERENCE_QUEUE,),
     }
 
 

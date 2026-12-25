@@ -56,6 +56,26 @@ def test_worker_ready_records_consumed_queues_and_child_shutdown_keeps_health(mo
     stopped.assert_called_once_with(hostname="celery@test")
 
 
+def test_crystal_queue_is_required_for_worker_readiness() -> None:
+    config = SimpleNamespace(
+        CELERY_TASK_DEFAULT_QUEUE="default",
+        CELERY_EMAIL_QUEUE="email",
+        CELERY_MAINTENANCE_QUEUE="maintenance",
+        CELERY_AI_BATCH_QUEUE="ai-batch",
+        CELERY_CRYSTAL_INFERENCE_QUEUE="crystal-inference",
+        CELERY_RAG_QUEUE="rag",
+        CELERY_SPEECH_INTERACTIVE_QUEUE="speech-interactive",
+        CELERY_SPEECH_TRANSCRIBE_QUEUE="speech-transcribe",
+        CELERY_SPEECH_MEETINGS_QUEUE="speech-meetings",
+        CELERY_MEETING_ANALYSIS_QUEUE="meeting-analysis",
+        RAG_ENABLED=False,
+        MEMORY_ENABLED=False,
+        STT_ENABLED=False,
+    )
+
+    assert "crystal-inference" in worker_health.missing_required_queues(set(), config)
+
+
 @pytest.mark.asyncio
 async def test_worker_health_degrades_when_meeting_queue_is_unserved(monkeypatch):
     monkeypatch.setattr(health.settings, "CELERY_TASK_ALWAYS_EAGER", False)
@@ -72,6 +92,7 @@ async def test_worker_health_degrades_when_meeting_queue_is_unserved(monkeypatch
             health.settings.CELERY_MAINTENANCE_QUEUE,
             health.settings.CELERY_RAG_QUEUE,
             health.settings.CELERY_AI_BATCH_QUEUE,
+            health.settings.CELERY_CRYSTAL_INFERENCE_QUEUE,
             health.settings.CELERY_SPEECH_INTERACTIVE_QUEUE,
             health.settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,
             health.settings.CELERY_SPEECH_MEETINGS_QUEUE,
@@ -88,6 +109,7 @@ async def test_worker_health_degrades_when_meeting_queue_is_unserved(monkeypatch
             health.settings.CELERY_MAINTENANCE_QUEUE,
             health.settings.CELERY_RAG_QUEUE,
             health.settings.CELERY_AI_BATCH_QUEUE,
+            health.settings.CELERY_CRYSTAL_INFERENCE_QUEUE,
             health.settings.CELERY_SPEECH_INTERACTIVE_QUEUE,
             health.settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,
             health.settings.CELERY_SPEECH_MEETINGS_QUEUE,

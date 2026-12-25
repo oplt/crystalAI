@@ -136,6 +136,55 @@ worker_queue_depth = Gauge(
     "Approximate messages waiting in a Celery queue",
     ["queue"],
 )
+crystal_inspection_inference_duration_seconds = Histogram(
+    "crystal_inspection_inference_duration_seconds",
+    "Standalone Crystal inference latency",
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30),
+)
+crystal_inspection_end_to_end_duration_seconds = Histogram(
+    "crystal_inspection_end_to_end_duration_seconds",
+    "Crystal inspection latency from creation through completion",
+    buckets=(0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300, 900),
+)
+crystal_inspection_outcomes_total = Counter(
+    "crystal_inspection_outcomes_total",
+    "Crystal inspection terminal outcomes",
+    ["decision", "execution_status"],
+)
+crystal_camera_frames_acquired_total = Counter(
+    "crystal_camera_frames_acquired_total",
+    "Camera frames acquired, based on cumulative runtime deltas",
+)
+crystal_camera_frames_inferred_total = Counter(
+    "crystal_camera_frames_inferred_total",
+    "Camera frames inferred, based on cumulative runtime deltas",
+)
+crystal_camera_frames_dropped_total = Counter(
+    "crystal_camera_frames_dropped_total",
+    "Continuous camera frames dropped by the bounded-buffer policy",
+)
+crystal_camera_missed_triggers_total = Counter(
+    "crystal_camera_missed_triggers_total",
+    "Triggered inspections missed by the runtime",
+)
+crystal_camera_trigger_timeouts_total = Counter(
+    "crystal_camera_trigger_timeouts_total",
+    "Triggered inspections that timed out",
+)
+crystal_camera_heartbeats_total = Counter(
+    "crystal_camera_heartbeats_total",
+    "Authenticated camera runtime heartbeats",
+)
+crystal_camera_events_total = Counter(
+    "crystal_camera_events_total",
+    "Camera runtime events by ingestion outcome",
+    ["status"],
+)
+crystal_camera_fps_observed = Histogram(
+    "crystal_camera_fps_observed",
+    "Observed camera acquisition/inference FPS",
+    buckets=(1, 5, 10, 15, 30, 60, 120),
+)
 speech_job_outcomes_total = Counter(
     "speech_job_outcomes_total",
     "Durable speech job outcomes",

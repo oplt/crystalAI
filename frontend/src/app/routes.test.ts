@@ -13,6 +13,9 @@ describe("route contract", () => {
         expect(projectPath("project/one")).toBe("/projects/project%2Fone");
         expect(projectPath("  ")).toBe(ROUTES.projects);
         expect(ROUTES.crystal).toBe("/crystal");
+        expect(ROUTES.crystalInspectionNew).toBe("/crystal/inspections/new");
+        expect(ROUTES.crystalInspection).toBe("/crystal/inspections/:inspectionId");
+        expect(ROUTES.crystalHistory).toBe("/crystal/history");
         expect(ROUTES.aiModels).toBe("/ai/models");
         expect(ROUTES.aiKnowledge).toBe("/ai/rag");
         expect(ROUTES.aiMemory).toBe("/ai/memory");

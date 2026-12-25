@@ -102,6 +102,7 @@ class Settings(BaseSettings):
     CELERY_SPEECH_TRANSCRIBE_QUEUE: str = "speech-transcribe"
     CELERY_SPEECH_MEETINGS_QUEUE: str = "speech-meetings"
     CELERY_MEETING_ANALYSIS_QUEUE: str = "meeting-analysis"
+    CELERY_CRYSTAL_INFERENCE_QUEUE: str = "crystal-inference"
     CELERY_BROKER_KEY_PREFIX: str = Field(default="crystalai:", min_length=1)
     CELERY_MEETING_ANALYSIS_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=5, le=300)
     CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=10)
@@ -274,6 +275,18 @@ class Settings(BaseSettings):
     ANALYTICS_ENABLED: bool = False
     ANALYTICS_POSTHOG_ENABLED: bool = False
     CRYSTAL_OVERVIEW_PROJECT_LIMIT: int = Field(default=100, ge=1, le=500)
+    CRYSTAL_RUNTIME_COMMAND: str = "crystal-runtime"
+    CRYSTAL_RUNTIME_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0, le=300)
+    CRYSTAL_INSPECTION_LEASE_SECONDS: int = Field(default=300, ge=30, le=3600)
+    CRYSTAL_INSPECTION_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=5, le=300)
+    CRYSTAL_ALLOW_MOCK_INFERENCE: bool = False
+    CRYSTAL_MAX_CONCURRENT_INSPECTIONS: int = Field(default=4, ge=1, le=256)
+    CRYSTAL_EVIDENCE_RETENTION_DAYS: int = Field(default=30, ge=1, le=3650)
+    CRYSTAL_CAMERA_PREVIEW_MAX_BYTES: int = Field(
+        default=2 * 1024 * 1024, ge=1024, le=10 * 1024 * 1024
+    )
+    CRYSTAL_CAMERA_PREVIEW_CACHE_SECONDS: int = Field(default=300, ge=0, le=3600)
+    CRYSTAL_CAMERA_HEALTH_STALE_SECONDS: int = Field(default=120, ge=5, le=3600)
     ANALYTICS_POSTHOG_HOST: str = ""
     ANALYTICS_POSTHOG_API_KEY: str = ""
 

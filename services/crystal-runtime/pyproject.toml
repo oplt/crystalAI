@@ -1,0 +1,41 @@
+[project]
+name = "crystal-runtime"
+version = "0.1.0"
+description = "Standalone computer vision inference runtime for Crystal."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26.0,<3.0.0",
+    "onnxruntime>=1.17.0,<2.0.0",
+    "opencv-python-headless>=4.9.0,<5.0.0",
+    "pydantic>=2.0.0,<3.0.0",
+    "pydantic-settings>=2.0.0,<3.0.0",
+    "structlog>=24.0.0,<26.0.0",
+]
+
+[project.scripts]
+crystal-runtime = "crystal_runtime.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.4.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/crystal_runtime"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]

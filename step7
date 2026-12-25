@@ -1,0 +1,61 @@
+Step 7 — Implement live cameras and real-time inspection
+Continuous inference should run inside the standalone Crystal runtime, not in the FastAPI request process or Celery.
+Files
+services/crystal-runtime/src/crystal_runtime/
+├── acquisition/
+│   ├── base.py
+│   ├── image.py
+│   ├── video.py
+│   ├── usb.py
+│   └── rtsp.py
+├── pipeline/
+│   ├── executor.py
+│   ├── continuous.py
+│   └── frame_buffer.py
+└── communication/
+    ├── api_client.py
+    ├── heartbeat.py
+    └── event_publisher.py
+
+Camera processing flow
+Camera / recorded video
+USB, RTSP or MP4
+Acquisition loop
+Capture frames independently
+Bounded frame buffer
+Backpressure and explicit drop policy
+Inference loop
+Process frames or triggered images
+Decision engine
+Execute active inspection recipe
+Event publisher
+Results, evidence and runtime metrics
+
+Start with recorded MP4 videos as simulated cameras. Then add USB cameras and RTSP.
+
+Implement Phase 7 of Crystal: live camera acquisition and continuous inspection.
+
+Extend the standalone runtime with recorded-video, USB and RTSP acquisition adapters.
+
+Implement:
+- Camera connection lifecycle.
+- Runtime registration and authenticated heartbeat.
+- Independent acquisition and inference loops.
+- Bounded frame buffers and configurable backpressure.
+- Continuous and triggered inspection modes.
+- Camera reconnection with bounded backoff.
+- Active recipe synchronization.
+- Inspection event publishing with idempotent ingestion.
+- Runtime and camera health metrics.
+- Live preview with detection overlays.
+- Frontend camera management and live inspection pages.
+
+Use recorded videos and simulated cameras for automated tests.
+
+Do not silently drop triggered product inspections. Report missed triggers and timeouts explicitly.
+
+Keep continuous processing outside FastAPI and Celery workers.
+
+Use the simplest viable preview transport initially and introduce WebRTC only if performance requirements justify it.
+
+Completion criteria: Crystal can continuously inspect products from a recorded video or live camera and display the results.

@@ -1,0 +1,398 @@
+"""Persistence operations for Crystal inspections and their results."""
+
+from datetime import UTC, datetime
+
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.modules.crystal.inspections.models import (
+    CrystalInspection,
+    CrystalInspectionResult,
+    ExecutionStatus,
+    InspectionDecision,
+)
+
+
+async def create_inspection(  # noqa: PLR0913
+    db: AsyncSession,
+    *,
+    project_id: str,
+    model_version_id: str,
+    idempotency_key: str | None,
+    image_storage_key: str,
+    image_checksum: str,
+    rules_json: list,
+    created_by_id: str,
+) -> CrystalInspection:
+    entity = CrystalInspection(
+        project_id=project_id,
+        model_version_id=model_version_id,
+        idempotency_key=idempotency_key,
+        image_storage_key=image_storage_key,
+        image_checksum=image_checksum,
+        rules_json=rules_json,
+        created_by_id=created_by_id,
+    )
+    db.add(entity)
+    await db.flush()
+    await db.refresh(entity)
+    return entity
+
+
+async def get_inspection(db: AsyncSession, inspection_id: str) -> CrystalInspection | None:
+    stmt = select(CrystalInspection).where(CrystalInspection.id == inspection_id)
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def get_by_idempotency_key(
+    db: AsyncSession, project_id: str, idempotency_key: str
+) -> CrystalInspection | None:
+    stmt = select(CrystalInspection).where(
+        CrystalInspection.project_id == project_id,
+        CrystalInspection.idempotency_key == idempotency_key,
+    )
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def list_inspections_for_projects(
+    db: AsyncSession, project_ids: list[str], *, limit: int = 100
+) -> list[CrystalInspection]:
+    if not project_ids:
+        return []
+    stmt = (
+        select(CrystalInspection)
+        .where(CrystalInspection.project_id.in_(project_ids))
+        .order_by(CrystalInspection.created_at.desc())
+        .limit(limit)
+    )
+    result = await db.execute(stmt)
+    return list(result.scalars().all())
+
+
+async def update_inspection_result(  # noqa: PLR0913
+    db: AsyncSession,
+    inspection: CrystalInspection,
+    *,
+    execution_status: str,
+    decision: str | None = None,
+    detections_json: list | None = None,
+    rule_outcomes_json: list | None = None,
+    inference_ms: float | None = None,
+    total_ms: float | None = None,
+    error_message: str | None = None,
+    error_code: str | None = None,
+    completed_at: datetime | None = None,
+) -> CrystalInspection:
+    inspection.execution_status = execution_status
+    if decision is not None:
+        inspection.decision = decision
+    if detections_json is not None:
+        inspection.detections_json = detections_json
+    if rule_outcomes_json is not None:
+        inspection.rule_outcomes_json = rule_outcomes_json
+    if inference_ms is not None:
+        inspection.inference_ms = inference_ms
+    if total_ms is not None:
+        inspection.total_ms = total_ms
+    if error_message is not None:
+        inspection.error_message = error_message
+    if error_code is not None:
+        inspection.error_code = error_code
+    if completed_at is not None:
+        inspection.completed_at = completed_at
+    await db.flush()
+    await db.refresh(inspection)
+    return inspection
+
+
+class InspectionRepository:
+    """Class-based repository used by the inspection execution service."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def create(  # noqa: PLR0913
+        self,
+        *,
+        project_id: str,
+        model_version_id: str,
+        idempotency_key: str | None,
+        image_storage_key: str,
+        image_checksum: str,
+        original_filename: str,
+        image_content_type: str,
+        image_size_bytes: int,
+        rules_json: list,
+        runtime_metadata_json: dict,
+        model_storage_key: str,
+        model_checksum: str,
+        created_by_id: str,
+        station_id: str | None = None,
+        recipe_version_id: str | None = None,
+        deployment_id: str | None = None,
+        product_id: str | None = None,
+        batch_id: str | None = None,
+        industrial_sequence_id: str | None = None,
+    ) -> CrystalInspection:
+        entity = CrystalInspection(
+            project_id=project_id,
+            model_version_id=model_version_id,
+            station_id=station_id,
+            recipe_version_id=recipe_version_id,
+            deployment_id=deployment_id,
+            product_id=product_id,
+            batch_id=batch_id,
+            industrial_sequence_id=industrial_sequence_id,
+            idempotency_key=idempotency_key,
+            image_storage_key=image_storage_key,
+            image_checksum=image_checksum,
+            original_filename=original_filename,
+            image_content_type=image_content_type,
+            image_size_bytes=image_size_bytes,
+            rules_json=rules_json,
+            runtime_metadata_json=runtime_metadata_json,
+            model_storage_key=model_storage_key,
+            model_checksum=model_checksum,
+            created_by_id=created_by_id,
+        )
+        self.db.add(entity)
+        await self.db.flush()
+        await self.db.refresh(entity)
+        return entity
+
+    async def get_by_id(self, inspection_id: str) -> CrystalInspection | None:
+        return await get_inspection(self.db, inspection_id)
+
+    async def get_by_idempotency_key(
+        self, project_id: str, idempotency_key: str
+    ) -> CrystalInspection | None:
+        return await get_by_idempotency_key(self.db, project_id, idempotency_key)
+
+    async def claim(self, inspection_id: str) -> CrystalInspection | None:
+        """Atomically claim one queued inspection for execution."""
+        stmt = (
+            select(CrystalInspection)
+            .where(
+                CrystalInspection.id == inspection_id,
+                CrystalInspection.execution_status == ExecutionStatus.QUEUED.value,
+            )
+            .with_for_update(skip_locked=True)
+        )
+        entity = (await self.db.execute(stmt)).scalar_one_or_none()
+        if entity is None:
+            return None
+        now = datetime.now(UTC)
+        entity.execution_status = ExecutionStatus.RUNNING.value
+        entity.attempt_count = (entity.attempt_count or 0) + 1
+        entity.started_at = now
+        entity.updated_at = now
+        entity.decision = None
+        entity.error_code = None
+        entity.error_message = None
+        await self.db.flush()
+        return entity
+
+    async def list_recoverable(
+        self, *, stale_before: datetime, limit: int = 100
+    ) -> list[CrystalInspection]:
+        """Return queued work with a stale dispatch or a stale running lease."""
+        queued_stale = and_(
+            CrystalInspection.execution_status == ExecutionStatus.QUEUED.value,
+            func.coalesce(CrystalInspection.updated_at, CrystalInspection.created_at)
+            <= stale_before,
+        )
+        running_stale = and_(
+            CrystalInspection.execution_status == ExecutionStatus.RUNNING.value,
+            func.coalesce(
+                CrystalInspection.started_at,
+                CrystalInspection.updated_at,
+                CrystalInspection.created_at,
+            )
+            <= stale_before,
+        )
+        stmt = (
+            select(CrystalInspection)
+            .where(or_(queued_stale, running_stale))
+            .order_by(CrystalInspection.created_at.asc(), CrystalInspection.id.asc())
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def requeue(self, inspection: CrystalInspection, **values) -> CrystalInspection:
+        """Make a stale running attempt eligible for another bounded attempt."""
+        inspection.execution_status = ExecutionStatus.QUEUED.value
+        inspection.decision = None
+        inspection.started_at = None
+        inspection.completed_at = None
+        for key, value in values.items():
+            setattr(inspection, key, value)
+        inspection.updated_at = datetime.now(UTC)
+        await self.db.flush()
+        return inspection
+
+    async def get_result(self, inspection_id: str) -> CrystalInspectionResult | None:
+        result = await self.db.get(CrystalInspectionResult, inspection_id)
+        if result is not None:
+            return result
+        # Read results written by the legacy flat representation as well.
+        inspection = await get_inspection(self.db, inspection_id)
+        if inspection is None or inspection.decision is None:
+            return None
+        if inspection.execution_status == ExecutionStatus.FAILED.value:
+            if inspection.decision != InspectionDecision.ERROR.value:
+                return None
+        elif inspection.execution_status != ExecutionStatus.COMPLETED.value:
+            return None
+        return CrystalInspectionResult(
+            inspection_id=inspection.id,
+            decision=inspection.decision,
+            detections_json=inspection.detections_json,
+            rule_results_json=inspection.rule_outcomes_json,
+            inference_latency_ms=inspection.inference_ms,
+            end_to_end_latency_ms=inspection.total_ms,
+        )
+
+    async def _attempt_is_current(self, inspection: CrystalInspection) -> bool:
+        if inspection.execution_status != ExecutionStatus.RUNNING.value:
+            return True
+        row = (
+            await self.db.execute(
+                select(
+                    CrystalInspection.execution_status,
+                    CrystalInspection.attempt_count,
+                ).where(CrystalInspection.id == inspection.id)
+            )
+        ).one_or_none()
+        if row is None:
+            return False
+        current_status, current_attempt = row
+        return current_status == ExecutionStatus.RUNNING.value and (
+            inspection.attempt_count is None or current_attempt == inspection.attempt_count
+        )
+
+    async def save_result(  # noqa: PLR0913
+        self,
+        *,
+        inspection: CrystalInspection | None = None,
+        inspection_id: str | None = None,
+        decision: str,
+        detections_json: list,
+        rule_results_json: list,
+        inference_latency_ms: float | None = None,
+        end_to_end_latency_ms: float | None = None,
+    ) -> CrystalInspectionResult:
+        if inspection is None:
+            if inspection_id is None:
+                raise ValueError("An inspection or inspection_id is required.")
+            inspection = await get_inspection(self.db, inspection_id)
+            if inspection is None:
+                raise ValueError("Inspection not found.")
+            inspection_id = inspection.id
+        else:
+            inspection_id = inspection.id
+        result = await self.db.get(CrystalInspectionResult, inspection_id)
+        if not await self._attempt_is_current(inspection):
+            if result is not None:
+                return result
+            return CrystalInspectionResult(
+                inspection_id=inspection_id,
+                decision=inspection.decision or InspectionDecision.ERROR.value,
+                detections_json=inspection.detections_json,
+                rule_results_json=inspection.rule_outcomes_json,
+                inference_latency_ms=inspection.inference_ms,
+                end_to_end_latency_ms=inspection.total_ms,
+            )
+        if result is None:
+            result = CrystalInspectionResult(inspection_id=inspection_id)
+            self.db.add(result)
+        result.decision = decision
+        result.detections_json = detections_json
+        result.rule_results_json = rule_results_json
+        result.inference_latency_ms = inference_latency_ms
+        result.end_to_end_latency_ms = end_to_end_latency_ms
+        result.updated_at = datetime.now(UTC)
+
+        inspection.decision = decision
+        inspection.detections_json = detections_json
+        inspection.rule_outcomes_json = rule_results_json
+        inspection.inference_ms = inference_latency_ms
+        inspection.total_ms = end_to_end_latency_ms
+        await self.db.flush()
+        await self.db.refresh(result)
+        return result
+
+    async def mark_completed(self, inspection: CrystalInspection, **values) -> CrystalInspection:
+        if inspection.execution_status in {
+            ExecutionStatus.COMPLETED.value,
+            ExecutionStatus.FAILED.value,
+        } or not await self._attempt_is_current(inspection):
+            return inspection
+        inspection.execution_status = ExecutionStatus.COMPLETED.value
+        for key, value in values.items():
+            setattr(inspection, key, value)
+        inspection.completed_at = datetime.now(UTC)
+        inspection.updated_at = datetime.now(UTC)
+        await self.db.flush()
+        return inspection
+
+    async def mark_retry(self, inspection: CrystalInspection, **values) -> CrystalInspection:
+        if inspection.execution_status in {
+            ExecutionStatus.COMPLETED.value,
+            ExecutionStatus.FAILED.value,
+        } or not await self._attempt_is_current(inspection):
+            return inspection
+        inspection.execution_status = ExecutionStatus.QUEUED.value
+        inspection.decision = None
+        inspection.completed_at = None
+        for key, value in values.items():
+            setattr(inspection, key, value)
+        inspection.updated_at = datetime.now(UTC)
+        await self.db.flush()
+        return inspection
+
+    async def mark_failed(self, inspection: CrystalInspection, **values) -> CrystalInspection:
+        if inspection.execution_status in {
+            ExecutionStatus.COMPLETED.value,
+            ExecutionStatus.FAILED.value,
+        } or not await self._attempt_is_current(inspection):
+            return inspection
+        inspection.execution_status = ExecutionStatus.FAILED.value
+        inspection.decision = InspectionDecision.ERROR.value
+        for key, value in values.items():
+            setattr(inspection, key, value)
+        inspection.completed_at = datetime.now(UTC)
+        inspection.updated_at = datetime.now(UTC)
+        await self.db.flush()
+        return inspection
+
+    async def list_history(
+        self,
+        project_ids: list[str],
+        *,
+        status: str | None = None,
+        decision: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[CrystalInspection], int]:
+        if not project_ids:
+            return [], 0
+        conditions = [CrystalInspection.project_id.in_(project_ids)]
+        if status is not None:
+            conditions.append(CrystalInspection.execution_status == status)
+        if decision is not None:
+            conditions.append(CrystalInspection.decision == decision)
+        where = and_(*conditions)
+        count_stmt = select(func.count()).select_from(CrystalInspection).where(where)
+        total = (await self.db.execute(count_stmt)).scalar_one()
+        stmt = (
+            select(CrystalInspection)
+            .where(where)
+            .order_by(CrystalInspection.created_at.desc(), CrystalInspection.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        items = list((await self.db.execute(stmt)).scalars().all())
+        return items, total

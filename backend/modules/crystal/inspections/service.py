@@ -1,0 +1,1063 @@
+"""Application services for Crystal inspection creation and execution."""
+
+import contextlib
+import hashlib
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.core.config import settings
+from backend.core.storage import ObjectStorage
+from backend.modules.crystal.inspections import repository
+from backend.modules.crystal.inspections import runtime as runtime_contracts
+from backend.modules.crystal.inspections.models import (
+    CrystalInspection,
+    CrystalInspectionResult,
+    ExecutionStatus,
+    InspectionDecision,
+)
+from backend.modules.crystal.inspections.schemas import (
+    InspectionRuleSchema,
+    RuntimeInferenceResponse,
+    validate_rule_configuration,
+)
+from backend.modules.crystal.model_registry import repository as registry_repository
+from backend.modules.crystal.model_registry.models import ModelVersionStatus
+from backend.modules.crystal.model_registry.schemas import parse_model_inference_metadata
+from backend.modules.crystal.permissions import accessible_projects, authorize_project
+from backend.modules.projects.errors import ProjectError
+
+logger = logging.getLogger(__name__)
+
+# Kept as a module-level alias for legacy callers that patch this function.
+get_version = registry_repository.get_version
+
+_ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
+_CONTENT_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".bmp": "image/bmp",
+    ".webp": "image/webp",
+}
+_LOCAL_IMAGE_FALLBACK_DIR = Path(settings.STORAGE_LOCAL_ROOT) / "crystal-inspection-images"
+_LOCAL_MODEL_FALLBACK_DIR = Path(settings.STORAGE_LOCAL_ROOT) / "crystal-model-artifacts"
+_PRIVATE_CACHE_CONTROL = "private, max-age=3600"
+_WEBP_HEADER_SIZE = 12
+_MAX_IDEMPOTENCY_KEY_LENGTH = 128
+_MAX_FILENAME_LENGTH = 255
+
+
+@dataclass(frozen=True)
+class ImageValidationResult:
+    extension: str
+    size_bytes: int
+    checksum: str
+    content_type: str
+
+
+@dataclass
+class InspectionExecutionOutcome:
+    retry_delay_seconds: float | None = None
+    inspection: Any = None
+    result: Any = None
+
+
+def _value(entity: Any, *names: str, default: Any = None) -> Any:
+    for name in names:
+        value = getattr(entity, name, None)
+        if value is not None:
+            return value
+    return default
+
+
+async def _accessible_project_ids(db: AsyncSession, user_id: str) -> list[str]:
+    """Load every accessible project rather than truncating history at 100."""
+    project_ids: list[str] = []
+    offset = 0
+    while True:
+        projects, total = await accessible_projects(db, user_id, limit=100, offset=offset)
+        project_ids.extend(project.id for project in projects)
+        if not projects or len(project_ids) >= total:
+            return project_ids
+        offset += len(projects)
+
+
+def _validate_storage_key(storage_key: str) -> None:
+    if (
+        not storage_key
+        or storage_key.startswith("/")
+        or "\\" in storage_key
+        or "\x00" in storage_key
+        or any(part in {"", ".", ".."} for part in storage_key.split("/"))
+    ):
+        raise ValueError("Invalid storage key.")
+
+
+def _local_path(storage_key: str) -> Path:
+    _validate_storage_key(storage_key)
+    root = (
+        _LOCAL_MODEL_FALLBACK_DIR
+        if storage_key.startswith("crystal/models/")
+        else _LOCAL_IMAGE_FALLBACK_DIR
+    )
+    target = (root / storage_key).resolve()
+    if root.resolve() not in target.parents:
+        raise ValueError("Invalid storage key.")
+    return target
+
+
+async def _storage_put(
+    storage: Any, storage_key: str, content: bytes, *, content_type: str
+) -> None:
+    _validate_storage_key(storage_key)
+    putter = getattr(storage, "put_bytes", None)
+    if putter is not None:
+        await putter(storage_key, content, content_type=content_type)
+        return
+    if storage.is_configured:
+        await storage.upload_bytes(
+            object_key=storage_key,
+            body=content,
+            content_type=content_type,
+            cache_control=_PRIVATE_CACHE_CONTROL,
+        )
+        return
+    target = _local_path(storage_key)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(content)
+
+
+async def _storage_get(storage: Any, storage_key: str) -> bytes:
+    _validate_storage_key(storage_key)
+    getter = getattr(storage, "get_bytes", None)
+    if getter is not None:
+        return await getter(storage_key)
+    if storage.is_configured:
+        return await storage.download_bytes(storage_key)
+    target = _local_path(storage_key)
+    if not target.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Inspection evidence or model artifact not found in storage.",
+        )
+    return target.read_bytes()
+
+
+def _normalize_idempotency_key(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    if not normalized:
+        return None
+    if len(normalized) > _MAX_IDEMPOTENCY_KEY_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Idempotency key exceeds the {_MAX_IDEMPOTENCY_KEY_LENGTH}-character limit.",
+        )
+    return normalized
+
+
+async def _storage_delete(storage: Any, storage_key: str) -> None:
+    """Best-effort cleanup for an upload whose database insert did not commit."""
+    _validate_storage_key(storage_key)
+    deleter = getattr(storage, "delete_object", None)
+    if deleter is not None:
+        await deleter(storage_key)
+        return
+    if getattr(storage, "is_configured", False):
+        delete_or_raise = getattr(storage, "delete_object_or_raise", None)
+        if delete_or_raise is not None:
+            await delete_or_raise(storage_key)
+        return
+    target = _local_path(storage_key)
+    with contextlib.suppress(FileNotFoundError):
+        target.unlink()
+
+
+async def _queue_inspection_after_commit(inspection_id: str) -> None:
+    """Dispatch after commit; a queued row remains recoverable if publish fails."""
+    from backend.workers.crystal.batch_inference import queue_inspection  # noqa: PLC0415
+
+    try:
+        await queue_inspection(inspection_id=inspection_id)
+    except Exception:
+        logger.exception("Inspection dispatch failed inspection_id=%s", inspection_id)
+
+
+async def _legacy_existing_inspection(
+    db: AsyncSession, project_id: str, idempotency_key: str | None
+) -> CrystalInspection | None:
+    if not idempotency_key:
+        return None
+    existing = await repository.get_by_idempotency_key(db, project_id, idempotency_key)
+    if (
+        existing is not None
+        and _value(existing, "status", "execution_status") == ExecutionStatus.QUEUED.value
+    ):
+        await _queue_inspection_after_commit(existing.id)
+    return existing
+
+
+async def _cleanup_failed_create(db: AsyncSession, storage: Any, storage_key: str) -> None:
+    await db.rollback()
+    await _storage_delete(storage, storage_key)
+
+
+async def _resolve_idempotency_conflict(
+    db: AsyncSession,
+    storage: Any,
+    storage_key: str,
+    *,
+    idempotency_key: str | None,
+    project_id: str,
+    get_existing: Any,
+) -> CrystalInspection | None:
+    await _cleanup_failed_create(db, storage, storage_key)
+    if not idempotency_key:
+        return None
+    existing = await get_existing(project_id, idempotency_key)
+    if existing is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Inspection idempotency key conflicts with an existing request.",
+        )
+    if _value(existing, "status", "execution_status") == ExecutionStatus.QUEUED.value:
+        await _queue_inspection_after_commit(existing.id)
+    return existing
+
+
+def _signature_matches(extension: str, content: bytes) -> bool:
+    if extension == ".png":
+        return content.startswith(b"\x89PNG\r\n\x1a\n")
+    if extension in {".jpg", ".jpeg"}:
+        return content.startswith(b"\xff\xd8\xff")
+    if extension == ".bmp":
+        return content.startswith(b"BM")
+    if extension == ".webp":
+        return (
+            len(content) >= _WEBP_HEADER_SIZE
+            and content[:4] == b"RIFF"
+            and content[8:_WEBP_HEADER_SIZE] == b"WEBP"
+        )
+    return False
+
+
+def validate_image_upload(
+    content: bytes, content_type: str, filename: str
+) -> ImageValidationResult:
+    """Validate image extension, declared type, signature, size, and checksum."""
+    if len(filename) > _MAX_FILENAME_LENGTH:
+        raise ValueError(f"filename exceeds the {_MAX_FILENAME_LENGTH}-character limit.")
+    extension = Path(filename).suffix.lower()
+    if extension not in _ALLOWED_IMAGE_EXTS:
+        raise ValueError(f"Unsupported image extension '{extension or 'none'}'.")
+    if not content:
+        raise ValueError("Uploaded image is empty.")
+    max_bytes = getattr(settings, "STORAGE_MAX_OBJECT_BYTES", 100 * 1024 * 1024)
+    if len(content) > max_bytes:
+        raise ValueError("Uploaded image exceeds the maximum allowed size.")
+
+    expected_type = _CONTENT_TYPES[extension]
+    normalized_type = (content_type or "").split(";", 1)[0].strip().lower()
+    if normalized_type in {"", "application/octet-stream"}:
+        normalized_type = expected_type
+    if normalized_type == "image/jpg":
+        normalized_type = "image/jpeg"
+    if normalized_type != expected_type:
+        raise ValueError("Image content type does not match the file extension.")
+    if not _signature_matches(extension, content):
+        raise ValueError("Uploaded content is not a valid image for its extension.")
+
+    return ImageValidationResult(
+        extension=extension,
+        size_bytes=len(content),
+        checksum=hashlib.sha256(content).hexdigest(),
+        content_type=expected_type,
+    )
+
+
+async def _store_image(storage_key: str, content: bytes, content_type: str) -> None:
+    await _storage_put(ObjectStorage(), storage_key, content, content_type=content_type)
+
+
+def _rule_dict(rule: InspectionRuleSchema | dict[str, Any]) -> dict[str, Any]:
+    if isinstance(rule, InspectionRuleSchema):
+        return rule.model_dump(mode="json")
+    return dict(rule)
+
+
+def _validated_rule_dicts(
+    rules: Sequence[InspectionRuleSchema | dict[str, Any]],
+) -> list[dict[str, Any]]:
+    try:
+        values = [_rule_dict(rule) for rule in rules]
+        for value in values:
+            InspectionRuleSchema.model_validate(value)
+        validate_rule_configuration(values)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid inspection rules: {exc}",
+        ) from exc
+    return values
+
+
+def _validated_runtime_metadata(value: Any, runtime_client: Any) -> dict[str, Any]:
+    allow_mock = settings.CRYSTAL_ALLOW_MOCK_INFERENCE or not isinstance(
+        runtime_client, runtime_contracts.SubprocessRuntimeClient
+    )
+    try:
+        return parse_model_inference_metadata(value, allow_mock=allow_mock)
+    except ValueError as exc:
+        is_mock = isinstance(value, dict) and value.get("provider") == "mock"
+        code = (
+            "MOCK_INFERENCE_DISABLED" if is_mock and not allow_mock else "INVALID_RUNTIME_METADATA"
+        )
+        raise runtime_contracts.RuntimeContractError(code, str(exc)) from exc
+
+
+def _detection_dicts(response: RuntimeInferenceResponse) -> list[dict[str, Any]]:
+    return [
+        item.model_dump(mode="json") if hasattr(item, "model_dump") else dict(item)
+        for item in response.detections
+    ]
+
+
+def _end_to_end_latency_ms(response: RuntimeInferenceResponse, inspection: Any) -> float:
+    end_to_end_ms = response.runtime_latency_ms
+    latency_started_at = _value(inspection, "created_at", "started_at")
+    if latency_started_at is not None:
+        if latency_started_at.tzinfo is None:
+            latency_started_at = latency_started_at.replace(tzinfo=UTC)
+        elapsed_ms = (datetime.now(UTC) - latency_started_at).total_seconds() * 1000.0
+        end_to_end_ms = max(end_to_end_ms, elapsed_ms)
+    return end_to_end_ms
+
+
+def _observe_execution_metrics(
+    *,
+    decision: str,
+    execution_status: str,
+    inference_ms: float | None,
+    end_to_end_ms: float | None,
+) -> None:
+    try:
+        from backend.core.observability import prometheus_metrics  # noqa: PLC0415
+
+        if inference_ms is not None:
+            prometheus_metrics.crystal_inspection_inference_duration_seconds.observe(
+                inference_ms / 1000.0
+            )
+        if end_to_end_ms is not None:
+            prometheus_metrics.crystal_inspection_end_to_end_duration_seconds.observe(
+                end_to_end_ms / 1000.0
+            )
+        prometheus_metrics.crystal_inspection_outcomes_total.labels(
+            decision=decision, execution_status=execution_status
+        ).inc()
+    except Exception as exc:
+        logger.warning("Inspection metrics export failed error_type=%s", type(exc).__name__)
+
+
+def _validate_rule_evaluation(
+    request: runtime_contracts.RuntimeInferenceRequest,
+    response: RuntimeInferenceResponse,
+) -> None:
+    """Reject missing, misordered, or decision-inconsistent rule outcomes."""
+    expected_types = [InspectionRuleSchema.model_validate(rule).rule_type for rule in request.rules]
+    results = response.rule_evaluation.results
+    if [result.rule_type for result in results] != expected_types:
+        raise runtime_contracts.RuntimeContractError(
+            "RUNTIME_CONTRACT_INVALID",
+            "Runtime rule outcomes do not match the requested rules.",
+        )
+
+    expected_decision = InspectionDecision.PASS
+    for result in results:
+        if result.passed:
+            continue
+        if result.decision_on_fail == "FAIL":
+            expected_decision = InspectionDecision.FAIL
+            break
+        expected_decision = InspectionDecision.REVIEW
+    if response.rule_evaluation.decision != expected_decision:
+        raise runtime_contracts.RuntimeContractError(
+            "RUNTIME_CONTRACT_INVALID",
+            "Runtime decision is inconsistent with its rule outcomes.",
+        )
+
+
+async def create_inspection(  # noqa: PLR0913
+    db: AsyncSession,
+    *,
+    user_id: str,
+    project_id: str,
+    model_version_id: str,
+    filename: str,
+    content: bytes,
+    rules: list[InspectionRuleSchema],
+    idempotency_key: str | None = None,
+    content_type: str = "application/octet-stream",
+    station_id: str | None = None,
+    recipe_version_id: str | None = None,
+    deployment_id: str | None = None,
+    product_id: str | None = None,
+    batch_id: str | None = None,
+    industrial_sequence_id: str | None = None,
+) -> CrystalInspection:
+    """Legacy functional creation API retained for existing callers."""
+    await authorize_project(db, user_id, project_id, editor=True)
+    idempotency_key = _normalize_idempotency_key(idempotency_key)
+    existing = await _legacy_existing_inspection(db, project_id, idempotency_key)
+    if existing is not None:
+        return existing
+
+    suffix = Path(filename).suffix.lower()
+    if suffix not in _ALLOWED_IMAGE_EXTS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported image extension '{suffix or 'none'}'.",
+        )
+    if not content:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded image is empty."
+        )
+
+    version = await get_version(db, model_version_id)
+    if version is None or version.model.project_id != project_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Model version not found in project."
+        )
+    if version.status != ModelVersionStatus.APPROVED.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Model version must be 'approved' (current: '{version.status}').",
+        )
+
+    try:
+        validated = validate_image_upload(content, content_type, filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    storage_key = f"crystal/inspections/{project_id}/{uuid4()}{validated.extension}"
+    await _store_image(storage_key, content, validated.content_type)
+    try:
+        entity = await repository.create_inspection(
+            db,
+            project_id=project_id,
+            model_version_id=model_version_id,
+            idempotency_key=idempotency_key,
+            image_storage_key=storage_key,
+            image_checksum=validated.checksum,
+            rules_json=_validated_rule_dicts(rules),
+            created_by_id=user_id,
+        )
+        entity.original_filename = filename
+        entity.image_content_type = validated.content_type
+        entity.image_size_bytes = validated.size_bytes
+        entity.runtime_metadata_json = dict(getattr(version, "metadata_json", {}) or {})
+        entity.model_storage_key = version.storage_key
+        entity.model_checksum = version.checksum
+        entity.station_id = station_id
+        entity.recipe_version_id = recipe_version_id
+        entity.deployment_id = deployment_id
+        entity.product_id = product_id
+        entity.batch_id = batch_id
+        entity.industrial_sequence_id = industrial_sequence_id
+        await db.flush()
+        await db.commit()
+    except IntegrityError:
+        existing = await _resolve_idempotency_conflict(
+            db,
+            ObjectStorage(),
+            storage_key,
+            idempotency_key=idempotency_key,
+            project_id=project_id,
+            get_existing=lambda project, key: repository.get_by_idempotency_key(db, project, key),
+        )
+        if existing is not None:
+            return existing
+        raise
+    except Exception:
+        await _cleanup_failed_create(db, ObjectStorage(), storage_key)
+        raise
+
+    await _queue_inspection_after_commit(entity.id)
+    return entity
+
+
+async def get_inspection(
+    db: AsyncSession, *, user_id: str, inspection_id: str
+) -> CrystalInspection:
+    entity = await repository.get_inspection(db, inspection_id)
+    if entity is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Inspection not found.")
+    await authorize_project(db, user_id, entity.project_id)
+    return entity
+
+
+async def list_inspections(
+    db: AsyncSession, *, user_id: str, project_id: str | None = None
+) -> list[CrystalInspection]:
+    if project_id is not None:
+        await authorize_project(db, user_id, project_id)
+        return await repository.list_inspections_for_projects(db, [project_id])
+    project_ids = await _accessible_project_ids(db, user_id)
+    return await repository.list_inspections_for_projects(db, project_ids)
+
+
+async def persist_runtime_result(
+    db: AsyncSession,
+    inspection: CrystalInspection,
+    response: RuntimeInferenceResponse,
+) -> CrystalInspection:
+    """Idempotently persist a legacy or versioned runtime response."""
+    if inspection.execution_status in {
+        ExecutionStatus.COMPLETED.value,
+        ExecutionStatus.FAILED.value,
+    }:
+        return inspection
+    is_error = response.decision == InspectionDecision.ERROR
+    exec_status = ExecutionStatus.FAILED.value if is_error else ExecutionStatus.COMPLETED.value
+    updated = await repository.update_inspection_result(
+        db,
+        inspection,
+        execution_status=exec_status,
+        decision=response.decision,
+        detections_json=_detection_dicts(response),
+        rule_outcomes_json=response.rule_outcomes,
+        inference_ms=response.inference_ms,
+        total_ms=response.total_ms,
+        error_message=response.error_message,
+        completed_at=datetime.now(UTC),
+    )
+    updated.error_code = "RUNTIME_EXECUTION_ERROR" if is_error else None
+    updated.error_message = (
+        (response.error_message or "Runtime execution failed.") if is_error else None
+    )
+    await repository.InspectionRepository(db).save_result(
+        inspection=updated,
+        decision=response.decision.value,
+        detections_json=_detection_dicts(response),
+        rule_results_json=response.rule_outcomes,
+        inference_latency_ms=response.inference_ms,
+        end_to_end_latency_ms=response.total_ms,
+    )
+    await db.commit()
+    try:
+        from backend.modules.crystal.integrations import service as industrial_service  # noqa: PLC0415
+
+        await industrial_service.record_inspection_result(
+            db,
+            inspection_id=updated.id,
+            status="completed" if exec_status == ExecutionStatus.COMPLETED.value else "failed",
+            decision=response.decision.value,
+            error_message=updated.error_message,
+        )
+        await db.commit()
+    except Exception:
+        logger.exception("Industrial result buffering failed inspection_id=%s", updated.id)
+    _observe_execution_metrics(
+        decision=response.decision.value,
+        execution_status=exec_status,
+        inference_ms=response.inference_ms,
+        end_to_end_ms=response.total_ms,
+    )
+    return updated
+
+
+async def mark_inspection_failed(
+    db: AsyncSession,
+    inspection: CrystalInspection,
+    error_message: str,
+    error_code: str | None = None,
+) -> CrystalInspection:
+    """Mark an execution failure as FAILED/ERROR, never PASS."""
+    if inspection.execution_status in {
+        ExecutionStatus.COMPLETED.value,
+        ExecutionStatus.FAILED.value,
+    }:
+        return inspection
+    updated = await repository.update_inspection_result(
+        db,
+        inspection,
+        execution_status=ExecutionStatus.FAILED.value,
+        decision=InspectionDecision.ERROR.value,
+        error_message=error_message,
+        error_code=error_code,
+        completed_at=datetime.now(UTC),
+    )
+    updated.error_code = error_code
+    await db.commit()
+    try:
+        from backend.modules.crystal.integrations import service as industrial_service  # noqa: PLC0415
+
+        await industrial_service.record_inspection_result(
+            db,
+            inspection_id=updated.id,
+            status="failed",
+            decision=InspectionDecision.ERROR.value,
+            error_message=error_message,
+        )
+        await db.commit()
+    except Exception:
+        logger.exception("Industrial failure buffering failed inspection_id=%s", updated.id)
+    return updated
+
+
+async def cleanup_expired_evidence(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    project_id: str | None,
+    retention_days: int,
+    limit: int = 100,
+) -> int:
+    """Delete expired object-storage evidence while retaining inspection trace rows."""
+    if retention_days < 1:
+        raise HTTPException(status_code=422, detail="Retention days must be at least 1.")
+    if project_id:
+        await authorize_project(db, user_id, project_id, editor=True)
+        project_ids = [project_id]
+    else:
+        projects, _ = await accessible_projects(db, user_id, limit=500)
+        project_ids = [project.id for project in projects]
+    if not project_ids:
+        return 0
+    cutoff = datetime.now(UTC) - timedelta(days=retention_days)
+    stmt = (
+        select(CrystalInspection)
+        .where(
+            CrystalInspection.project_id.in_(project_ids),
+            CrystalInspection.created_at <= cutoff,
+            CrystalInspection.evidence_deleted_at.is_(None),
+        )
+        .order_by(CrystalInspection.created_at.asc())
+        .limit(limit)
+    )
+    items = list((await db.execute(stmt)).scalars().all())
+    storage = ObjectStorage()
+    deleted = 0
+    for item in items:
+        await _storage_delete(storage, item.image_storage_key)
+        item.evidence_deleted_at = datetime.now(UTC)
+        deleted += 1
+    await db.commit()
+    return deleted
+
+
+class InspectionService:
+    """Class-based inspection use cases and asynchronous execution."""
+
+    def __init__(
+        self,
+        db: AsyncSession,
+        *,
+        repo: Any = None,
+        storage: Any = None,
+        runtime_client: Any = None,
+    ) -> None:
+        self.db = db
+        self.repo = repo or repository.InspectionRepository(db)
+        self.storage = storage or ObjectStorage()
+        self.runtime_client = runtime_client or runtime_contracts.SubprocessRuntimeClient()
+        self.registry_repository = registry_repository
+
+    async def create_inspection(  # noqa: PLR0913
+        self,
+        *,
+        user_id: str,
+        project_id: str,
+        model_version_id: str,
+        filename: str,
+        content: bytes,
+        content_type: str = "application/octet-stream",
+        rules: Sequence[InspectionRuleSchema | dict[str, Any]],
+        idempotency_key: str | None = None,
+        station_id: str | None = None,
+        recipe_version_id: str | None = None,
+        deployment_id: str | None = None,
+        product_id: str | None = None,
+        batch_id: str | None = None,
+        industrial_sequence_id: str | None = None,
+    ) -> CrystalInspection:
+        await authorize_project(self.db, user_id, project_id, editor=True)
+        idempotency_key = _normalize_idempotency_key(idempotency_key)
+        if idempotency_key:
+            existing = await self.repo.get_by_idempotency_key(project_id, idempotency_key)
+            if existing is not None:
+                if _value(existing, "status", "execution_status") == ExecutionStatus.QUEUED.value:
+                    await _queue_inspection_after_commit(existing.id)
+                return existing
+        try:
+            validated = validate_image_upload(content, content_type, filename)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+        version = await self.registry_repository.get_version(self.db, model_version_id)
+        if version is None or version.model.project_id != project_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Model version not found in project.",
+            )
+        if version.status != ModelVersionStatus.APPROVED.value:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Model version must be 'approved' (current: '{version.status}').",
+            )
+
+        storage_key = f"crystal/inspections/{project_id}/{uuid4()}{validated.extension}"
+        try:
+            await _storage_put(
+                self.storage, storage_key, content, content_type=validated.content_type
+            )
+            entity = await self.repo.create(
+                project_id=project_id,
+                model_version_id=model_version_id,
+                station_id=station_id,
+                recipe_version_id=recipe_version_id,
+                deployment_id=deployment_id,
+                product_id=product_id,
+                batch_id=batch_id,
+                industrial_sequence_id=industrial_sequence_id,
+                idempotency_key=idempotency_key,
+                image_storage_key=storage_key,
+                image_checksum=validated.checksum,
+                original_filename=filename,
+                image_content_type=validated.content_type,
+                image_size_bytes=validated.size_bytes,
+                rules_json=_validated_rule_dicts(rules),
+                runtime_metadata_json=dict(getattr(version, "metadata_json", {}) or {}),
+                model_storage_key=version.storage_key,
+                model_checksum=version.checksum,
+                created_by_id=user_id,
+            )
+            await self.db.commit()
+        except IntegrityError:
+            existing = await _resolve_idempotency_conflict(
+                self.db,
+                self.storage,
+                storage_key,
+                idempotency_key=idempotency_key,
+                project_id=project_id,
+                get_existing=self.repo.get_by_idempotency_key,
+            )
+            if existing is not None:
+                return existing
+            raise
+        except Exception:
+            await _cleanup_failed_create(self.db, self.storage, storage_key)
+            raise
+
+        await _queue_inspection_after_commit(entity.id)
+        return entity
+
+    async def get_inspection(self, *, user_id: str, inspection_id: str) -> CrystalInspection:
+        entity = await self.repo.get_by_id(inspection_id)
+        if entity is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Inspection not found."
+            )
+        await authorize_project(self.db, user_id, entity.project_id)
+        return entity
+
+    async def get_evidence(
+        self, *, user_id: str, inspection_id: str
+    ) -> tuple[CrystalInspection, bytes]:
+        """Return authorized source evidence for browser visualization."""
+        inspection = await self.get_inspection(user_id=user_id, inspection_id=inspection_id)
+        content = await _storage_get(self.storage, inspection.image_storage_key)
+        return inspection, content
+
+    async def get_result(
+        self, *, user_id: str, inspection_id: str
+    ) -> tuple[CrystalInspection, Any]:
+        inspection = await self.get_inspection(user_id=user_id, inspection_id=inspection_id)
+        result = await self.repo.get_result(inspection_id)
+        if (
+            result is None
+            and _value(inspection, "status", "execution_status") == ExecutionStatus.FAILED.value
+            and _value(inspection, "decision") == InspectionDecision.ERROR.value
+        ):
+            result = CrystalInspectionResult(
+                inspection_id=inspection.id,
+                decision=InspectionDecision.ERROR.value,
+                detections_json=_value(inspection, "detections_json", default=[]) or [],
+                rule_results_json=_value(
+                    inspection, "rule_results_json", "rule_outcomes_json", default=[]
+                )
+                or [],
+                inference_latency_ms=_value(inspection, "inference_latency_ms", "inference_ms"),
+                end_to_end_latency_ms=_value(inspection, "end_to_end_latency_ms", "total_ms"),
+            )
+        return inspection, result
+
+    async def list_history(
+        self,
+        *,
+        user_id: str,
+        project_id: str | None = None,
+        status: ExecutionStatus | None = None,
+        decision: InspectionDecision | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[CrystalInspection], int]:
+        if project_id is not None:
+            await authorize_project(self.db, user_id, project_id)
+            project_ids = [project_id]
+        else:
+            project_ids = await _accessible_project_ids(self.db, user_id)
+        filters: dict[str, Any] = {"limit": limit, "offset": offset}
+        if status is not None:
+            filters["status"] = status
+        if decision is not None:
+            filters["decision"] = decision
+        return await self.repo.list_history(project_ids, **filters)
+
+    async def recover_inspections(self, *, limit: int = 100) -> int:
+        """Recover durable queued work and leases left by interrupted workers."""
+        stale_before = datetime.now(UTC) - timedelta(
+            seconds=settings.CRYSTAL_INSPECTION_LEASE_SECONDS
+        )
+        candidates = await self.repo.list_recoverable(stale_before=stale_before, limit=limit)
+        pending: list[str] = []
+        for inspection in candidates:
+            current_status = _value(inspection, "status", "execution_status")
+            if current_status == ExecutionStatus.RUNNING.value:
+                attempt_count = _value(inspection, "attempt_count", default=0) or 0
+                max_attempts = _value(inspection, "max_attempts", default=3) or 3
+                if attempt_count >= max_attempts:
+                    await self.repo.mark_failed(
+                        inspection,
+                        error_code="RETRY_EXHAUSTED",
+                        error_message="Worker lost after the final inspection attempt.",
+                    )
+                    continue
+                await self.repo.requeue(
+                    inspection,
+                    error_code="WORKER_LOST",
+                    error_message="Worker lost; inspection was requeued.",
+                )
+            elif current_status != ExecutionStatus.QUEUED.value:
+                continue
+            pending.append(inspection.id)
+
+        # The durable row is committed before any broker side effect. If publish
+        # fails, the next recovery pass can publish this row again.
+        await self.db.commit()
+        for inspection_id in pending:
+            await _queue_inspection_after_commit(inspection_id)
+        return len(pending)
+
+    async def execute_inspection(  # noqa: C901, PLR0912, PLR0911, PLR0915
+        self, inspection_id: str
+    ) -> InspectionExecutionOutcome:
+        inspection = await self.repo.get_by_id(inspection_id)
+        if inspection is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Inspection not found."
+            )
+        current_status = _value(inspection, "status", "execution_status")
+        if current_status in {ExecutionStatus.COMPLETED.value, ExecutionStatus.FAILED.value}:
+            return InspectionExecutionOutcome(inspection=inspection)
+
+        try:
+            await authorize_project(
+                self.db,
+                _value(inspection, "created_by_id"),
+                inspection.project_id,
+                editor=True,
+            )
+        except ProjectError as exc:
+            await self.repo.mark_failed(
+                inspection,
+                error_code=exc.code.value,
+                error_message=str(exc),
+            )
+            await self.db.commit()
+            return InspectionExecutionOutcome(inspection=inspection)
+
+        claimed = await self.repo.claim(inspection_id)
+        if claimed is None:
+            return InspectionExecutionOutcome(inspection=inspection)
+        await self.db.commit()
+
+        try:
+            version = await self.registry_repository.get_version(self.db, claimed.model_version_id)
+            if version is None:
+                await self.repo.mark_failed(
+                    claimed,
+                    error_code="MODEL_VERSION_NOT_FOUND",
+                    error_message="Referenced model version not found.",
+                )
+                await self.db.commit()
+                return InspectionExecutionOutcome(inspection=claimed)
+            if version.model.project_id != claimed.project_id:
+                await self.repo.mark_failed(
+                    claimed,
+                    error_code="MODEL_PROJECT_MISMATCH",
+                    error_message="Model version does not belong to the inspection project.",
+                )
+                await self.db.commit()
+                return InspectionExecutionOutcome(inspection=claimed)
+            if version.status != ModelVersionStatus.APPROVED.value:
+                await self.repo.mark_failed(
+                    claimed,
+                    error_code="MODEL_VERSION_NOT_APPROVED",
+                    error_message="Referenced model version is not approved.",
+                )
+                await self.db.commit()
+                return InspectionExecutionOutcome(inspection=claimed)
+
+            image_bytes = await _storage_get(self.storage, claimed.image_storage_key)
+            model_storage_key = version.storage_key or _value(claimed, "model_storage_key")
+            model_bytes = await _storage_get(self.storage, model_storage_key)
+            if hashlib.sha256(image_bytes).hexdigest() != claimed.image_checksum:
+                raise runtime_contracts.RuntimeContractError(
+                    "EVIDENCE_CHECKSUM_MISMATCH",
+                    "Inspection image checksum does not match stored evidence.",
+                )
+            if version.checksum and hashlib.sha256(model_bytes).hexdigest() != version.checksum:
+                raise runtime_contracts.RuntimeContractError(
+                    "MODEL_CHECKSUM_MISMATCH",
+                    "Model artifact checksum does not match the registered version.",
+                )
+
+            raw_runtime_metadata = _value(claimed, "runtime_metadata_json", default={}) or {}
+            if not raw_runtime_metadata:
+                raw_runtime_metadata = getattr(version, "metadata_json", {}) or {}
+            runtime_metadata = _validated_runtime_metadata(
+                raw_runtime_metadata, self.runtime_client
+            )
+            request = runtime_contracts.RuntimeInferenceRequest(
+                inspection_id=claimed.id,
+                project_id=claimed.project_id,
+                model_version_id=version.id,
+                model_version=_value(version, "version")
+                or _value(claimed, "model_version", default=""),
+                image_storage_key=claimed.image_storage_key,
+                image_checksum=claimed.image_checksum,
+                image_content_type=_value(
+                    claimed, "image_content_type", default="application/octet-stream"
+                ),
+                model_storage_key=model_storage_key,
+                model_checksum=version.checksum,
+                runtime=runtime_metadata,
+                rules=list(_value(claimed, "rules_json", default=[]) or []),
+            )
+            response = await self.runtime_client.infer(
+                request,
+                image_bytes=image_bytes,
+                model_bytes=model_bytes,
+            )
+            expected_model_id = str(request.runtime.get("model_id", request.model_version_id))
+            if (
+                response.contract_version != request.contract_version
+                or response.inspection_id != request.inspection_id
+                or response.model_version_id != request.model_version_id
+                or (response.model_id is not None and response.model_id != expected_model_id)
+            ):
+                raise runtime_contracts.RuntimeContractError(
+                    "RUNTIME_CONTRACT_INVALID",
+                    "Runtime response identifiers do not match the request.",
+                )
+            decision = response.rule_evaluation.decision
+            end_to_end_ms = _end_to_end_latency_ms(response, claimed)
+            if decision == InspectionDecision.ERROR:
+                error_message = response.error_message or "Runtime execution failed."
+                result = await self.repo.save_result(
+                    inspection=claimed,
+                    decision=decision.value,
+                    detections_json=_detection_dicts(response),
+                    rule_results_json=[
+                        item.model_dump(mode="json") for item in response.rule_evaluation.results
+                    ],
+                    inference_latency_ms=response.inference_latency_ms,
+                    end_to_end_latency_ms=end_to_end_ms,
+                )
+                await self.repo.mark_failed(
+                    claimed,
+                    error_code="RUNTIME_EXECUTION_ERROR",
+                    error_message=error_message,
+                    inference_latency_ms=response.inference_latency_ms,
+                    end_to_end_latency_ms=end_to_end_ms,
+                )
+                await self.db.commit()
+                _observe_execution_metrics(
+                    decision=decision.value,
+                    execution_status=ExecutionStatus.FAILED.value,
+                    inference_ms=response.inference_latency_ms,
+                    end_to_end_ms=end_to_end_ms,
+                )
+                return InspectionExecutionOutcome(inspection=claimed, result=result)
+            _validate_rule_evaluation(request, response)
+
+            result = await self.repo.save_result(
+                inspection=claimed,
+                decision=decision.value,
+                detections_json=_detection_dicts(response),
+                rule_results_json=[
+                    item.model_dump(mode="json") for item in response.rule_evaluation.results
+                ],
+                inference_latency_ms=response.inference_latency_ms,
+                end_to_end_latency_ms=end_to_end_ms,
+            )
+            await self.repo.mark_completed(
+                claimed,
+                decision=decision.value,
+                inference_latency_ms=response.inference_latency_ms,
+                end_to_end_latency_ms=end_to_end_ms,
+                error_code=None,
+                error_message=None,
+            )
+            await self.db.commit()
+            _observe_execution_metrics(
+                decision=decision.value,
+                execution_status=ExecutionStatus.COMPLETED.value,
+                inference_ms=response.inference_latency_ms,
+                end_to_end_ms=end_to_end_ms,
+            )
+            return InspectionExecutionOutcome(inspection=claimed, result=result)
+        except runtime_contracts.RuntimeContractError as exc:
+            await self.db.rollback()
+            max_attempts = _value(claimed, "max_attempts", default=3) or 3
+            attempt_count = _value(claimed, "attempt_count", default=0) or 0
+            if exc.retryable and attempt_count < max_attempts:
+                retry_delay = min(2.0 ** max(0, attempt_count - 1), 30.0)
+                await self.repo.mark_retry(
+                    claimed,
+                    error_code=exc.code,
+                    error_message=str(exc),
+                )
+                await self.db.commit()
+                return InspectionExecutionOutcome(
+                    retry_delay_seconds=retry_delay,
+                    inspection=claimed,
+                )
+            await self.repo.mark_failed(
+                claimed,
+                error_code=exc.code,
+                error_message=str(exc),
+            )
+            await self.db.commit()
+            return InspectionExecutionOutcome(inspection=claimed)
+        except Exception as exc:  # pragma: no cover - defensive worker boundary
+            logger.exception("Inspection execution failed inspection_id=%s", inspection_id)
+            await self.db.rollback()
+            await self.repo.mark_failed(
+                claimed,
+                error_code="RUNTIME_EXECUTION_FAILED",
+                error_message=str(exc) or type(exc).__name__,
+            )
+            await self.db.commit()
+            return InspectionExecutionOutcome(inspection=claimed)

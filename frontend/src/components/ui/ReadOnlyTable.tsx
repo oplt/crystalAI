@@ -9,7 +9,7 @@ type ReadOnlyTableProps<Row> = {
 };
 export function ReadOnlyTable<Row>({ ariaLabel, columns, rows, renderCell }: ReadOnlyTableProps<Row>) {
     return (
-        <div className="overflow-x-auto rounded-md border border-border">
+        <div tabIndex={0} className="overflow-x-auto rounded-md border border-border">
             <Table aria-label={ariaLabel}>
                 <TableHeader className="bg-muted/60">
                     <TableRow>

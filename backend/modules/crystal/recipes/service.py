@@ -1,0 +1,306 @@
+import hashlib
+import json
+from datetime import UTC, datetime
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.core.audit import AuditRepository
+from backend.modules.crystal.model_registry.models import ModelVersionStatus
+from backend.modules.crystal.model_registry.repository import get_version
+from backend.modules.crystal.permissions import authorize_project
+from backend.modules.crystal.recipes.models import (
+    CrystalDeployment,
+    CrystalRecipe,
+    CrystalRecipeVersion,
+    DeploymentStatus,
+    RecipeStatus,
+    RecipeVersionStatus,
+)
+from backend.modules.crystal.stations.models import CrystalStation
+
+
+async def list_recipes(
+    db: AsyncSession, *, user_id: str, project_id: str | None = None
+) -> list[CrystalRecipe]:
+    if project_id:
+        await authorize_project(db, user_id, project_id)
+    stmt = select(CrystalRecipe).order_by(CrystalRecipe.created_at.desc())
+    if project_id:
+        stmt = stmt.where(CrystalRecipe.project_id == project_id)
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def create_recipe(
+    db: AsyncSession, *, user_id: str, project_id: str, name: str, description: str | None
+) -> CrystalRecipe:
+    await authorize_project(db, user_id, project_id, editor=True)
+    entity = CrystalRecipe(
+        project_id=project_id, name=name, description=description, created_by_id=user_id
+    )
+    db.add(entity)
+    try:
+        await db.flush()
+        await AuditRepository(db).log(
+            "crystal.recipe.created",
+            user_id=user_id,
+            resource_type="crystal_recipe",
+            resource_id=entity.id,
+        )
+        await db.commit()
+        await db.refresh(entity)
+        return entity
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409, detail=f"Recipe '{name}' already exists in project."
+        ) from exc
+
+
+async def get_recipe(db: AsyncSession, *, user_id: str, recipe_id: str) -> CrystalRecipe:
+    entity = await db.get(CrystalRecipe, recipe_id)
+    if entity is None:
+        raise HTTPException(status_code=404, detail="Recipe not found.")
+    await authorize_project(db, user_id, entity.project_id)
+    return entity
+
+
+async def update_recipe(
+    db: AsyncSession, *, user_id: str, recipe_id: str, **changes
+) -> CrystalRecipe:
+    entity = await get_recipe(db, user_id=user_id, recipe_id=recipe_id)
+    await authorize_project(db, user_id, entity.project_id, editor=True)
+    for key, value in changes.items():
+        if value is not None:
+            setattr(entity, key, value)
+    await db.flush()
+    await AuditRepository(db).log(
+        "crystal.recipe.updated",
+        user_id=user_id,
+        resource_type="crystal_recipe",
+        resource_id=recipe_id,
+    )
+    await db.commit()
+    await db.refresh(entity)
+    return entity
+
+
+async def list_versions(
+    db: AsyncSession, *, user_id: str, recipe_id: str
+) -> list[CrystalRecipeVersion]:
+    recipe = await get_recipe(db, user_id=user_id, recipe_id=recipe_id)
+    stmt = (
+        select(CrystalRecipeVersion)
+        .where(CrystalRecipeVersion.recipe_id == recipe.id)
+        .order_by(CrystalRecipeVersion.created_at.desc())
+    )
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def create_version(  # noqa: PLR0913
+    db: AsyncSession,
+    *,
+    user_id: str,
+    recipe_id: str,
+    version: str,
+    model_version_id: str,
+    preprocessing: dict,
+    regions: list,
+    rules: list,
+    timeout_settings: dict,
+    evidence_retention: dict,
+    stages: list | None = None,
+) -> CrystalRecipeVersion:
+    recipe = await get_recipe(db, user_id=user_id, recipe_id=recipe_id)
+    await authorize_project(db, user_id, recipe.project_id, editor=True)
+    model_version = await get_version(db, model_version_id)
+    if model_version is None:
+        raise HTTPException(status_code=404, detail="Model version not found.")
+    if model_version.model.project_id != recipe.project_id:
+        raise HTTPException(status_code=404, detail="Model version not found in project.")
+    if model_version.status != ModelVersionStatus.APPROVED.value:
+        raise HTTPException(
+            status_code=409, detail="Recipe versions require an approved model version."
+        )
+    normalized_rules = [
+        rule.model_dump(mode="json") if hasattr(rule, "model_dump") else dict(rule)
+        for rule in rules
+    ]
+    payload = {
+        "model_version_id": model_version_id,
+        "preprocessing": preprocessing,
+        "regions": regions,
+        "rules": normalized_rules,
+        "timeout": timeout_settings,
+        "evidence": evidence_retention,
+    }
+    checksum = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    entity = CrystalRecipeVersion(
+        recipe_id=recipe_id,
+        version=version,
+        model_version_id=model_version_id,
+        preprocessing_json=preprocessing,
+        regions_of_interest_json=regions,
+        rules_json=normalized_rules,
+        timeout_settings_json=timeout_settings,
+        evidence_retention_json=evidence_retention,
+        stages_json=stages or [],
+        checksum=checksum,
+        created_by_id=user_id,
+    )
+    db.add(entity)
+    try:
+        await db.flush()
+        await AuditRepository(db).log(
+            "crystal.recipe_version.created",
+            user_id=user_id,
+            resource_type="crystal_recipe_version",
+            resource_id=entity.id,
+            metadata={"recipe_id": recipe_id, "version": version},
+        )
+        await db.commit()
+        await db.refresh(entity)
+        return entity
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409, detail=f"Recipe version '{version}' already exists."
+        ) from exc
+
+
+async def publish_version(
+    db: AsyncSession, *, user_id: str, version_id: str
+) -> CrystalRecipeVersion:
+    entity = await db.get(CrystalRecipeVersion, version_id)
+    if entity is None:
+        raise HTTPException(status_code=404, detail="Recipe version not found.")
+    recipe = await get_recipe(db, user_id=user_id, recipe_id=entity.recipe_id)
+    await authorize_project(db, user_id, recipe.project_id, editor=True)
+    if entity.status == RecipeVersionStatus.PUBLISHED.value:
+        return entity
+    entity.status = RecipeVersionStatus.PUBLISHED.value
+    entity.published_by_id = user_id
+    entity.published_at = datetime.now(UTC)
+    recipe.status = RecipeStatus.PUBLISHED.value
+    await db.flush()
+    await AuditRepository(db).log(
+        "crystal.recipe_version.published",
+        user_id=user_id,
+        resource_type="crystal_recipe_version",
+        resource_id=entity.id,
+    )
+    await db.commit()
+    await db.refresh(entity)
+    return entity
+
+
+async def get_version_entity(
+    db: AsyncSession, *, user_id: str, version_id: str
+) -> CrystalRecipeVersion:
+    entity = await db.get(CrystalRecipeVersion, version_id)
+    if entity is None:
+        raise HTTPException(status_code=404, detail="Recipe version not found.")
+    await get_recipe(db, user_id=user_id, recipe_id=entity.recipe_id)
+    return entity
+
+
+async def list_deployments(
+    db: AsyncSession, *, user_id: str, project_id: str | None = None
+) -> list[CrystalDeployment]:
+    if project_id:
+        await authorize_project(db, user_id, project_id)
+    stmt = select(CrystalDeployment).order_by(CrystalDeployment.activated_at.desc())
+    if project_id:
+        stmt = stmt.where(CrystalDeployment.project_id == project_id)
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def activate_deployment(
+    db: AsyncSession, *, user_id: str, project_id: str, station_id: str, recipe_version_id: str
+) -> CrystalDeployment:
+    await authorize_project(db, user_id, project_id, editor=True)
+    station = await db.get(CrystalStation, station_id)
+    if station is None or station.project_id != project_id:
+        raise HTTPException(status_code=404, detail="Station not found in project.")
+    version = await db.get(CrystalRecipeVersion, recipe_version_id)
+    if version is None or version.status != RecipeVersionStatus.PUBLISHED.value:
+        raise HTTPException(
+            status_code=409, detail="Only published recipe versions can be activated."
+        )
+    recipe = await db.get(CrystalRecipe, version.recipe_id)
+    if recipe is None or recipe.project_id != project_id:
+        raise HTTPException(status_code=404, detail="Recipe version not found in project.")
+
+    async with db.begin_nested():
+        existing = (
+            await db.execute(
+                select(CrystalDeployment)
+                .where(
+                    CrystalDeployment.station_id == station_id,
+                    CrystalDeployment.status == DeploymentStatus.ACTIVE.value,
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        previous_id = existing.recipe_version_id if existing is not None else None
+        if existing is not None:
+            existing.status = DeploymentStatus.INACTIVE.value
+            existing.rolled_back_at = None
+        entity = CrystalDeployment(
+            project_id=project_id,
+            station_id=station_id,
+            recipe_version_id=recipe_version_id,
+            previous_recipe_version_id=previous_id,
+            activated_by_id=user_id,
+        )
+        db.add(entity)
+        await db.flush()
+    await AuditRepository(db).log(
+        "crystal.deployment.activated",
+        user_id=user_id,
+        resource_type="crystal_deployment",
+        resource_id=entity.id,
+        metadata={"station_id": station_id, "recipe_version_id": recipe_version_id},
+    )
+    await db.commit()
+    await db.refresh(entity)
+    return entity
+
+
+async def rollback_deployment(
+    db: AsyncSession, *, user_id: str, deployment_id: str
+) -> CrystalDeployment:
+    entity = await db.get(CrystalDeployment, deployment_id)
+    if entity is None:
+        raise HTTPException(status_code=404, detail="Deployment not found.")
+    await authorize_project(db, user_id, entity.project_id, editor=True)
+    if entity.previous_recipe_version_id is None:
+        raise HTTPException(
+            status_code=409, detail="No previous recipe version is available to roll back to."
+        )
+    entity.status = DeploymentStatus.ROLLED_BACK.value
+    entity.rolled_back_at = datetime.now(UTC)
+    replacement = CrystalDeployment(
+        project_id=entity.project_id,
+        station_id=entity.station_id,
+        recipe_version_id=entity.previous_recipe_version_id,
+        previous_recipe_version_id=entity.recipe_version_id,
+        status=DeploymentStatus.ACTIVE.value,
+        activated_by_id=user_id,
+    )
+    db.add(replacement)
+    await db.flush()
+    await AuditRepository(db).log(
+        "crystal.deployment.rolled_back",
+        user_id=user_id,
+        resource_type="crystal_deployment",
+        resource_id=replacement.id,
+        metadata={"from": entity.recipe_version_id, "to": entity.previous_recipe_version_id},
+    )
+    await db.commit()
+    await db.refresh(replacement)
+    return replacement

@@ -22,6 +22,12 @@ celery_app.conf.update(
         },
         "backend.workers.tasks.cleanup_rag_document_task": {"queue": settings.CELERY_RAG_QUEUE},
         "backend.workers.tasks.run_ai_evaluation_task": {"queue": settings.CELERY_AI_BATCH_QUEUE},
+        "backend.workers.tasks.run_inspection_task": {
+            "queue": settings.CELERY_CRYSTAL_INFERENCE_QUEUE
+        },
+        "backend.workers.tasks.run_crystal_training_task": {
+            "queue": settings.CELERY_AI_BATCH_QUEUE
+        },
         "backend.workers.tasks.extract_turn_memories_task": {
             "queue": settings.CELERY_AI_BATCH_QUEUE
         },
@@ -45,6 +51,11 @@ celery_app.conf.update(
         "recover-ai-evaluations": {
             "task": "backend.workers.tasks.recover_ai_evaluations_task",
             "schedule": 60,
+        },
+        "recover-crystal-inspections": {
+            "task": "backend.workers.tasks.recover_crystal_inspections_task",
+            "schedule": settings.CRYSTAL_INSPECTION_RECOVERY_INTERVAL_SECONDS,
+            "kwargs": {"limit": 100},
         },
         "publish-outbox-events": {
             "task": "backend.workers.tasks.publish_outbox_events_task",

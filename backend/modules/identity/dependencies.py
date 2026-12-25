@@ -46,8 +46,16 @@ async def _get_authenticated_user(access_token: str | None, db: AsyncSession) ->
 
 async def get_current_user(
     access_token: str | None = Cookie(default=None, alias=settings.ACCESS_COOKIE_NAME),
+    authorization: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> User:
+    # Browser cookies remain the default. A bearer access token is accepted for
+    # non-browser clients such as the standalone runtime registration command;
+    # it goes through the same session and token-type validation as cookies.
+    if authorization:
+        scheme, separator, bearer_token = authorization.partition(" ")
+        if separator and scheme.lower() == "bearer" and bearer_token.strip():
+            access_token = bearer_token.strip()
     user = await _get_authenticated_user(access_token, db)
     if settings.REQUIRE_EMAIL_VERIFICATION and not user.is_verified:
         raise HTTPException(status_code=403, detail="Verify your email before accessing the app")

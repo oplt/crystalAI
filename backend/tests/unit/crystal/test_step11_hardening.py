@@ -1,0 +1,46 @@
+import pytest
+from backend.modules.crystal.cameras.service import (
+    _camera_source_config,
+    _camera_status_from_runtime,
+)
+from backend.modules.crystal.hardening import production_readiness
+from fastapi import HTTPException
+
+
+def test_rtsp_source_rejects_public_ip_and_embedded_credentials() -> None:
+    assert _camera_source_config(
+        "rtsp",
+        {"url": "rtsp://camera.local:8554/live"},
+    ) == {"url": "rtsp://camera.local:8554/live"}
+
+    with pytest.raises(HTTPException):
+        _camera_source_config(
+            "rtsp",
+            {"url": "rtsp://camera:secret@8.8.8.8:8554/live"},
+        )
+    with pytest.raises(HTTPException):
+        _camera_source_config(
+            "rtsp",
+            {"url": "rtsp://camera.example.com:8554/live"},
+        )
+
+
+def test_usb_source_is_bounded() -> None:
+    assert _camera_source_config("usb", {"device": 0}) == {"device": 0}
+
+    with pytest.raises(HTTPException):
+        _camera_source_config("usb", {"device": 999})
+
+
+def test_readiness_is_truthful_about_unvalidated_hardware() -> None:
+    readiness = production_readiness()
+
+    assert readiness["status"] == "unvalidated"
+    assert "hardware_benchmarks" in readiness["unvalidated"]
+    assert "gpu_profile" in readiness["unvalidated"]
+
+
+def test_runtime_status_is_normalized_to_camera_lifecycle() -> None:
+    assert _camera_status_from_runtime("running") == "active"
+    assert _camera_status_from_runtime("reconnecting") == "offline"
+    assert _camera_status_from_runtime("error") == "error"

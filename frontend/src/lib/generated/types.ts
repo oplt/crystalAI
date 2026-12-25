@@ -175,11 +175,181 @@ export type ApiPaths = {
     get: {"operationId":"list_calendar_items_api_v1_calendar_items_get","tags":["calendar"]};
     post: {"operationId":"create_calendar_item_api_v1_calendar_items_post","tags":["calendar"]};
   };
+  "/api/v1/crystal/cameras": {
+    get: {"operationId":"list_cameras_api_v1_crystal_cameras_get","tags":["crystal"]};
+    post: {"operationId":"create_camera_api_v1_crystal_cameras_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/{camera_id}": {
+    delete: {"operationId":"delete_camera_api_v1_crystal_cameras__camera_id__delete","tags":["crystal"]};
+    get: {"operationId":"get_camera_api_v1_crystal_cameras__camera_id__get","tags":["crystal"]};
+    patch: {"operationId":"update_camera_api_v1_crystal_cameras__camera_id__patch","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/{camera_id}/health": {
+    get: {"operationId":"camera_health_api_v1_crystal_cameras__camera_id__health_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/{camera_id}/preview": {
+    get: {"operationId":"camera_preview_api_v1_crystal_cameras__camera_id__preview_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/runtime/events": {
+    post: {"operationId":"runtime_events_api_v1_crystal_cameras_runtime_events_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/runtime/heartbeat": {
+    post: {"operationId":"runtime_heartbeat_api_v1_crystal_cameras_runtime_heartbeat_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/runtime/recipe": {
+    get: {"operationId":"runtime_recipe_api_v1_crystal_cameras_runtime_recipe_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/runtime/register": {
+    post: {"operationId":"register_runtime_api_v1_crystal_cameras_runtime_register_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/dataset-versions/{version_id}/publish": {
+    post: {"operationId":"publish_version_api_v1_crystal_dataset_versions__version_id__publish_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/datasets": {
+    get: {"operationId":"list_datasets_api_v1_crystal_datasets_get","tags":["crystal"]};
+    post: {"operationId":"create_dataset_api_v1_crystal_datasets_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/datasets/{dataset_id}": {
+    get: {"operationId":"get_dataset_api_v1_crystal_datasets__dataset_id__get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/datasets/{dataset_id}/classes": {
+    get: {"operationId":"list_classes_api_v1_crystal_datasets__dataset_id__classes_get","tags":["crystal"]};
+    post: {"operationId":"add_class_api_v1_crystal_datasets__dataset_id__classes_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/datasets/{dataset_id}/items": {
+    get: {"operationId":"list_items_api_v1_crystal_datasets__dataset_id__items_get","tags":["crystal"]};
+    post: {"operationId":"add_item_api_v1_crystal_datasets__dataset_id__items_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/datasets/{dataset_id}/versions": {
+    get: {"operationId":"list_versions_api_v1_crystal_datasets__dataset_id__versions_get","tags":["crystal"]};
+    post: {"operationId":"create_version_api_v1_crystal_datasets__dataset_id__versions_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/deployments": {
+    get: {"operationId":"list_deployments_api_v1_crystal_deployments_get","tags":["crystal"]};
+    post: {"operationId":"activate_deployment_api_v1_crystal_deployments_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/deployments/{deployment_id}/rollback": {
+    post: {"operationId":"rollback_deployment_api_v1_crystal_deployments__deployment_id__rollback_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/industrial-deliveries/{delivery_id}/acknowledge": {
+    post: {"operationId":"acknowledge_delivery_api_v1_crystal_industrial_deliveries__delivery_id__acknowledge_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/industrial-integrations": {
+    get: {"operationId":"list_integrations_api_v1_crystal_industrial_integrations_get","tags":["crystal"]};
+    post: {"operationId":"create_integration_api_v1_crystal_industrial_integrations_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/industrial-integrations/{integration_id}": {
+    get: {"operationId":"get_integration_api_v1_crystal_industrial_integrations__integration_id__get","tags":["crystal"]};
+    patch: {"operationId":"update_integration_api_v1_crystal_industrial_integrations__integration_id__patch","tags":["crystal"]};
+  };
+  "/api/v1/crystal/industrial-integrations/{integration_id}/deliveries": {
+    get: {"operationId":"list_deliveries_api_v1_crystal_industrial_integrations__integration_id__deliveries_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/industrial-integrations/{integration_id}/deliveries/replay": {
+    post: {"operationId":"replay_deliveries_api_v1_crystal_industrial_integrations__integration_id__deliveries_replay_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/industrial-integrations/{integration_id}/heartbeat": {
+    post: {"operationId":"heartbeat_api_v1_crystal_industrial_integrations__integration_id__heartbeat_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/industrial-integrations/{integration_id}/test": {
+    post: {"operationId":"test_integration_api_v1_crystal_industrial_integrations__integration_id__test_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/industrial-integrations/{integration_id}/trigger": {
+    post: {"operationId":"trigger_inspection_api_v1_crystal_industrial_integrations__integration_id__trigger_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/industrial-integrations/{integration_id}/triggers": {
+    get: {"operationId":"list_triggers_api_v1_crystal_industrial_integrations__integration_id__triggers_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/inspections": {
+    get: {"operationId":"list_inspections_api_v1_crystal_inspections_get","tags":["crystal"]};
+    post: {"operationId":"create_inspection_api_v1_crystal_inspections_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/inspections/{inspection_id}": {
+    get: {"operationId":"get_inspection_api_v1_crystal_inspections__inspection_id__get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/inspections/{inspection_id}/evidence": {
+    get: {"operationId":"get_inspection_evidence_api_v1_crystal_inspections__inspection_id__evidence_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/inspections/{inspection_id}/result": {
+    get: {"operationId":"get_inspection_result_api_v1_crystal_inspections__inspection_id__result_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/inspections/evidence/cleanup": {
+    post: {"operationId":"cleanup_inspection_evidence_api_v1_crystal_inspections_evidence_cleanup_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/inspections/history": {
+    get: {"operationId":"inspection_history_api_v1_crystal_inspections_history_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/model-versions/{version_id}/approve": {
+    post: {"operationId":"approve_model_version_api_v1_crystal_model_versions__version_id__approve_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/model-versions/{version_id}/archive": {
+    post: {"operationId":"archive_model_version_api_v1_crystal_model_versions__version_id__archive_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/model-versions/{version_id}/validate": {
+    post: {"operationId":"validate_model_version_api_v1_crystal_model_versions__version_id__validate_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/models": {
+    get: {"operationId":"list_models_api_v1_crystal_models_get","tags":["crystal"]};
+    post: {"operationId":"create_model_api_v1_crystal_models_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/models/{model_id}": {
+    get: {"operationId":"get_model_api_v1_crystal_models__model_id__get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/models/{model_id}/versions": {
+    get: {"operationId":"list_model_versions_api_v1_crystal_models__model_id__versions_get","tags":["crystal"]};
+    post: {"operationId":"upload_model_version_api_v1_crystal_models__model_id__versions_post","tags":["crystal"]};
+  };
   "/api/v1/crystal/overview": {
     get: {"operationId":"get_crystal_overview_api_v1_crystal_overview_get","tags":["crystal"]};
   };
+  "/api/v1/crystal/production-readiness": {
+    get: {"operationId":"get_crystal_production_readiness_api_v1_crystal_production_readiness_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/recipe-versions/{version_id}": {
+    get: {"operationId":"get_version_api_v1_crystal_recipe_versions__version_id__get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/recipe-versions/{version_id}/publish": {
+    post: {"operationId":"publish_version_api_v1_crystal_recipe_versions__version_id__publish_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/recipe-versions/{version_id}/test": {
+    post: {"operationId":"test_version_api_v1_crystal_recipe_versions__version_id__test_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/recipes": {
+    get: {"operationId":"list_recipes_api_v1_crystal_recipes_get","tags":["crystal"]};
+    post: {"operationId":"create_recipe_api_v1_crystal_recipes_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/recipes/{recipe_id}": {
+    get: {"operationId":"get_recipe_api_v1_crystal_recipes__recipe_id__get","tags":["crystal"]};
+    patch: {"operationId":"update_recipe_api_v1_crystal_recipes__recipe_id__patch","tags":["crystal"]};
+  };
+  "/api/v1/crystal/recipes/{recipe_id}/versions": {
+    get: {"operationId":"list_versions_api_v1_crystal_recipes__recipe_id__versions_get","tags":["crystal"]};
+    post: {"operationId":"create_version_api_v1_crystal_recipes__recipe_id__versions_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/stations": {
+    get: {"operationId":"list_stations_api_v1_crystal_stations_get","tags":["crystal"]};
+    post: {"operationId":"create_station_api_v1_crystal_stations_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/stations/{station_id}": {
+    delete: {"operationId":"delete_station_api_v1_crystal_stations__station_id__delete","tags":["crystal"]};
+    get: {"operationId":"get_station_api_v1_crystal_stations__station_id__get","tags":["crystal"]};
+    patch: {"operationId":"update_station_api_v1_crystal_stations__station_id__patch","tags":["crystal"]};
+  };
   "/api/v1/crystal/status": {
     get: {"operationId":"get_crystal_status_api_v1_crystal_status_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/training/jobs": {
+    get: {"operationId":"list_jobs_api_v1_crystal_training_jobs_get","tags":["crystal"]};
+    post: {"operationId":"create_job_api_v1_crystal_training_jobs_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/training/jobs/{job_id}": {
+    get: {"operationId":"get_job_api_v1_crystal_training_jobs__job_id__get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/training/jobs/{job_id}/cancel": {
+    post: {"operationId":"cancel_job_api_v1_crystal_training_jobs__job_id__cancel_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/training/jobs/{job_id}/export": {
+    get: {"operationId":"export_job_api_v1_crystal_training_jobs__job_id__export_get","tags":["crystal"]};
   };
   "/api/v1/integrations/api-keys": {
     get: {"operationId":"list_api_keys_api_v1_integrations_api_keys_get","tags":["integrations"]};
@@ -1308,6 +1478,32 @@ export type backend__modules__speech__schemas__JobResponse = {
     "status": string;
   };
 
+export type Body_add_item_api_v1_crystal_datasets__dataset_id__items_post = {
+    "annotations"?: string;
+    "file": string;
+    "inspection_id"?: string | null;
+    "sequence_key"?: string | null;
+  };
+
+export type Body_create_inspection_api_v1_crystal_inspections_post = {
+    "batch_id"?: string | null;
+    "deployment_id"?: string | null;
+    "file": string;
+    "idempotency_key"?: string | null;
+    "industrial_sequence_id"?: string | null;
+    "model_version_id": string;
+    "product_id"?: string | null;
+    "project_id": string;
+    "recipe_version_id"?: string | null;
+    "rules"?: string;
+    "station_id"?: string | null;
+  };
+
+export type Body_test_version_api_v1_crystal_recipe_versions__version_id__test_post = {
+    "file": string;
+    "project_id": string;
+  };
+
 export type Body_transcribe_audio_api_v1_ai_audio_transcriptions_post = {
     "file": string;
   };
@@ -1318,6 +1514,13 @@ export type Body_transcribe_upload_api_v1_speech_transcriptions_post = {
     "persist_audio"?: boolean | null;
     "persist_transcript"?: boolean | null;
     "processing_policy"?: "local_only" | "hybrid" | "cloud_allowed" | null;
+  };
+
+export type Body_trigger_inspection_api_v1_crystal_industrial_integrations__integration_id__trigger_post = {
+    "batch_id"?: string | null;
+    "file": string;
+    "product_id"?: string | null;
+    "sequence_id": string;
   };
 
 export type Body_upload_avatar_api_v1_profile_avatar_post = {
@@ -1332,6 +1535,13 @@ export type Body_upload_document_api_v1_ai_documents_upload_post = {
 export type Body_upload_document_api_v1_rag_documents_upload_post = {
     "file": string;
     "project_id"?: string | null;
+  };
+
+export type Body_upload_model_version_api_v1_crystal_models__model_id__versions_post = {
+    "file": string;
+    "format"?: string;
+    "metadata"?: string;
+    "version": string;
   };
 
 export type Body_upload_segment_api_v1_speech_recordings__recording_id__segments_post = {
@@ -1371,6 +1581,50 @@ export type CalendarItemResponse = {
     "status"?: "backlog" | "todo" | "in_progress" | "review" | "done" | null;
     "title": string;
     "type": "event" | "appointment" | "task";
+  };
+
+export type CameraCreate = {
+    "name": string;
+    "project_id": string;
+    "source_config"?: Record<string, unknown>;
+    "source_type": CameraSourceType;
+    "station_id": string;
+  };
+
+export type CameraHealthResponse = {
+    "camera_id": string;
+    "last_heartbeat_at": string | null;
+    "latest_frame_number"?: number | null;
+    "latest_result"?: RuntimeEventResult | null;
+    "metrics": Record<string, unknown>;
+    "stale": boolean;
+    "status": string;
+  };
+
+export type CameraResponse = {
+    "created_at": string;
+    "id": string;
+    "last_heartbeat_at": string | null;
+    "name": string;
+    "preview_updated_at": string | null;
+    "project_id": string;
+    "source_config_json": Record<string, unknown>;
+    "source_type": CameraSourceType;
+    "station_id": string;
+    "status": string;
+    "updated_at": string;
+  };
+
+export type CameraSourceType = "mp4" | "usb" | "rtsp";
+
+export type CameraStatus = "active" | "inactive" | "offline" | "error";
+
+export type CameraUpdate = {
+    "name"?: string | null;
+    "source_config"?: Record<string, unknown> | null;
+    "source_type"?: CameraSourceType | null;
+    "station_id"?: string | null;
+    "status"?: CameraStatus | null;
   };
 
 export type Channel = {
@@ -1449,6 +1703,56 @@ export type CredentialUpdateRequest = {
     "bearer_token"?: string | null;
   };
 
+export type CrystalModelCreate = {
+    "description"?: string | null;
+    "license"?: Record<string, unknown>;
+    "name": string;
+    "project_id": string;
+    "task_type"?: string;
+  };
+
+export type CrystalModelDetailResponse = {
+    "created_at": string;
+    "created_by_id": string;
+    "description": string | null;
+    "id": string;
+    "license_json"?: Record<string, unknown>;
+    "name": string;
+    "project_id": string;
+    "task_type": string;
+    "updated_at": string;
+    "versions"?: Array<CrystalModelVersionResponse>;
+  };
+
+export type CrystalModelResponse = {
+    "created_at": string;
+    "created_by_id": string;
+    "description": string | null;
+    "id": string;
+    "license_json"?: Record<string, unknown>;
+    "name": string;
+    "project_id": string;
+    "task_type": string;
+    "updated_at": string;
+  };
+
+export type CrystalModelVersionResponse = {
+    "approved_at": string | null;
+    "approved_by_id": string | null;
+    "checksum": string;
+    "created_at": string;
+    "created_by_id": string;
+    "format": string;
+    "id": string;
+    "metadata_json": Record<string, unknown>;
+    "model_id": string;
+    "status": string;
+    "storage_key": string;
+    "updated_at": string;
+    "validation_error": string | null;
+    "version": string;
+  };
+
 export type CrystalModuleResponse = {
     "available": boolean;
     "key": "stations" | "cameras" | "recipes" | "inspections" | "datasets" | "training" | "analytics";
@@ -1489,6 +1793,83 @@ export type DatabaseSettingUpdate = {
     "value"?: string;
   };
 
+export type DatasetClassCreate = {
+    "class_id": number;
+    "color"?: string | null;
+    "name": string;
+  };
+
+export type DatasetClassResponse = {
+    "class_id": number;
+    "color": string | null;
+    "created_at": string;
+    "dataset_id": string;
+    "id": string;
+    "name": string;
+  };
+
+export type DatasetCreate = {
+    "description"?: string | null;
+    "license"?: Record<string, unknown>;
+    "name": string;
+    "project_id": string;
+  };
+
+export type DatasetItemResponse = {
+    "annotation_format": string;
+    "annotations_json": Array<Record<string, unknown>>;
+    "checksum": string;
+    "content_type": string;
+    "created_at": string;
+    "created_by_id": string;
+    "dataset_id": string;
+    "filename": string;
+    "height": number | null;
+    "id": string;
+    "inspection_id": string | null;
+    "sequence_key": string | null;
+    "size_bytes": number;
+    "split": string | null;
+    "storage_key": string;
+    "width": number | null;
+  };
+
+export type DatasetResponse = {
+    "created_at": string;
+    "created_by_id": string;
+    "description": string | null;
+    "id": string;
+    "license_json"?: Record<string, unknown>;
+    "name": string;
+    "project_id": string;
+    "updated_at": string;
+  };
+
+export type DatasetVersionCreate = {
+    "seed"?: number;
+    "test_ratio"?: number;
+    "train_ratio"?: number;
+    "validation_ratio"?: number;
+    "version": string;
+  };
+
+export type DatasetVersionResponse = {
+    "checksum": string;
+    "created_at": string;
+    "created_by_id": string;
+    "dataset_id": string;
+    "id": string;
+    "manifest_json": Record<string, unknown>;
+    "published_at": string | null;
+    "published_by_id": string | null;
+    "status": string;
+    "test_count": number;
+    "train_count": number;
+    "validation_count": number;
+    "validation_error": string | null;
+    "version": string;
+  };
+
 export type DecisionResponse = {
     "analysis_version"?: number;
     "created_at": string;
@@ -1497,6 +1878,24 @@ export type DecisionResponse = {
     "rationale"?: string | null;
     "status": string;
     "title": string;
+  };
+
+export type DeploymentCreate = {
+    "project_id": string;
+    "recipe_version_id": string;
+    "station_id": string;
+  };
+
+export type DeploymentResponse = {
+    "activated_at": string;
+    "activated_by_id": string;
+    "id": string;
+    "previous_recipe_version_id": string | null;
+    "project_id": string;
+    "recipe_version_id": string;
+    "rolled_back_at": string | null;
+    "station_id": string;
+    "status": string;
   };
 
 export type DiscoveredTool = {
@@ -1520,6 +1919,8 @@ export type ExecuteActionsResponse = {
     "outcomes"?: Array<MeetingActionOutcome>;
     "skipped"?: Array<string>;
   };
+
+export type ExecutionStatus = "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
 
 export type FailureCount = {
     "code": "delivery_unconfirmed" | "delivery_timeout" | "invalid_provider_config" | "invalid_provider_response" | "invalid_recipient" | "provider_auth_failed" | "provider_disabled" | "provider_rate_limited" | "provider_rejected" | "provider_timeout" | "provider_unavailable" | "channel_unavailable" | "processing_policy_blocked" | "local_ai_unavailable" | "local_prompt_missing" | "ai_timeout" | "ai_execution_failed" | "empty_message" | "empty_ai_response" | "queue_age_exceeded" | "link_revoked" | "credentials_rotated" | "installation_revoked" | "provider_delivery_failed" | "retry_after_exceeds_queue_age" | "other";
@@ -1545,6 +1946,75 @@ export type HTTPValidationError = {
     "detail"?: Array<ValidationError>;
   };
 
+export type IndustrialDeliveryResponse = {
+    "acknowledged_at": string | null;
+    "attempt_count": number;
+    "created_at": string;
+    "delivered_at": string | null;
+    "delivery_key": string;
+    "id": string;
+    "last_error": string | null;
+    "next_attempt_at": string | null;
+    "payload_json": Record<string, unknown>;
+    "status": string;
+    "trigger_id": string;
+  };
+
+export type IndustrialIntegrationCreate = {
+    "certificate_pem"?: string | null;
+    "credentials"?: Record<string, string>;
+    "endpoint": string;
+    "handshake"?: Record<string, unknown>;
+    "name": string;
+    "node_mappings"?: Record<string, string>;
+    "project_id": string;
+    "protocol": string;
+    "station_id"?: string | null;
+    "timeout_settings"?: Record<string, unknown>;
+  };
+
+export type IndustrialIntegrationResponse = {
+    "created_at": string;
+    "created_by_id": string;
+    "endpoint": string;
+    "handshake_json": Record<string, unknown>;
+    "id": string;
+    "last_error": string | null;
+    "last_heartbeat_at": string | null;
+    "last_tested_at": string | null;
+    "name": string;
+    "node_mappings_json": Record<string, string>;
+    "project_id": string;
+    "protocol": string;
+    "station_id": string | null;
+    "status": string;
+    "timeout_settings_json": Record<string, unknown>;
+    "updated_at": string;
+  };
+
+export type IndustrialIntegrationUpdate = {
+    "certificate_pem"?: string | null;
+    "credentials"?: Record<string, string> | null;
+    "endpoint"?: string | null;
+    "handshake"?: Record<string, unknown> | null;
+    "name"?: string | null;
+    "node_mappings"?: Record<string, string> | null;
+    "station_id"?: string | null;
+    "timeout_settings"?: Record<string, unknown> | null;
+  };
+
+export type IndustrialTriggerResponse = {
+    "batch_id": string | null;
+    "created_at": string;
+    "error_message": string | null;
+    "id": string;
+    "inspection_id": string | null;
+    "integration_id": string;
+    "product_id": string | null;
+    "sequence_id": string;
+    "status": string;
+  };
+
 export type IngestionResult = {
     "accepted": number;
     "duplicates": number;
@@ -1552,6 +2022,72 @@ export type IngestionResult = {
     "invalid": number;
     "receipts": number;
     "throttled": number;
+  };
+
+export type InspectionDecision = "PASS" | "FAIL" | "REVIEW" | "ERROR";
+
+export type InspectionEvidence = {
+    "checksum": string;
+    "content_type"?: string;
+    "original_filename"?: string;
+    "size_bytes"?: number;
+    "storage_key": string;
+  };
+
+export type InspectionHistoryResponse = {
+    "items": Array<InspectionStatusResponse>;
+    "total": number;
+  };
+
+export type InspectionResultResponse = {
+    "decision": InspectionDecision;
+    "detections"?: Array<RuntimeDetection>;
+    "end_to_end_latency_ms"?: number | null;
+    "inference_latency_ms"?: number | null;
+    "inspection_id": string;
+    "rule_results"?: Array<RuleResultContract>;
+  };
+
+export type InspectionRuleSchema = {
+    "decision_on_fail"?: "FAIL" | "REVIEW";
+    "expected_count"?: number | null;
+    "expected_text"?: string | null;
+    "label"?: string | null;
+    "max_anomaly_score"?: number | null;
+    "max_count"?: number | null;
+    "max_mask_area_px"?: number | null;
+    "measurement_name"?: string | null;
+    "min_confidence"?: number;
+    "nominal"?: number | null;
+    "rule_type": "object_presence" | "object_absence" | "object_count" | "confidence_threshold" | "max_defects" | "anomaly_threshold" | "mask_area_limit" | "dimension_tolerance" | "text_validation";
+    "text_pattern"?: string | null;
+    "tolerance"?: number | null;
+  };
+
+export type InspectionStatusResponse = {
+    "attempt_count"?: number;
+    "batch_id"?: string | null;
+    "completed_at"?: string | null;
+    "created_at": string;
+    "decision"?: InspectionDecision | null;
+    "deployment_id"?: string | null;
+    "end_to_end_latency_ms"?: number | null;
+    "error_code"?: string | null;
+    "error_message"?: string | null;
+    "evidence": InspectionEvidence;
+    "id": string;
+    "industrial_sequence_id"?: string | null;
+    "inference_latency_ms"?: number | null;
+    "max_attempts"?: number;
+    "model_version"?: string | null;
+    "model_version_id": string;
+    "product_id"?: string | null;
+    "project_id": string;
+    "recipe_version_id"?: string | null;
+    "started_at"?: string | null;
+    "station_id"?: string | null;
+    "status": string;
+    "updated_at"?: string | null;
   };
 
 export type InstallationCreate = {
@@ -2697,6 +3233,59 @@ export type ReadToolPolicy = {
     "timeout_seconds"?: number | null;
   };
 
+export type RecipeCreate = {
+    "description"?: string | null;
+    "name": string;
+    "project_id": string;
+  };
+
+export type RecipeResponse = {
+    "created_at": string;
+    "created_by_id": string;
+    "description": string | null;
+    "id": string;
+    "name": string;
+    "project_id": string;
+    "status": string;
+    "updated_at": string;
+  };
+
+export type RecipeUpdate = {
+    "description"?: string | null;
+    "name"?: string | null;
+    "status"?: string | null;
+  };
+
+export type RecipeVersionCreate = {
+    "evidence_retention"?: Record<string, unknown>;
+    "model_version_id": string;
+    "preprocessing"?: Record<string, unknown>;
+    "regions_of_interest"?: Array<Record<string, unknown>>;
+    "rules"?: Array<InspectionRuleSchema>;
+    "stages"?: Array<Record<string, unknown>>;
+    "timeout_settings"?: Record<string, unknown>;
+    "version": string;
+  };
+
+export type RecipeVersionResponse = {
+    "checksum": string;
+    "created_at": string;
+    "created_by_id": string;
+    "evidence_retention_json": Record<string, unknown>;
+    "id": string;
+    "model_version_id": string;
+    "preprocessing_json": Record<string, unknown>;
+    "published_at": string | null;
+    "published_by_id": string | null;
+    "recipe_id": string;
+    "regions_of_interest_json": Array<Record<string, unknown>>;
+    "rules_json": Array<Record<string, unknown>>;
+    "stages_json"?: Array<Record<string, unknown>>;
+    "status": string;
+    "timeout_settings_json": Record<string, unknown>;
+    "version": string;
+  };
+
 export type RecordingAudioResponse = {
     "expires_in": number;
     "recording_id": string;
@@ -2784,6 +3373,114 @@ export type RetrievalMetadataFilter = {
     "languages"?: Array<string> | null;
     "page_from"?: number | null;
     "page_to"?: number | null;
+  };
+
+export type RuleEvaluationContract = {
+    "decision": InspectionDecision;
+    "results"?: Array<RuleResultContract>;
+  };
+
+export type RuleResultContract = {
+    "decision_on_fail"?: "FAIL" | "REVIEW";
+    "details"?: Record<string, unknown>;
+    "message"?: string;
+    "passed": boolean;
+    "rule_type": "object_presence" | "object_absence" | "object_count" | "confidence_threshold" | "max_defects";
+  };
+
+export type RuntimeDetection = {
+    "anomaly_score"?: number | null;
+    "area_px"?: number | null;
+    "bbox": Array<number>;
+    "class_id": number;
+    "class_name"?: string;
+    "confidence": number;
+    "heatmap"?: Array<Array<number>> | null;
+    "label"?: string | null;
+    "mask"?: Array<Array<number>> | null;
+    "measurements"?: Record<string, number>;
+    "text"?: string | null;
+    "text_confidence"?: number | null;
+  };
+
+export type RuntimeEventRequest = {
+    "acquired_at": string;
+    "event_id": string;
+    "frame_number": number;
+    "health": RuntimeHealthMetrics;
+    "inspection_id"?: string | null;
+    "model_version_id"?: string | null;
+    "preview_base64"?: string | null;
+    "recipe_version_id"?: string | null;
+    "result": RuntimeEventResult;
+  };
+
+export type RuntimeEventResponse = {
+    "inspection_id": string | null;
+    "status": "accepted" | "duplicate";
+  };
+
+export type RuntimeEventResult = {
+    "detections"?: Array<RuntimeDetection>;
+    "end_to_end_latency_ms"?: number | null;
+    "error_message"?: string | null;
+    "image_height": number;
+    "image_width": number;
+    "inference_latency_ms"?: number | null;
+    "latency"?: Record<string, unknown> | null;
+    "model_id": string;
+    "model_version": string;
+    "rule_evaluation"?: RuleEvaluationContract | null;
+  };
+
+export type RuntimeHealthMetrics = {
+    "fps": number;
+    "frames_acquired": number;
+    "frames_dropped": number;
+    "frames_inferred": number;
+    "last_error"?: string | null;
+    "last_frame_at"?: string | null;
+    "missed_triggers": number;
+    "status": string;
+    "trigger_timeouts": number;
+  };
+
+export type RuntimeHeartbeatRequest = {
+    "metrics": RuntimeHealthMetrics;
+    "status": string;
+  };
+
+export type RuntimeRecipeResponse = {
+    "camera_id": string;
+    "checksum": string;
+    "deployment_id": string;
+    "evidence_retention": Record<string, unknown>;
+    "model_id": string;
+    "model_metadata"?: Record<string, unknown>;
+    "model_version": string;
+    "model_version_id": string;
+    "preprocessing": Record<string, unknown>;
+    "recipe_id": string;
+    "recipe_version": string;
+    "recipe_version_id": string;
+    "regions_of_interest": Array<Record<string, unknown>>;
+    "rules": Array<Record<string, unknown>>;
+    "stages"?: Array<Record<string, unknown>>;
+    "station_id": string;
+    "timeout_settings": Record<string, unknown>;
+  };
+
+export type RuntimeRegisterRequest = {
+    "name": string;
+    "project_id": string;
+    "source_config"?: Record<string, unknown>;
+    "source_type": CameraSourceType;
+    "station_id": string;
+  };
+
+export type RuntimeRegisterResponse = {
+    "camera_id": string;
+    "token": string;
   };
 
 export type SegmentResponse = {
@@ -2883,6 +3580,36 @@ export type SignUpRequest = {
     "password": string;
   };
 
+export type StationCreate = {
+    "config"?: Record<string, unknown>;
+    "description"?: string | null;
+    "location"?: string | null;
+    "name": string;
+    "project_id": string;
+    "status"?: string;
+  };
+
+export type StationResponse = {
+    "config_json"?: Record<string, unknown>;
+    "created_at": string;
+    "created_by_id": string;
+    "description": string | null;
+    "id": string;
+    "location": string | null;
+    "name": string;
+    "project_id": string;
+    "status": string;
+    "updated_at": string;
+  };
+
+export type StationUpdate = {
+    "config"?: Record<string, unknown> | null;
+    "description"?: string | null;
+    "location"?: string | null;
+    "name"?: string | null;
+    "status"?: string | null;
+  };
+
 export type ToolConsent = {
     "tool_ids": Array<string>;
     "version": number;
@@ -2900,6 +3627,46 @@ export type ToolView = {
     "output_schema"?: Record<string, unknown> | null;
     "policy"?: ReadToolPolicy;
     "version"?: number;
+  };
+
+export type TrainingJobCreate = {
+    "batch_size"?: number;
+    "config"?: Record<string, unknown>;
+    "dataset_version_id": string;
+    "epochs"?: number;
+    "image_size"?: number;
+    "learning_rate"?: number;
+    "model_id"?: string | null;
+    "name": string;
+    "project_id": string;
+    "provider"?: string;
+    "seed"?: number;
+  };
+
+export type TrainingJobResponse = {
+    "cancel_requested": boolean;
+    "completed_at": string | null;
+    "config_json": Record<string, unknown>;
+    "created_at": string;
+    "created_by_id": string;
+    "current_epoch": number;
+    "dataset_version_id": string;
+    "error_message": string | null;
+    "export_checksum": string | null;
+    "export_storage_key": string | null;
+    "id": string;
+    "logs_json": Array<string>;
+    "metrics_json": Record<string, unknown>;
+    "model_id": string | null;
+    "model_version_id": string | null;
+    "name": string;
+    "portable_export_json": Record<string, unknown>;
+    "progress": number;
+    "project_id": string;
+    "provider": string;
+    "started_at": string | null;
+    "status": string;
+    "total_epochs": number;
   };
 
 export type TranscriptionResponse = {

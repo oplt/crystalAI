@@ -1,6 +1,8 @@
 **
 !backend/
 !backend/**
+!services/crystal-runtime/
+!services/crystal-runtime/**
 backend/.env*
 backend/.venv/
 backend/**/__pycache__/
