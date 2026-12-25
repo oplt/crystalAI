@@ -13,15 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.session import SessionLocal
 from backend.core.processing_policy import allows_external_tools, current_policy
-from backend.modules.agents.contracts import (
-    ToolDefinition,
-    ToolExecutionContext,
-    ToolExecutionDenied,
-    ToolOrigin,
-    ToolSideEffect,
-    TypedToolRegistry,
-)
-from backend.modules.ai.errors import AiErrorKind, AiProviderError
 from backend.modules.mcp.client import check_schema, model_facing_schema
 from backend.modules.mcp.errors import McpErrorKind, McpFailure
 from backend.modules.mcp.metrics import schema_bytes, tool_catalog_size
@@ -39,6 +30,49 @@ from backend.modules.mcp.service import McpService
 
 MAX_MCP_TOOLS = 32
 MAX_MODEL_SCHEMA_BYTES = 128 * 1024
+
+class ToolExecutionDenied(RuntimeError):
+    pass
+
+
+class ToolExecutionContext:
+    pass
+
+
+class ToolOrigin:
+    MCP = "mcp"
+
+
+class ToolSideEffect:
+    READ_ONLY = "read_only"
+
+
+class ToolDefinition:
+    def __init__(self, **values: Any) -> None:
+        self.__dict__.update(values)
+
+
+class TypedToolRegistry:
+    def register(self, *args: Any, **kwargs: Any) -> None:
+        del args, kwargs
+        raise RuntimeError("Tool registry is unavailable because AI agents are not installed.")
+
+
+class AiErrorKind:
+    AUTHENTICATION = "authentication"
+    RATE_LIMIT = "rate_limit"
+    TIMEOUT = "timeout"
+    TRANSIENT = "transient"
+    INVALID_REQUEST = "invalid_request"
+    PROVIDER = "provider"
+
+
+class AiProviderError(RuntimeError):
+    def __init__(self, message: str, **values: Any) -> None:
+        super().__init__(message)
+        self.__dict__.update(values)
+
+
 _AI_ERROR_KIND = {
     McpErrorKind.AUTH_REQUIRED: AiErrorKind.AUTHENTICATION,
     McpErrorKind.FORBIDDEN: AiErrorKind.AUTHENTICATION,

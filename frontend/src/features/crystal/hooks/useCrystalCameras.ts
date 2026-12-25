@@ -3,21 +3,21 @@ import { crystalApi } from "@/api/crystal";
 import { queryKeys } from "@/lib/queryKeys";
 import { CAMERA_POLL_INTERVAL_MS, cameraPollInterval } from "../cameraUtils";
 
-export function useCrystalCameras(projectId: string) {
+export function useCrystalCameras() {
     return useQuery({
-        queryKey: queryKeys.crystal.cameras(projectId || undefined),
-        queryFn: ({ signal }) => crystalApi.listCameras(projectId || undefined, signal),
-        enabled: Boolean(projectId),
+        queryKey: queryKeys.crystal.camerasAll,
+        queryFn: ({ signal }) => crystalApi.listCameras(undefined, signal),
+        enabled: true,
         refetchInterval: CAMERA_POLL_INTERVAL_MS,
         refetchIntervalInBackground: false,
     });
 }
 
-export function useCameraStations(projectId: string) {
+export function useCameraStations() {
     return useQuery({
-        queryKey: queryKeys.crystal.stations(projectId || undefined),
-        queryFn: ({ signal }) => crystalApi.listStations(projectId || undefined, signal),
-        enabled: Boolean(projectId),
+        queryKey: queryKeys.crystal.stations(),
+        queryFn: ({ signal }) => crystalApi.listStations(undefined, signal),
+        enabled: true,
     });
 }
 
@@ -35,15 +35,14 @@ export function useCrystalCamera(cameraId: string) {
 }
 
 export function useCrystalCameraHealth(
-    projectId: string | undefined,
     cameraId: string,
     enabled: boolean,
     status?: string,
 ) {
     return useQuery({
-        queryKey: queryKeys.crystal.cameraHealth(projectId, cameraId),
+        queryKey: queryKeys.crystal.cameraHealth(undefined, cameraId),
         queryFn: ({ signal }) => crystalApi.getCameraHealth(cameraId, signal),
-        enabled: enabled && Boolean(projectId && cameraId),
+        enabled: enabled && Boolean(cameraId),
         refetchInterval: (query) =>
             query.state.status === "error" ? false : cameraPollInterval(status ?? query.state.data?.status),
         refetchIntervalInBackground: false,
@@ -51,15 +50,14 @@ export function useCrystalCameraHealth(
 }
 
 export function useCrystalCameraPreview(
-    projectId: string | undefined,
     cameraId: string,
     enabled: boolean,
     status: string | undefined,
 ) {
     return useQuery({
-        queryKey: queryKeys.crystal.cameraPreview(projectId, cameraId),
+        queryKey: queryKeys.crystal.cameraPreview(undefined, cameraId),
         queryFn: ({ signal }) => crystalApi.getCameraPreview(cameraId, signal),
-        enabled: enabled && Boolean(projectId && cameraId),
+        enabled: enabled && Boolean(cameraId),
         refetchInterval: (query) => (query.state.status === "error" ? false : cameraPollInterval(status)),
         refetchIntervalInBackground: false,
     });

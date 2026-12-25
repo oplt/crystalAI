@@ -76,7 +76,7 @@ type CameraPreviewProps = {
 
 export function CameraPreview({ camera, result }: CameraPreviewProps) {
     const hasPublishedPreview = Boolean(camera.preview_updated_at);
-    const previewQuery = useCrystalCameraPreview(camera.project_id, camera.id, hasPublishedPreview, camera.status);
+    const previewQuery = useCrystalCameraPreview(camera.id, hasPublishedPreview, camera.status);
     const imageUrl = useObjectUrl(previewQuery.data);
 
     return (

@@ -151,8 +151,6 @@ jobs:
       CELERY_TASK_ALWAYS_EAGER: true
       CACHE_ENABLED: true
       AI_ENABLED: false
-      RAG_ENABLED: false
-      MEMORY_ENABLED: false
       OBSERVABILITY_ENABLED: false
       PLATFORM_API_ENABLED: "true"
       LOG_TO_FILE: false

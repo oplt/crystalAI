@@ -19,13 +19,11 @@ class TrainingStatus(StrEnum):
 class CrystalTrainingJob(Base):
     __tablename__ = "crystal_training_jobs"
     __table_args__ = (
-        Index("ix_crystal_training_jobs_project_id", "project_id"),
         Index("ix_crystal_training_jobs_dataset_version_id", "dataset_version_id"),
         Index("ix_crystal_training_jobs_status", "status"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    project_id: Mapped[str] = mapped_column(String(128), nullable=False)
     dataset_version_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("crystal_dataset_versions.id", ondelete="RESTRICT"), nullable=False
     )

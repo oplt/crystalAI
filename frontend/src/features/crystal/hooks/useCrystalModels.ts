@@ -4,16 +4,16 @@ import { queryKeys } from "@/lib/queryKeys";
 import { QUERY_STALE_TIMES } from "@/lib/queryTiming";
 import type { CrystalApprovedVersion } from "../types";
 
-export function useCrystalModels(projectId?: string) {
+export function useCrystalModels() {
     const listQuery = useQuery({
-        queryKey: queryKeys.crystal.models(projectId),
-        queryFn: ({ signal }) => crystalApi.listModels(projectId, signal),
+        queryKey: queryKeys.crystal.modelsAll,
+        queryFn: ({ signal }) => crystalApi.listModels(undefined, signal),
         staleTime: QUERY_STALE_TIMES.crystalOverview,
     });
     const models = listQuery.data ?? [];
     const detailQueries = useQueries({
         queries: models.map((model) => ({
-            queryKey: queryKeys.crystal.model(projectId, model.id),
+            queryKey: queryKeys.crystal.model(undefined, model.id),
             queryFn: ({ signal }: { signal: AbortSignal }) => crystalApi.getModel(model.id, signal),
             staleTime: QUERY_STALE_TIMES.crystalOverview,
         })),

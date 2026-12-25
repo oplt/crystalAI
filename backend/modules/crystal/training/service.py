@@ -11,7 +11,7 @@ from backend.modules.crystal.datasets.models import (
     CrystalDatasetVersion,
     DatasetVersionStatus,
 )
-from backend.modules.crystal.permissions import authorize_project
+from backend.modules.crystal.permissions import authorize_crystal_operator
 from backend.modules.crystal.training.models import (
     CrystalTrainingJob,
     TrainingStatus,
@@ -20,14 +20,9 @@ from backend.modules.crystal.training.providers import get_training_provider
 from backend.workers.tasks import run_crystal_training_task
 
 
-async def list_jobs(
-    db: AsyncSession, *, user_id: str, project_id: str | None
-) -> list[CrystalTrainingJob]:
-    if project_id:
-        await authorize_project(db, user_id, project_id)
+async def list_jobs(db: AsyncSession, *, user_id: str) -> list[CrystalTrainingJob]:
+    await authorize_crystal_operator(db, user_id)
     stmt = select(CrystalTrainingJob).order_by(CrystalTrainingJob.created_at.desc())
-    if project_id:
-        stmt = stmt.where(CrystalTrainingJob.project_id == project_id)
     return list((await db.execute(stmt)).scalars().all())
 
 
@@ -35,7 +30,7 @@ async def get_job(db: AsyncSession, *, user_id: str, job_id: str) -> CrystalTrai
     entity = await db.get(CrystalTrainingJob, job_id)
     if entity is None:
         raise HTTPException(status_code=404, detail="Training job not found.")
-    await authorize_project(db, user_id, entity.project_id)
+    await authorize_crystal_operator(db, user_id)
     return entity
 
 
@@ -43,26 +38,24 @@ async def create_job(  # noqa: PLR0913
     db: AsyncSession,
     *,
     user_id: str,
-    project_id: str,
     dataset_version_id: str,
     model_id: str | None,
     name: str,
     provider: str,
     config: dict[str, Any],
 ) -> CrystalTrainingJob:
-    await authorize_project(db, user_id, project_id, editor=True)
+    await authorize_crystal_operator(db, user_id, editor=True)
     version = await db.get(CrystalDatasetVersion, dataset_version_id)
     if version is None:
         raise HTTPException(status_code=404, detail="Dataset version not found.")
     dataset = await db.get(CrystalDataset, version.dataset_id)
-    if dataset is None or dataset.project_id != project_id:
-        raise HTTPException(status_code=404, detail="Dataset version not found in project.")
+    if dataset is None:
+        raise HTTPException(status_code=404, detail="Dataset version not found.")
     if version.status != DatasetVersionStatus.PUBLISHED.value:
         raise HTTPException(
             status_code=409, detail="Training requires a published immutable dataset version."
         )
     entity = CrystalTrainingJob(
-        project_id=project_id,
         dataset_version_id=dataset_version_id,
         model_id=model_id,
         name=name,
@@ -92,7 +85,7 @@ async def create_job(  # noqa: PLR0913
 
 async def cancel_job(db: AsyncSession, *, user_id: str, job_id: str) -> CrystalTrainingJob:
     entity = await get_job(db, user_id=user_id, job_id=job_id)
-    await authorize_project(db, user_id, entity.project_id, editor=True)
+    await authorize_crystal_operator(db, user_id, editor=True)
     if entity.status in {
         TrainingStatus.COMPLETED.value,
         TrainingStatus.FAILED.value,

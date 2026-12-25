@@ -16,7 +16,6 @@ from backend.modules.crystal.inspections.models import (
 async def create_inspection(  # noqa: PLR0913
     db: AsyncSession,
     *,
-    project_id: str,
     model_version_id: str,
     idempotency_key: str | None,
     image_storage_key: str,
@@ -25,7 +24,6 @@ async def create_inspection(  # noqa: PLR0913
     created_by_id: str,
 ) -> CrystalInspection:
     entity = CrystalInspection(
-        project_id=project_id,
         model_version_id=model_version_id,
         idempotency_key=idempotency_key,
         image_storage_key=image_storage_key,
@@ -46,24 +44,18 @@ async def get_inspection(db: AsyncSession, inspection_id: str) -> CrystalInspect
 
 
 async def get_by_idempotency_key(
-    db: AsyncSession, project_id: str, idempotency_key: str
+    db: AsyncSession, idempotency_key: str
 ) -> CrystalInspection | None:
     stmt = select(CrystalInspection).where(
-        CrystalInspection.project_id == project_id,
         CrystalInspection.idempotency_key == idempotency_key,
     )
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
 
 
-async def list_inspections_for_projects(
-    db: AsyncSession, project_ids: list[str], *, limit: int = 100
-) -> list[CrystalInspection]:
-    if not project_ids:
-        return []
+async def list_inspections(db: AsyncSession, *, limit: int = 100) -> list[CrystalInspection]:
     stmt = (
         select(CrystalInspection)
-        .where(CrystalInspection.project_id.in_(project_ids))
         .order_by(CrystalInspection.created_at.desc())
         .limit(limit)
     )
@@ -116,7 +108,6 @@ class InspectionRepository:
     async def create(  # noqa: PLR0913
         self,
         *,
-        project_id: str,
         model_version_id: str,
         idempotency_key: str | None,
         image_storage_key: str,
@@ -137,7 +128,6 @@ class InspectionRepository:
         industrial_sequence_id: str | None = None,
     ) -> CrystalInspection:
         entity = CrystalInspection(
-            project_id=project_id,
             model_version_id=model_version_id,
             station_id=station_id,
             recipe_version_id=recipe_version_id,
@@ -166,9 +156,9 @@ class InspectionRepository:
         return await get_inspection(self.db, inspection_id)
 
     async def get_by_idempotency_key(
-        self, project_id: str, idempotency_key: str
+        self, idempotency_key: str
     ) -> CrystalInspection | None:
-        return await get_by_idempotency_key(self.db, project_id, idempotency_key)
+        return await get_by_idempotency_key(self.db, idempotency_key)
 
     async def claim(self, inspection_id: str) -> CrystalInspection | None:
         """Atomically claim one queued inspection for execution."""
@@ -370,16 +360,13 @@ class InspectionRepository:
 
     async def list_history(
         self,
-        project_ids: list[str],
         *,
         status: str | None = None,
         decision: str | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[CrystalInspection], int]:
-        if not project_ids:
-            return [], 0
-        conditions = [CrystalInspection.project_id.in_(project_ids)]
+        conditions = []
         if status is not None:
             conditions.append(CrystalInspection.execution_status == status)
         if decision is not None:

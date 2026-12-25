@@ -7,10 +7,6 @@
 export const ROUTES = {
     home: "/",
     dashboard: "/dashboard",
-    calendar: "/calendar",
-    meetings: "/meetings",
-    meeting: "/meetings/:meetingId",
-    projects: "/projects",
     crystal: "/crystal",
     crystalCameras: "/crystal/cameras",
     crystalCamera: "/crystal/cameras/:cameraId",
@@ -24,24 +20,11 @@ export const ROUTES = {
     crystalDatasets: "/crystal/datasets",
     crystalTraining: "/crystal/training",
     crystalIntegrations: "/crystal/integrations",
-    project: "/projects/:projectId",
-    ai: "/ai",
-    aiModels: "/ai/models",
-    aiKnowledge: "/ai/rag",
-    aiMemory: "/ai/memory",
-    aiAgents: "/ai/agents",
-    aiConversations: "/ai/conversations",
-    aiUsage: "/ai/usage",
-    /** Legacy top-level AI routes redirect into AI Studio. */
-    rag: "/rag",
-    memory: "/memory",
-    agent: "/agent",
     observability: "/admin/observability",
     /** Legacy top-level observability URL; redirects into administration. */
     observabilityLegacy: "/observability",
     profile: "/profile",
     integrations: "/integrations",
-    notifications: "/notifications",
     resetPassword: "/reset-password",
     verifyEmail: "/verify-email",
     admin: "/admin",
@@ -51,8 +34,3 @@ export const ROUTES = {
     appRedirect: "/app",
 } as const;
 
-/** Build a project URL without allowing an id to change the route structure. */
-export function projectPath(projectId: string): string {
-    const encodedId = encodeURIComponent(projectId.trim());
-    return encodedId ? ROUTES.projects + `/${encodedId}` : ROUTES.projects;
-}

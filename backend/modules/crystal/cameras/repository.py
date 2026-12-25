@@ -20,14 +20,11 @@ class CameraRepository:
         result = await self.db.execute(statement)
         return result.scalar_one_or_none()
 
-    async def list_for_projects(
-        self, project_ids: list[str], *, limit: int = 100, offset: int = 0
+    async def list_all(
+        self, *, limit: int = 100, offset: int = 0
     ) -> list[CrystalCamera]:
-        if not project_ids:
-            return []
         statement = (
             select(CrystalCamera)
-            .where(CrystalCamera.project_id.in_(project_ids))
             .order_by(CrystalCamera.created_at.desc(), CrystalCamera.id.desc())
             .limit(limit)
             .offset(offset)

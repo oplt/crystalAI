@@ -9,7 +9,6 @@ MAX_TIMEOUT_MS = 300_000
 
 
 class RecipeCreate(BaseModel):
-    project_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=128)
     description: str | None = Field(default=None, max_length=2000)
 
@@ -23,7 +22,6 @@ class RecipeUpdate(BaseModel):
 class RecipeResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
-    project_id: str
     name: str
     description: str | None
     status: str
@@ -76,7 +74,6 @@ class RecipeVersionResponse(BaseModel):
 
 
 class DeploymentCreate(BaseModel):
-    project_id: str = Field(min_length=1, max_length=128)
     station_id: str = Field(min_length=1, max_length=36)
     recipe_version_id: str = Field(min_length=1, max_length=36)
 
@@ -84,7 +81,6 @@ class DeploymentCreate(BaseModel):
 class DeploymentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
-    project_id: str
     station_id: str
     recipe_version_id: str
     previous_recipe_version_id: str | None

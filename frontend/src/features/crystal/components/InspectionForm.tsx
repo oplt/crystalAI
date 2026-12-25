@@ -1,7 +1,6 @@
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
-import type { CrystalProject } from "@/api/crystal";
 import { ErrorState } from "@/components/Feedback";
 import { ActionBar, Stack } from "@/components/PageLayout";
 import { SectionCard } from "@/components/Section";
@@ -10,15 +9,10 @@ import { ROUTES } from "@/lib/routePaths";
 import { ImageUploader } from "./ImageUploader";
 import { InspectionRulesField } from "./InspectionRulesField";
 import { ModelSelector } from "./ModelSelector";
-import { ProjectScope } from "./ProjectScope";
 import type { useCrystalModels } from "../hooks/useCrystalModels";
 import type { CrystalInspectionRuleDraft } from "../types";
 
 type InspectionFormProps = {
-    projects: readonly CrystalProject[];
-    projectId: string;
-    selectedProjectId: string;
-    onProjectChange: (projectId: string) => void;
     file: File | null;
     onFileChange: (file: File | null) => void;
     versionId: string;
@@ -34,10 +28,6 @@ type InspectionFormProps = {
 
 export function InspectionForm(props: InspectionFormProps) {
     const {
-        projects,
-        projectId,
-        selectedProjectId,
-        onProjectChange,
         file,
         onFileChange,
         versionId,
@@ -57,7 +47,6 @@ export function InspectionForm(props: InspectionFormProps) {
         >
             <form onSubmit={onSubmit}>
                 <Stack gap="md">
-                    <ProjectScope projects={projects} projectId={selectedProjectId} onProjectChange={onProjectChange} />
                     <ImageUploader file={file} onFileChange={onFileChange} disabled={isPending} />
                     <ModelSelector
                         versions={models.approvedVersions}
@@ -81,7 +70,7 @@ export function InspectionForm(props: InspectionFormProps) {
                     <InspectionRulesField drafts={drafts} onChange={onDraftsChange} disabled={isPending} />
                     {error ? <ErrorState title="Check the inspection" description={error} /> : null}
                     <ActionBar align="end">
-                        <Button type="submit" disabled={!canSubmit || !projectId}>
+                        <Button type="submit" disabled={!canSubmit}>
                             {isPending ? <Loader2 data-icon="inline-start" className="animate-spin" /> : null}
                             {isPending ? "Starting inspection…" : "Start inspection"}
                         </Button>

@@ -12,7 +12,6 @@ vi.mock("./IntegrationsSections", () => ({
     ApiKeysSection: () => <div>Manage API keys</div>,
     WebhooksSection: () => <div>Manage webhooks</div>,
 }));
-vi.mock("@/features/messaging", () => ({ MessagingSettings: () => <div>Manage messaging bridges</div> }));
 vi.mock("./mcp/McpConnectionsPanel", () => ({
     default: ({ view = "connections" }: { view?: string }) => (
         <div>{view === "activity" ? "MCP activity" : "MCP connections panel"}</div>
@@ -39,12 +38,12 @@ function renderPage() {
 describe("IntegrationsPage", () => {
     beforeEach(() => mockIntegrations());
 
-    it("opens Connections by default with the five reference tabs", () => {
+    it("opens Connections by default", () => {
         mockIntegrations();
         renderPage();
         expect(screen.getByRole("heading", { name: "Integrations" })).toBeInTheDocument();
         expect(screen.getByRole("tab", { name: "Connections" })).toHaveAttribute("aria-selected", "true");
-        expect(screen.getAllByRole("tab")).toHaveLength(5);
+        expect(screen.getAllByRole("tab")).toHaveLength(4);
         expect(screen.getByText("MCP connections panel")).toBeVisible();
     });
 
@@ -60,16 +59,6 @@ describe("IntegrationsPage", () => {
         expect(screen.getByText("MCP activity")).toBeVisible();
     });
 
-    it("shows Messaging as a first-level tab without platform settings", async () => {
-        mockIntegrations();
-        renderPage();
-        const user = userEvent.setup();
-        await user.click(screen.getByRole("tab", { name: "Messaging" }));
-        expect(screen.getByText("Manage messaging bridges")).toBeVisible();
-        expect(screen.queryByRole("button", { name: "Workspace integration settings" })).not.toBeInTheDocument();
-        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-        expect(screen.queryByText("Platform settings")).not.toBeInTheDocument();
-    });
 
     it("keeps integration sections available", async () => {
         renderPage();

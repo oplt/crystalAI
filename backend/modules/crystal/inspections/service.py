@@ -33,8 +33,7 @@ from backend.modules.crystal.inspections.schemas import (
 from backend.modules.crystal.model_registry import repository as registry_repository
 from backend.modules.crystal.model_registry.models import ModelVersionStatus
 from backend.modules.crystal.model_registry.schemas import parse_model_inference_metadata
-from backend.modules.crystal.permissions import accessible_projects, authorize_project
-from backend.modules.projects.errors import ProjectError
+from backend.modules.crystal.permissions import authorize_crystal_operator
 
 logger = logging.getLogger(__name__)
 
@@ -78,18 +77,6 @@ def _value(entity: Any, *names: str, default: Any = None) -> Any:
         if value is not None:
             return value
     return default
-
-
-async def _accessible_project_ids(db: AsyncSession, user_id: str) -> list[str]:
-    """Load every accessible project rather than truncating history at 100."""
-    project_ids: list[str] = []
-    offset = 0
-    while True:
-        projects, total = await accessible_projects(db, user_id, limit=100, offset=offset)
-        project_ids.extend(project.id for project in projects)
-        if not projects or len(project_ids) >= total:
-            return project_ids
-        offset += len(projects)
 
 
 def _validate_storage_key(storage_key: str) -> None:
@@ -195,11 +182,11 @@ async def _queue_inspection_after_commit(inspection_id: str) -> None:
 
 
 async def _legacy_existing_inspection(
-    db: AsyncSession, project_id: str, idempotency_key: str | None
+    db: AsyncSession, idempotency_key: str | None
 ) -> CrystalInspection | None:
     if not idempotency_key:
         return None
-    existing = await repository.get_by_idempotency_key(db, project_id, idempotency_key)
+    existing = await repository.get_by_idempotency_key(db, idempotency_key)
     if (
         existing is not None
         and _value(existing, "status", "execution_status") == ExecutionStatus.QUEUED.value
@@ -219,13 +206,12 @@ async def _resolve_idempotency_conflict(
     storage_key: str,
     *,
     idempotency_key: str | None,
-    project_id: str,
     get_existing: Any,
 ) -> CrystalInspection | None:
     await _cleanup_failed_create(db, storage, storage_key)
     if not idempotency_key:
         return None
-    existing = await get_existing(project_id, idempotency_key)
+    existing = await get_existing(idempotency_key)
     if existing is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -401,7 +387,6 @@ async def create_inspection(  # noqa: PLR0913
     db: AsyncSession,
     *,
     user_id: str,
-    project_id: str,
     model_version_id: str,
     filename: str,
     content: bytes,
@@ -416,9 +401,9 @@ async def create_inspection(  # noqa: PLR0913
     industrial_sequence_id: str | None = None,
 ) -> CrystalInspection:
     """Legacy functional creation API retained for existing callers."""
-    await authorize_project(db, user_id, project_id, editor=True)
+    await authorize_crystal_operator(db, user_id, editor=True)
     idempotency_key = _normalize_idempotency_key(idempotency_key)
-    existing = await _legacy_existing_inspection(db, project_id, idempotency_key)
+    existing = await _legacy_existing_inspection(db, idempotency_key)
     if existing is not None:
         return existing
 
@@ -434,9 +419,9 @@ async def create_inspection(  # noqa: PLR0913
         )
 
     version = await get_version(db, model_version_id)
-    if version is None or version.model.project_id != project_id:
+    if version is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Model version not found in project."
+            status_code=status.HTTP_404_NOT_FOUND, detail="Model version not found."
         )
     if version.status != ModelVersionStatus.APPROVED.value:
         raise HTTPException(
@@ -449,12 +434,11 @@ async def create_inspection(  # noqa: PLR0913
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    storage_key = f"crystal/inspections/{project_id}/{uuid4()}{validated.extension}"
+    storage_key = f"crystal/inspections/{uuid4()}{validated.extension}"
     await _store_image(storage_key, content, validated.content_type)
     try:
         entity = await repository.create_inspection(
             db,
-            project_id=project_id,
             model_version_id=model_version_id,
             idempotency_key=idempotency_key,
             image_storage_key=storage_key,
@@ -482,8 +466,7 @@ async def create_inspection(  # noqa: PLR0913
             ObjectStorage(),
             storage_key,
             idempotency_key=idempotency_key,
-            project_id=project_id,
-            get_existing=lambda project, key: repository.get_by_idempotency_key(db, project, key),
+            get_existing=lambda key: repository.get_by_idempotency_key(db, key),
         )
         if existing is not None:
             return existing
@@ -502,18 +485,15 @@ async def get_inspection(
     entity = await repository.get_inspection(db, inspection_id)
     if entity is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Inspection not found.")
-    await authorize_project(db, user_id, entity.project_id)
+    await authorize_crystal_operator(db, user_id)
     return entity
 
 
 async def list_inspections(
-    db: AsyncSession, *, user_id: str, project_id: str | None = None
+    db: AsyncSession, *, user_id: str
 ) -> list[CrystalInspection]:
-    if project_id is not None:
-        await authorize_project(db, user_id, project_id)
-        return await repository.list_inspections_for_projects(db, [project_id])
-    project_ids = await _accessible_project_ids(db, user_id)
-    return await repository.list_inspections_for_projects(db, project_ids)
+    await authorize_crystal_operator(db, user_id)
+    return await repository.list_inspections(db)
 
 
 async def persist_runtime_result(
@@ -619,26 +599,17 @@ async def cleanup_expired_evidence(
     db: AsyncSession,
     *,
     user_id: str,
-    project_id: str | None,
     retention_days: int,
     limit: int = 100,
 ) -> int:
     """Delete expired object-storage evidence while retaining inspection trace rows."""
     if retention_days < 1:
         raise HTTPException(status_code=422, detail="Retention days must be at least 1.")
-    if project_id:
-        await authorize_project(db, user_id, project_id, editor=True)
-        project_ids = [project_id]
-    else:
-        projects, _ = await accessible_projects(db, user_id, limit=500)
-        project_ids = [project.id for project in projects]
-    if not project_ids:
-        return 0
+    await authorize_crystal_operator(db, user_id, editor=True)
     cutoff = datetime.now(UTC) - timedelta(days=retention_days)
     stmt = (
         select(CrystalInspection)
         .where(
-            CrystalInspection.project_id.in_(project_ids),
             CrystalInspection.created_at <= cutoff,
             CrystalInspection.evidence_deleted_at.is_(None),
         )
@@ -677,7 +648,6 @@ class InspectionService:
         self,
         *,
         user_id: str,
-        project_id: str,
         model_version_id: str,
         filename: str,
         content: bytes,
@@ -691,10 +661,10 @@ class InspectionService:
         batch_id: str | None = None,
         industrial_sequence_id: str | None = None,
     ) -> CrystalInspection:
-        await authorize_project(self.db, user_id, project_id, editor=True)
+        await authorize_crystal_operator(self.db, user_id, editor=True)
         idempotency_key = _normalize_idempotency_key(idempotency_key)
         if idempotency_key:
-            existing = await self.repo.get_by_idempotency_key(project_id, idempotency_key)
+            existing = await self.repo.get_by_idempotency_key(idempotency_key)
             if existing is not None:
                 if _value(existing, "status", "execution_status") == ExecutionStatus.QUEUED.value:
                     await _queue_inspection_after_commit(existing.id)
@@ -705,10 +675,10 @@ class InspectionService:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
         version = await self.registry_repository.get_version(self.db, model_version_id)
-        if version is None or version.model.project_id != project_id:
+        if version is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Model version not found in project.",
+                detail="Model version not found.",
             )
         if version.status != ModelVersionStatus.APPROVED.value:
             raise HTTPException(
@@ -716,13 +686,12 @@ class InspectionService:
                 detail=f"Model version must be 'approved' (current: '{version.status}').",
             )
 
-        storage_key = f"crystal/inspections/{project_id}/{uuid4()}{validated.extension}"
+        storage_key = f"crystal/inspections/{uuid4()}{validated.extension}"
         try:
             await _storage_put(
                 self.storage, storage_key, content, content_type=validated.content_type
             )
             entity = await self.repo.create(
-                project_id=project_id,
                 model_version_id=model_version_id,
                 station_id=station_id,
                 recipe_version_id=recipe_version_id,
@@ -749,7 +718,6 @@ class InspectionService:
                 self.storage,
                 storage_key,
                 idempotency_key=idempotency_key,
-                project_id=project_id,
                 get_existing=self.repo.get_by_idempotency_key,
             )
             if existing is not None:
@@ -768,7 +736,7 @@ class InspectionService:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Inspection not found."
             )
-        await authorize_project(self.db, user_id, entity.project_id)
+        await authorize_crystal_operator(self.db, user_id)
         return entity
 
     async def get_evidence(
@@ -806,23 +774,18 @@ class InspectionService:
         self,
         *,
         user_id: str,
-        project_id: str | None = None,
         status: ExecutionStatus | None = None,
         decision: InspectionDecision | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[CrystalInspection], int]:
-        if project_id is not None:
-            await authorize_project(self.db, user_id, project_id)
-            project_ids = [project_id]
-        else:
-            project_ids = await _accessible_project_ids(self.db, user_id)
+        await authorize_crystal_operator(self.db, user_id)
         filters: dict[str, Any] = {"limit": limit, "offset": offset}
         if status is not None:
             filters["status"] = status
         if decision is not None:
             filters["decision"] = decision
-        return await self.repo.list_history(project_ids, **filters)
+        return await self.repo.list_history(**filters)
 
     async def recover_inspections(self, *, limit: int = 100) -> int:
         """Recover durable queued work and leases left by interrupted workers."""
@@ -871,22 +834,6 @@ class InspectionService:
         if current_status in {ExecutionStatus.COMPLETED.value, ExecutionStatus.FAILED.value}:
             return InspectionExecutionOutcome(inspection=inspection)
 
-        try:
-            await authorize_project(
-                self.db,
-                _value(inspection, "created_by_id"),
-                inspection.project_id,
-                editor=True,
-            )
-        except ProjectError as exc:
-            await self.repo.mark_failed(
-                inspection,
-                error_code=exc.code.value,
-                error_message=str(exc),
-            )
-            await self.db.commit()
-            return InspectionExecutionOutcome(inspection=inspection)
-
         claimed = await self.repo.claim(inspection_id)
         if claimed is None:
             return InspectionExecutionOutcome(inspection=inspection)
@@ -899,14 +846,6 @@ class InspectionService:
                     claimed,
                     error_code="MODEL_VERSION_NOT_FOUND",
                     error_message="Referenced model version not found.",
-                )
-                await self.db.commit()
-                return InspectionExecutionOutcome(inspection=claimed)
-            if version.model.project_id != claimed.project_id:
-                await self.repo.mark_failed(
-                    claimed,
-                    error_code="MODEL_PROJECT_MISMATCH",
-                    error_message="Model version does not belong to the inspection project.",
                 )
                 await self.db.commit()
                 return InspectionExecutionOutcome(inspection=claimed)
@@ -941,7 +880,6 @@ class InspectionService:
             )
             request = runtime_contracts.RuntimeInferenceRequest(
                 inspection_id=claimed.id,
-                project_id=claimed.project_id,
                 model_version_id=version.id,
                 model_version=_value(version, "version")
                 or _value(claimed, "model_version", default=""),

@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import uuid4
 
-from sqlalchemy import JSON, DateTime, Index, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.core.db.base import Base
@@ -17,12 +17,10 @@ class StationStatus(StrEnum):
 class CrystalStation(Base):
     __tablename__ = "crystal_stations"
     __table_args__ = (
-        UniqueConstraint("project_id", "name", name="uq_crystal_stations_project_name"),
-        Index("ix_crystal_stations_project_id", "project_id"),
+        UniqueConstraint("name", name="uq_crystal_stations_name"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    project_id: Mapped[str] = mapped_column(String(128), nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     location: Mapped[str | None] = mapped_column(String(255), nullable=True)

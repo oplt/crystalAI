@@ -44,14 +44,12 @@ class CrystalInspection(Base):
     __tablename__ = "crystal_inspections"
     __table_args__ = (
         UniqueConstraint(
-            "project_id", "idempotency_key", name="uq_crystal_inspections_idempotency"
+            "idempotency_key", name="uq_crystal_inspections_idempotency"
         ),
-        Index("ix_crystal_inspections_project_id", "project_id"),
         Index("ix_crystal_inspections_execution_status", "execution_status"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    project_id: Mapped[str] = mapped_column(String(128), nullable=False)
     model_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
     station_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     recipe_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)

@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 
 class CrystalModelCreate(BaseModel):
-    project_id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=128)
     task_type: str = Field(default="object_detection", min_length=1, max_length=64)
     description: str | None = Field(default=None, max_length=2000)
@@ -37,7 +36,6 @@ class CrystalModelResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    project_id: str
     name: str
     task_type: str
     description: str | None

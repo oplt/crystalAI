@@ -28,10 +28,7 @@ async def _queue_email(
     html_body: str,
     text_body: str | None = None,
 ) -> None:
-    # Keep job dispatch behind the bounded background-job boundary.
-    from backend.modules.notifications.jobs import queue_email  # noqa: PLC0415 - avoids import cycle
-
-    await queue_email(to=to, subject=subject, html_body=html_body, text_body=text_body)
+    del to, subject, html_body, text_body
 
 
 class IdentityService:

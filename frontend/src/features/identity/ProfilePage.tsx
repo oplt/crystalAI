@@ -1,16 +1,12 @@
-import { useSearchParams } from "react-router-dom";
 import { SettingsTabs } from "../../app/SettingsTabs";
 import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { Skeleton } from "../../components/ui/skeleton";
-import { NotificationsContent } from "../notifications/NotificationsPage";
 import { ProfileSummary, SessionsSection } from "./ProfileSections";
 import { useProfileView } from "./useProfileView";
 
 export default function ProfilePage() {
     const m = useProfileView();
-    const [searchParams] = useSearchParams();
-    const showNotifications = searchParams.get("tab") === "notifications";
     if (m.userQuery.isLoading || m.profileQuery.isLoading)
         return (
             <PageShell width="wide">
@@ -44,21 +40,13 @@ export default function ProfilePage() {
         <PageShell width="wide">
             <SettingsTabs />
             <PageHeader
-                title={showNotifications ? "Notifications" : "Profile"}
-                description={
-                    showNotifications
-                        ? "Review workspace activity and manage notification preferences."
-                        : "Manage your account and security details."
-                }
+                title="Profile"
+                description="Manage your account and security details."
             />
-            {showNotifications ? (
-                <NotificationsContent />
-            ) : (
                 <div className="flex flex-col gap-4">
                     <ProfileSummary m={m} />
                     <SessionsSection m={m} />
                 </div>
-            )}
         </PageShell>
     );
 }

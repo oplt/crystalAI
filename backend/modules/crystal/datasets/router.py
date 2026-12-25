@@ -1,6 +1,6 @@
 import json
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
@@ -25,13 +25,12 @@ MAX_ANNOTATIONS = 1000
 
 @router.get("/datasets", response_model=list[DatasetResponse])
 async def list_datasets(
-    project_id: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ):
     return [
         DatasetResponse.model_validate(x)
-        for x in await service.list_datasets(db, user_id=current_user.id, project_id=project_id)
+        for x in await service.list_datasets(db, user_id=current_user.id)
     ]
 
 
@@ -44,7 +43,6 @@ async def create_dataset(
     entity = await service.create_dataset(
         db,
         user_id=current_user.id,
-        project_id=payload.project_id,
         name=payload.name,
         description=payload.description,
         license=payload.license,

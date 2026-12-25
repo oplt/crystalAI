@@ -2,11 +2,6 @@
 
 import os
 
-pytest_plugins = (
-    "backend.tests.fixtures.database",
-    "backend.tests.fixtures.mcp",
-    "backend.tests.fixtures.speech",
-)
 
 os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://crystalai@127.0.0.1:1/unused")

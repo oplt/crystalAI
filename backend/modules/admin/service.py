@@ -5,8 +5,6 @@ from __future__ import annotations
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.audit import AuditRepository
-from backend.modules.events.domain import DomainEvent
-from backend.modules.events.public import record_event
 from backend.modules.identity.public import (
     AccountSummary,
     account_counts,
@@ -14,7 +12,6 @@ from backend.modules.identity.public import (
     list_accounts,
     set_account_active,
 )
-from backend.modules.notifications.public import count_notifications
 
 
 class AdminService:
@@ -51,16 +48,6 @@ class AdminService:
             resource_id=user.id,
             metadata={"is_active": is_active},
         )
-        await record_event(
-            self.db,
-            DomainEvent(
-                event_type="admin.user_status_changed.v1",
-                aggregate_type="user",
-                aggregate_id=user.id,
-                producer="admin",
-                payload={"is_active": is_active, "actor_user_id": admin_id},
-            ),
-        )
         await self.db.commit()
         return user
 
@@ -69,4 +56,4 @@ class AdminService:
 
     async def metrics(self) -> tuple[int, int, int, int]:
         total, verified, active = await account_counts(self.db)
-        return total, verified, active, await count_notifications(self.db)
+        return total, verified, active, 0

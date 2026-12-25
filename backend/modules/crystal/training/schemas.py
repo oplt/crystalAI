@@ -5,7 +5,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class TrainingJobCreate(BaseModel):
-    project_id: str = Field(min_length=1, max_length=128)
     dataset_version_id: str = Field(min_length=1, max_length=36)
     model_id: str | None = Field(default=None, min_length=1, max_length=36)
     name: str = Field(min_length=1, max_length=128)
@@ -21,7 +20,6 @@ class TrainingJobCreate(BaseModel):
 class TrainingJobResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
-    project_id: str
     dataset_version_id: str
     model_id: str | None
     model_version_id: str | None

@@ -13,9 +13,7 @@ import { queryKeys } from "@/lib/queryKeys";
 import { CreateModelForm } from "../components/CreateModelForm";
 import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
 import { ModelVersionPanel, type VersionAction } from "../components/ModelVersionPanel";
-import { ProjectScope } from "../components/ProjectScope";
 import { useCrystalModels } from "../hooks/useCrystalModels";
-import { useCrystalProjects } from "../hooks/useCrystalProjects";
 import { crystalErrorPresentation } from "../utils";
 
 function mutationMessage(error: unknown, title: string, fallback: string) {
@@ -42,8 +40,7 @@ async function runLifecycleAction(action: VersionAction, versionId: string) {
 
 export default function CrystalModelsPage() {
     const queryClient = useQueryClient();
-    const { overviewQuery, projects, projectId, selectedProjectId, setSelectedProjectId } = useCrystalProjects();
-    const modelsQuery = useCrystalModels(projectId);
+    const modelsQuery = useCrystalModels();
     const [selectedModelId, setSelectedModelId] = useState("");
     const [name, setName] = useState("");
     const [taskType, setTaskType] = useState("object_detection");
@@ -66,7 +63,6 @@ export default function CrystalModelsPage() {
     const createMutation = useMutation({
         mutationFn: (input: { name: string; taskType: string; description: string }) =>
             crystalApi.createModel({
-                project_id: projectId,
                 name: input.name,
                 task_type: input.taskType,
                 description: input.description || null,
@@ -97,11 +93,6 @@ export default function CrystalModelsPage() {
         onSuccess: invalidateModels,
     });
 
-    const overviewError = crystalErrorPresentation(
-        overviewQuery.error,
-        "Crystal workspace unavailable",
-        "Could not load accessible projects.",
-    );
     const modelsError = crystalErrorPresentation(
         modelsQuery.error,
         "Model registry unavailable",
@@ -109,18 +100,11 @@ export default function CrystalModelsPage() {
     );
     const versionPending = versionsArePending(uploadMutation.isPending, lifecycleMutation.isPending);
 
-    function changeProject(nextProjectId: string) {
-        setSelectedProjectId(nextProjectId);
-        setSelectedModelId("");
-        setCreateError(null);
-        setVersionError(null);
-    }
-
     function createModel(event: FormEvent) {
         event.preventDefault();
         setCreateError(null);
-        if (!projectId || !name.trim() || !taskType.trim()) {
-            setCreateError("Select a project and provide a model name and task type.");
+        if (!name.trim() || !taskType.trim()) {
+            setCreateError("Provide a model name and task type.");
             return;
         }
         createMutation.mutate({ name: name.trim(), taskType: taskType.trim(), description: description.trim() });
@@ -153,7 +137,7 @@ export default function CrystalModelsPage() {
                 <CrystalWorkspaceNav />
                 <PageHeader
                     title="Crystal model registry"
-                    description="Register project-scoped ONNX models and manage immutable versions."
+                    description="Register independent ONNX models and manage immutable versions."
                     icon={<Box aria-hidden="true" />}
                     primaryAction={
                         <Button type="button" variant="outline" onClick={() => void modelsQuery.refetch()}>
@@ -161,22 +145,6 @@ export default function CrystalModelsPage() {
                         </Button>
                     }
                 />
-                <QueryBoundary
-                    isLoading={overviewQuery.isLoading}
-                    isError={overviewQuery.isError}
-                    error={overviewQuery.error}
-                    errorTitle={overviewError.title}
-                    errorDescription={overviewError.description}
-                    onRetry={() => void overviewQuery.refetch()}
-                    loadingFallback={<LoadingState label="Loading model registry" />}
-                >
-                    {!projects.length ? (
-                        <EmptyState
-                            icon={<Box aria-hidden="true" />}
-                            title="No accessible projects"
-                            description="Create or join a project before registering a model."
-                        />
-                    ) : (
                         <QueryBoundary
                             isLoading={modelsQuery.isLoading}
                             isError={modelsQuery.isError}
@@ -189,15 +157,9 @@ export default function CrystalModelsPage() {
                             <Stack gap="lg">
                                 <SectionCard
                                     title="Register a model"
-                                    description="Create a logical model entry in the selected project."
+                                    description="Create a logical model entry."
                                 >
                                     <Stack gap="md">
-                                        <ProjectScope
-                                            projects={projects}
-                                            projectId={selectedProjectId}
-                                            onProjectChange={changeProject}
-                                            disabled={createMutation.isPending}
-                                        />
                                         <CreateModelForm
                                             name={name}
                                             taskType={taskType}
@@ -276,8 +238,6 @@ export default function CrystalModelsPage() {
                                 )}
                             </Stack>
                         </QueryBoundary>
-                    )}
-                </QueryBoundary>
             </Stack>
         </PageShell>
     );

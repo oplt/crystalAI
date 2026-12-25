@@ -51,7 +51,7 @@ from backend.modules.crystal.model_registry.models import (
     CrystalModelVersion,
     ModelVersionStatus,
 )
-from backend.modules.crystal.permissions import accessible_projects, authorize_project
+from backend.modules.crystal.permissions import authorize_crystal_operator
 from backend.modules.crystal.recipes.models import (
     CrystalDeployment,
     CrystalRecipe,
@@ -355,32 +355,30 @@ class CameraService:
         self.storage = storage or ObjectStorage()
         self.inspection_repo = inspection_repo or InspectionRepository(db)
 
-    async def _station_for_project(self, project_id: str, station_id: str) -> CrystalStation:
+    async def _station_for_project(self, station_id: str) -> CrystalStation:
         station = await self.db.get(CrystalStation, station_id)
-        if station is None or station.project_id != project_id:
-            raise HTTPException(status_code=404, detail="Station not found in project.")
+        if station is None:
+            raise HTTPException(status_code=404, detail="Station not found.")
         return station
 
     async def _station_for_camera(self, camera: CrystalCamera, *, required: bool) -> Any:
         station = await self.db.get(CrystalStation, camera.station_id)
-        if station is None or station.project_id != camera.project_id:
+        if station is None:
             if required:
                 raise HTTPException(status_code=404, detail="Camera station not found.")
             return None
         return station
 
-    async def _load_model(
-        self, version_id: str, project_id: str, *, required: bool
-    ) -> tuple[Any, Any] | None:
+    async def _load_model(self, version_id: str, *, required: bool) -> tuple[Any, Any] | None:
         version = await self.db.get(CrystalModelVersion, version_id)
         if version is None:
             if required:
                 raise HTTPException(status_code=404, detail="Model version not found.")
             return None
         model = await self.db.get(CrystalModel, version.model_id)
-        if model is None or model.project_id != project_id:
+        if model is None:
             if required:
-                raise HTTPException(status_code=404, detail="Model version not found in project.")
+                raise HTTPException(status_code=404, detail="Model version not found.")
             return None
         if version.status != ModelVersionStatus.APPROVED.value:
             if required:
@@ -390,18 +388,16 @@ class CameraService:
             return None
         return version, model
 
-    async def _load_recipe(
-        self, version_id: str, project_id: str, *, required: bool
-    ) -> tuple[Any, Any] | None:
+    async def _load_recipe(self, version_id: str, *, required: bool) -> tuple[Any, Any] | None:
         version = await self.db.get(CrystalRecipeVersion, version_id)
         if version is None:
             if required:
                 raise HTTPException(status_code=404, detail="Recipe version not found.")
             return None
         recipe = await self.db.get(CrystalRecipe, version.recipe_id)
-        if recipe is None or recipe.project_id != project_id:
+        if recipe is None:
             if required:
-                raise HTTPException(status_code=404, detail="Recipe version not found in project.")
+                raise HTTPException(status_code=404, detail="Recipe version not found.")
             return None
         if version.status != RecipeVersionStatus.PUBLISHED.value:
             if required:
@@ -420,7 +416,6 @@ class CameraService:
         deployment = (
             await self.db.execute(
                 select(CrystalDeployment).where(
-                    CrystalDeployment.project_id == camera.project_id,
                     CrystalDeployment.station_id == camera.station_id,
                     CrystalDeployment.status == DeploymentStatus.ACTIVE.value,
                 )
@@ -433,13 +428,13 @@ class CameraService:
                 )
             return None
         loaded_recipe = await self._load_recipe(
-            deployment.recipe_version_id, camera.project_id, required=required
+            deployment.recipe_version_id, required=required
         )
         if loaded_recipe is None:
             return None
         recipe_version, recipe = loaded_recipe
         loaded_model = await self._load_model(
-            recipe_version.model_version_id, camera.project_id, required=required
+            recipe_version.model_version_id, required=required
         )
         if loaded_model is None:
             return None
@@ -454,7 +449,7 @@ class CameraService:
         )
 
     async def _find_model_by_result(
-        self, camera: CrystalCamera, event: RuntimeEventRequest
+        self, _camera: CrystalCamera, event: RuntimeEventRequest
     ) -> tuple[Any, Any] | None:
         statement = (
             select(CrystalModelVersion)
@@ -469,7 +464,7 @@ class CameraService:
         )
         versions = list((await self.db.execute(statement)).scalars().all())
         for version in versions:
-            loaded = await self._load_model(version.id, camera.project_id, required=False)
+            loaded = await self._load_model(version.id, required=False)
             if loaded is not None:
                 return loaded
         return None
@@ -478,40 +473,24 @@ class CameraService:
         self,
         *,
         user_id: str,
-        project_id: str | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> list[CrystalCamera]:
-        if project_id is not None:
-            await authorize_project(self.db, user_id, project_id)
-            project_ids = [project_id]
-        else:
-            project_ids = []
-            page_offset = 0
-            while True:
-                projects, total = await accessible_projects(
-                    self.db, user_id, limit=100, offset=page_offset
-                )
-                project_ids.extend(project.id for project in projects)
-                if not projects or len(project_ids) >= total:
-                    break
-                page_offset += len(projects)
-        return await self.repo.list_for_projects(project_ids, limit=limit, offset=offset)
+        await authorize_crystal_operator(self.db, user_id)
+        return await self.repo.list_all(limit=limit, offset=offset)
 
     async def create_camera(
         self,
         *,
         user_id: str,
-        project_id: str,
         station_id: str,
         name: str,
         source_type: str | CameraSourceType,
         source_config: dict[str, Any],
     ) -> CrystalCamera:
-        await authorize_project(self.db, user_id, project_id, editor=True)
-        await self._station_for_project(project_id, station_id)
+        await authorize_crystal_operator(self.db, user_id, editor=True)
+        await self._station_for_project(station_id)
         entity = CrystalCamera(
-            project_id=project_id,
             station_id=station_id,
             name=name,
             source_type=_source_type(source_type).value,
@@ -526,7 +505,7 @@ class CameraService:
                 user_id=user_id,
                 resource_type="crystal_camera",
                 resource_id=entity.id,
-                metadata={"project_id": project_id, "station_id": station_id},
+                metadata={"station_id": station_id},
             )
             await self.db.commit()
             await self.db.refresh(entity)
@@ -539,18 +518,16 @@ class CameraService:
         self,
         *,
         user_id: str,
-        project_id: str,
         station_id: str,
         name: str,
         source_type: str | CameraSourceType,
         source_config: dict[str, Any],
     ) -> tuple[CrystalCamera, str]:
-        await authorize_project(self.db, user_id, project_id, editor=True)
-        await self._station_for_project(project_id, station_id)
+        await authorize_crystal_operator(self.db, user_id, editor=True)
+        await self._station_for_project(station_id)
         token = secrets.token_urlsafe(32)
         now = datetime.now(UTC)
         entity = CrystalCamera(
-            project_id=project_id,
             station_id=station_id,
             name=name,
             source_type=_source_type(source_type).value,
@@ -567,7 +544,7 @@ class CameraService:
                 user_id=user_id,
                 resource_type="crystal_camera",
                 resource_id=entity.id,
-                metadata={"project_id": project_id, "station_id": station_id},
+                metadata={"station_id": station_id},
             )
             await self.db.commit()
             await self.db.refresh(entity)
@@ -580,14 +557,14 @@ class CameraService:
         entity = await self.repo.get_by_id(camera_id)
         if entity is None:
             raise HTTPException(status_code=404, detail="Camera not found.")
-        await authorize_project(self.db, user_id, entity.project_id)
+        await authorize_crystal_operator(self.db, user_id)
         return entity
 
     async def update_camera(self, *, user_id: str, camera_id: str, **changes: Any) -> CrystalCamera:
         entity = await self.get_camera(user_id=user_id, camera_id=camera_id)
-        await authorize_project(self.db, user_id, entity.project_id, editor=True)
+        await authorize_crystal_operator(self.db, user_id, editor=True)
         if changes.get("station_id") is not None:
-            await self._station_for_project(entity.project_id, changes["station_id"])
+            await self._station_for_project(changes["station_id"])
         for key, raw_value in changes.items():
             if raw_value is None:
                 continue
@@ -613,7 +590,7 @@ class CameraService:
 
     async def delete_camera(self, *, user_id: str, camera_id: str) -> None:
         entity = await self.get_camera(user_id=user_id, camera_id=camera_id)
-        await authorize_project(self.db, user_id, entity.project_id, editor=True)
+        await authorize_crystal_operator(self.db, user_id, editor=True)
         preview_key = entity.preview_storage_key
         await self.db.delete(entity)
         await AuditRepository(self.db).log(
@@ -710,20 +687,20 @@ class CameraService:
         return await _storage_get(self.storage, camera.preview_storage_key)
 
     async def _load_explicit_event_context(
-        self, camera: CrystalCamera, event: RuntimeEventRequest, inspection: Any
+        self, _camera: CrystalCamera, event: RuntimeEventRequest, inspection: Any
     ) -> _EventContext:
         context = _EventContext()
         if event.model_version_id is not None:
             context.model_version, context.model = await self._load_model(
-                event.model_version_id, camera.project_id, required=True
+                event.model_version_id, required=True
             )
         elif inspection is not None:
             context.model_version, context.model = await self._load_model(
-                inspection.model_version_id, camera.project_id, required=True
+                inspection.model_version_id, required=True
             )
         if event.recipe_version_id is not None:
             context.recipe_version, context.recipe = await self._load_recipe(
-                event.recipe_version_id, camera.project_id, required=True
+                event.recipe_version_id, required=True
             )
         return context
 
@@ -754,7 +731,7 @@ class CameraService:
 
     @staticmethod
     def _validate_event_context(
-        camera: CrystalCamera,
+        _camera: CrystalCamera,
         event: RuntimeEventRequest,
         inspection: Any,
         context: _EventContext,
@@ -774,8 +751,6 @@ class CameraService:
             raise HTTPException(status_code=409, detail="Recipe and model identities do not match.")
         if inspection is None:
             return
-        if inspection.project_id != camera.project_id:
-            raise HTTPException(status_code=404, detail="Inspection not found in project.")
         if model_version is None or inspection.model_version_id != model_version.id:
             raise HTTPException(status_code=409, detail="Inspection model identity mismatch.")
         if (
@@ -804,15 +779,13 @@ class CameraService:
         )
 
     async def _load_event_inspection(
-        self, camera: CrystalCamera, event: RuntimeEventRequest
+        self, _camera: CrystalCamera, event: RuntimeEventRequest
     ) -> Any:
         if event.inspection_id is None:
             return None
         inspection = await self.inspection_repo.get_by_id(event.inspection_id)
         if inspection is None:
             raise HTTPException(status_code=404, detail="Inspection not found.")
-        if inspection.project_id != camera.project_id:
-            raise HTTPException(status_code=404, detail="Inspection not found in project.")
         if inspection.execution_status in {
             ExecutionStatus.COMPLETED.value,
             ExecutionStatus.FAILED.value,
@@ -870,7 +843,6 @@ class CameraService:
     ) -> Any:
         acquired_at = _as_utc(event.acquired_at)
         entity = await self.inspection_repo.create(
-            project_id=camera.project_id,
             model_version_id=model_version.id,
             station_id=camera.station_id,
             recipe_version_id=recipe_version.id if recipe_version is not None else None,
@@ -962,7 +934,7 @@ class CameraService:
     ) -> str | None:
         if preview_content is None:
             return None
-        preview_key = f"crystal/camera-previews/{camera.project_id}/{camera.id}/{uuid4()}.jpg"
+        preview_key = f"crystal/camera-previews/{camera.id}/{uuid4()}.jpg"
         try:
             await _storage_put(
                 self.storage, preview_key, preview_content, content_type="image/jpeg"

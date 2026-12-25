@@ -2,7 +2,7 @@
 
 import json
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
@@ -24,11 +24,10 @@ router = APIRouter()
 
 @router.get("/models", response_model=list[CrystalModelResponse])
 async def list_models(
-    project_id: str | None = Query(default=None, min_length=1, max_length=128),
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ) -> list[CrystalModelResponse]:
-    models = await service.list_models(db, user_id=current_user.id, project_id=project_id)
+    models = await service.list_models(db, user_id=current_user.id)
     return [CrystalModelResponse.model_validate(m) for m in models]
 
 
@@ -41,7 +40,6 @@ async def create_model(
     model = await service.create_model(
         db,
         user_id=current_user.id,
-        project_id=payload.project_id,
         name=payload.name,
         task_type=payload.task_type,
         description=payload.description,

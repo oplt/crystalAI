@@ -70,7 +70,6 @@ def _parse_rules(raw_rules: str) -> list[dict[str, Any]]:
     status_code=status.HTTP_202_ACCEPTED,
 )
 async def create_inspection(  # noqa: PLR0913, PLR0917
-    project_id: str = Form(..., min_length=1, max_length=128),
     model_version_id: str = Form(..., min_length=1, max_length=36),
     station_id: str | None = Form(default=None, min_length=1, max_length=36),
     recipe_version_id: str | None = Form(default=None, min_length=1, max_length=36),
@@ -88,7 +87,6 @@ async def create_inspection(  # noqa: PLR0913, PLR0917
     inspection_service = InspectionService(db)
     entity = await inspection_service.create_inspection(
         user_id=current_user.id,
-        project_id=project_id,
         model_version_id=model_version_id,
         filename=file.filename or "image.png",
         content=await read_bounded_upload(
@@ -108,8 +106,7 @@ async def create_inspection(  # noqa: PLR0913, PLR0917
 
 
 @router.get("/inspections/history", response_model=InspectionHistoryResponse)
-async def inspection_history(  # noqa: PLR0913, PLR0917
-    project_id: str | None = Query(default=None, min_length=1, max_length=128),
+async def inspection_history(
     execution_status: ExecutionStatus | None = Query(default=None, alias="status"),
     decision: InspectionDecision | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
@@ -120,7 +117,6 @@ async def inspection_history(  # noqa: PLR0913, PLR0917
     inspection_service = InspectionService(db)
     items, total = await inspection_service.list_history(
         user_id=current_user.id,
-        project_id=project_id,
         status=execution_status,
         decision=decision,
         limit=limit,
@@ -134,14 +130,12 @@ async def inspection_history(  # noqa: PLR0913, PLR0917
 
 @router.get("/inspections", response_model=list[InspectionStatusResponse])
 async def list_inspections(
-    project_id: str | None = Query(default=None, min_length=1, max_length=128),
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ) -> list[InspectionStatusResponse]:
     inspection_service = InspectionService(db)
     items, _ = await inspection_service.list_history(
         user_id=current_user.id,
-        project_id=project_id,
         limit=100,
     )
     return [inspection_status_response(item) for item in items]
@@ -149,7 +143,6 @@ async def list_inspections(
 
 @router.post("/inspections/evidence/cleanup")
 async def cleanup_inspection_evidence(
-    project_id: str | None = Query(default=None, min_length=1, max_length=128),
     retention_days: int = Query(default=settings.CRYSTAL_EVIDENCE_RETENTION_DAYS, ge=1, le=3650),
     limit: int = Query(default=100, ge=1, le=1000),
     db: AsyncSession = Depends(get_db),
@@ -158,7 +151,6 @@ async def cleanup_inspection_evidence(
     deleted = await cleanup_expired_evidence(
         db,
         user_id=current_user.id,
-        project_id=project_id,
         retention_days=retention_days,
         limit=limit,
     )

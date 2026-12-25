@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.dependencies import get_db
@@ -12,13 +12,12 @@ router = APIRouter()
 
 @router.get("/stations", response_model=list[StationResponse])
 async def list_stations(
-    project_id: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ):
     return [
         StationResponse.model_validate(x)
-        for x in await service.list_stations(db, user_id=current_user.id, project_id=project_id)
+        for x in await service.list_stations(db, user_id=current_user.id)
     ]
 
 
@@ -31,7 +30,6 @@ async def create_station(
     entity = await service.create_station(
         db,
         user_id=current_user.id,
-        project_id=payload.project_id,
         name=payload.name,
         description=payload.description,
         location=payload.location,

@@ -84,7 +84,6 @@ async def runtime_events(
 
 @router.get("/cameras", response_model=list[CameraResponse])
 async def list_cameras(
-    project_id: str | None = Query(default=None, min_length=1, max_length=128),
     limit: int = Query(default=100, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
@@ -92,7 +91,6 @@ async def list_cameras(
 ) -> list[CameraResponse]:
     entities = await CameraService(db).list_cameras(
         user_id=current_user.id,
-        project_id=project_id,
         limit=limit,
         offset=offset,
     )

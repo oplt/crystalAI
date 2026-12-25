@@ -32,14 +32,6 @@ const SECTION_TABS: Record<SectionId, readonly SectionTabDefinition[]> = {
             icon: UserRound,
             order: 10,
         },
-        {
-            id: "notifications",
-            labelKey: "sidebar.notifications",
-            path: ROUTES.profile,
-            search: "?tab=notifications",
-            icon: UserRound,
-            order: 20,
-        },
     ],
     administration: [
         {

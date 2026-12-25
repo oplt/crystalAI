@@ -19,9 +19,6 @@ class CrystalStatusResponse(BaseModel):
     status: Literal["available"]
 
 
-class CrystalProjectResponse(BaseModel):
-    id: str
-    name: str
 
 
 class CrystalModuleResponse(BaseModel):
@@ -30,7 +27,4 @@ class CrystalModuleResponse(BaseModel):
 
 
 class CrystalOverviewResponse(BaseModel):
-    project: CrystalProjectResponse | None
-    projects: list[CrystalProjectResponse]
-    accessible_project_count: int
     modules: list[CrystalModuleResponse]

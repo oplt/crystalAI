@@ -1,5 +1,4 @@
-"""Persistence models for the crystal inspection domain.
+"""Crystal module model exports.
 
-Phase 1 relies on existing project authorization and does not introduce
-inspection tables yet. Later phases register their models here and in Alembic.
+Concrete entities live in the Crystal feature subpackages.
 """

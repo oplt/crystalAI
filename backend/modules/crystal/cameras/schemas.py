@@ -44,7 +44,6 @@ def _validate_source_config(value: dict[str, Any]) -> dict[str, Any]:
 class CameraCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    project_id: str = Field(min_length=1, max_length=128)
     station_id: str = Field(min_length=1, max_length=36)
     name: str = Field(min_length=1, max_length=128)
     source_type: CameraSourceType
@@ -79,7 +78,6 @@ class CameraResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    project_id: str
     station_id: str
     name: str
     source_type: CameraSourceType

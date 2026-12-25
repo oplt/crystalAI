@@ -16,7 +16,7 @@ from backend.modules.crystal.integrations.models import (
     IndustrialConnectionStatus,
     IndustrialDeliveryStatus,
 )
-from backend.modules.crystal.permissions import authorize_project
+from backend.modules.crystal.permissions import authorize_crystal_operator
 from backend.modules.crystal.recipes.models import (
     CrystalDeployment,
     CrystalRecipeVersion,
@@ -28,15 +28,12 @@ MAX_TIMEOUT_MS = 300_000
 
 
 async def list_integrations(
-    db: AsyncSession, *, user_id: str, project_id: str | None
+    db: AsyncSession, *, user_id: str
 ) -> list[CrystalIndustrialIntegration]:
-    if project_id:
-        await authorize_project(db, user_id, project_id)
+    await authorize_crystal_operator(db, user_id)
     stmt = select(CrystalIndustrialIntegration).order_by(
         CrystalIndustrialIntegration.created_at.desc()
     )
-    if project_id:
-        stmt = stmt.where(CrystalIndustrialIntegration.project_id == project_id)
     return list((await db.execute(stmt)).scalars().all())
 
 
@@ -46,7 +43,7 @@ async def get_integration(
     entity = await db.get(CrystalIndustrialIntegration, integration_id)
     if entity is None:
         raise HTTPException(status_code=404, detail="Industrial integration not found.")
-    await authorize_project(db, user_id, entity.project_id)
+    await authorize_crystal_operator(db, user_id)
     return entity
 
 
@@ -54,7 +51,6 @@ async def create_integration(  # noqa: PLR0913
     db: AsyncSession,
     *,
     user_id: str,
-    project_id: str,
     station_id: str | None,
     name: str,
     protocol: str,
@@ -65,7 +61,7 @@ async def create_integration(  # noqa: PLR0913
     credentials: dict,
     certificate_pem: str | None,
 ) -> CrystalIndustrialIntegration:
-    await authorize_project(db, user_id, project_id, editor=True)
+    await authorize_crystal_operator(db, user_id, editor=True)
     timeout_ms = timeout_settings.get("timeout_ms")
     if timeout_ms is not None and (
         not isinstance(timeout_ms, (int, float)) or timeout_ms <= 0 or timeout_ms > MAX_TIMEOUT_MS
@@ -73,7 +69,6 @@ async def create_integration(  # noqa: PLR0913
         raise HTTPException(status_code=422, detail="timeout_ms must be between 1 and 300000.")
     cipher = IntegrationSecretCipher()
     entity = CrystalIndustrialIntegration(
-        project_id=project_id,
         station_id=station_id,
         name=name,
         protocol=protocol,
@@ -100,7 +95,7 @@ async def create_integration(  # noqa: PLR0913
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(
-            status_code=409, detail=f"Industrial integration '{name}' already exists in project."
+            status_code=409, detail=f"Industrial integration '{name}' already exists."
         ) from exc
 
 
@@ -108,7 +103,7 @@ async def update_integration(
     db: AsyncSession, *, user_id: str, integration_id: str, changes: dict
 ) -> CrystalIndustrialIntegration:
     entity = await get_integration(db, user_id=user_id, integration_id=integration_id)
-    await authorize_project(db, user_id, entity.project_id, editor=True)
+    await authorize_crystal_operator(db, user_id, editor=True)
     cipher = IntegrationSecretCipher()
     for key, value in changes.items():
         if value is None:
@@ -139,7 +134,7 @@ async def test_integration(
     db: AsyncSession, *, user_id: str, integration_id: str
 ) -> CrystalIndustrialIntegration:
     entity = await get_integration(db, user_id=user_id, integration_id=integration_id)
-    await authorize_project(db, user_id, entity.project_id, editor=True)
+    await authorize_crystal_operator(db, user_id, editor=True)
     credentials = {}
     if entity.encrypted_credentials:
         credentials = IntegrationSecretCipher().decrypt(entity.encrypted_credentials)
@@ -199,7 +194,7 @@ async def trigger_inspection(  # noqa: PLR0913
     content_type: str,
 ) -> tuple[CrystalIndustrialTrigger, object]:
     integration = await get_integration(db, user_id=user_id, integration_id=integration_id)
-    await authorize_project(db, user_id, integration.project_id, editor=True)
+    await authorize_crystal_operator(db, user_id, editor=True)
     existing = (
         await db.execute(
             select(CrystalIndustrialTrigger).where(
@@ -254,7 +249,6 @@ async def trigger_inspection(  # noqa: PLR0913
 
     inspection = await InspectionService(db).create_inspection(
         user_id=user_id,
-        project_id=integration.project_id,
         model_version_id=version.model_version_id,
         filename=filename,
         content=content,
@@ -304,7 +298,7 @@ async def acknowledge_delivery(
     integration = await db.get(CrystalIndustrialIntegration, trigger.integration_id)
     if integration is None:
         raise HTTPException(status_code=404, detail="Industrial integration not found.")
-    await authorize_project(db, user_id, integration.project_id, editor=True)
+    await authorize_crystal_operator(db, user_id, editor=True)
     delivery.status = IndustrialDeliveryStatus.ACKNOWLEDGED.value
     delivery.acknowledged_at = datetime.now(UTC)
     await db.commit()
@@ -315,8 +309,8 @@ async def acknowledge_delivery(
 async def replay_deliveries(
     db: AsyncSession, *, user_id: str, integration_id: str, limit: int = 100
 ) -> list[CrystalIndustrialDelivery]:
-    integration = await get_integration(db, user_id=user_id, integration_id=integration_id)
-    await authorize_project(db, user_id, integration.project_id, editor=True)
+    await get_integration(db, user_id=user_id, integration_id=integration_id)
+    await authorize_crystal_operator(db, user_id, editor=True)
     stmt = (
         select(CrystalIndustrialDelivery)
         .join(

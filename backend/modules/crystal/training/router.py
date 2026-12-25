@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.dependencies import get_db
@@ -12,13 +12,12 @@ router = APIRouter()
 
 @router.get("/training/jobs", response_model=list[TrainingJobResponse])
 async def list_jobs(
-    project_id: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ):
     return [
         TrainingJobResponse.model_validate(x)
-        for x in await service.list_jobs(db, user_id=current_user.id, project_id=project_id)
+        for x in await service.list_jobs(db, user_id=current_user.id)
     ]
 
 
@@ -41,7 +40,6 @@ async def create_job(
     entity = await service.create_job(
         db,
         user_id=current_user.id,
-        project_id=payload.project_id,
         dataset_version_id=payload.dataset_version_id,
         model_id=payload.model_id,
         name=payload.name,

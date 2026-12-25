@@ -25,21 +25,10 @@ from backend.modules.crystal.model_registry.validation import (
     validate_onnx_artifact_isolated,
     validate_upload_filename,
 )
-from backend.modules.crystal.permissions import accessible_projects, authorize_project
+from backend.modules.crystal.permissions import authorize_crystal_operator
 
 _LOCAL_FALLBACK_DIR = Path(settings.STORAGE_LOCAL_ROOT) / "crystal-model-artifacts"
 _SAFE_STORAGE_COMPONENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-
-
-async def _accessible_project_ids(db: AsyncSession, user_id: str) -> list[str]:
-    project_ids: list[str] = []
-    offset = 0
-    while True:
-        projects, total = await accessible_projects(db, user_id, limit=100, offset=offset)
-        project_ids.extend(project.id for project in projects)
-        if not projects or len(project_ids) >= total:
-            return project_ids
-        offset += len(projects)
 
 
 def _validate_storage_component(value: str, *, label: str, max_length: int = 128) -> None:
@@ -112,21 +101,19 @@ async def _load_artifact(storage_key: str) -> bytes:
     return target.read_bytes()
 
 
-async def create_model(  # noqa: PLR0913
+async def create_model(
     db: AsyncSession,
     *,
     user_id: str,
-    project_id: str,
     name: str,
     task_type: str,
     description: str | None,
     license: dict | None = None,
 ) -> CrystalModel:
-    await authorize_project(db, user_id, project_id, editor=True)
+    await authorize_crystal_operator(db, user_id, editor=True)
     try:
         model = await repository.create_model(
             db,
-            project_id=project_id,
             name=name,
             task_type=task_type,
             description=description,
@@ -139,19 +126,13 @@ async def create_model(  # noqa: PLR0913
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Model '{name}' already exists in project.",
+            detail=f"Model '{name}' already exists.",
         ) from exc
 
 
-async def list_models(
-    db: AsyncSession, *, user_id: str, project_id: str | None = None
-) -> list[CrystalModel]:
-    if project_id is not None:
-        await authorize_project(db, user_id, project_id)
-        return await repository.list_models_for_projects(db, [project_id])
-
-    project_ids = await _accessible_project_ids(db, user_id)
-    return await repository.list_models_for_projects(db, project_ids)
+async def list_models(db: AsyncSession, *, user_id: str) -> list[CrystalModel]:
+    await authorize_crystal_operator(db, user_id)
+    return await repository.list_models(db)
 
 
 async def get_model(
@@ -160,7 +141,7 @@ async def get_model(
     model = await repository.get_model(db, model_id)
     if model is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found.")
-    await authorize_project(db, user_id, model.project_id, editor=editor)
+    await authorize_crystal_operator(db, user_id, editor=editor)
     return model
 
 
@@ -177,7 +158,6 @@ async def upload_model_version(  # noqa: PLR0913
 ) -> CrystalModelVersion:
     model = await get_model(db, user_id=user_id, model_id=model_id, editor=True)
     try:
-        _validate_storage_component(model.project_id, label="project identifier")
         _validate_storage_component(model.id, label="model identifier")
         _validate_storage_component(version, label="model version", max_length=64)
         validate_upload_filename(filename, model_format)
@@ -204,7 +184,7 @@ async def upload_model_version(  # noqa: PLR0913
         )
 
     checksum = hashlib.sha256(content).hexdigest()
-    storage_key = f"crystal/models/{model.project_id}/{model.id}/{version}/{uuid4()}.onnx"
+    storage_key = f"crystal/models/{model.id}/{version}/{uuid4()}.onnx"
     try:
         await _store_artifact(storage_key, content)
         entity = await repository.create_version(
@@ -247,7 +227,7 @@ async def _get_authorized_version(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Model version not found."
         )
-    await authorize_project(db, user_id, entity.model.project_id, editor=editor)
+    await authorize_crystal_operator(db, user_id, editor=editor)
     return entity
 
 

@@ -15,8 +15,6 @@ import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
 import { InspectionDecisionBadge } from "../components/InspectionResult";
 import { InspectionMetrics } from "../components/InspectionMetrics";
 import { formatLatency } from "../components/inspectionMetrics";
-import { ProjectScope } from "../components/ProjectScope";
-import { useCrystalProjects } from "../hooks/useCrystalProjects";
 import { useAllInspectionHistory } from "../hooks/useCrystalInspections";
 import { crystalErrorPresentation } from "../utils";
 
@@ -42,7 +40,7 @@ const recentColumns: readonly ReadOnlyTableColumn[] = [
 function ModuleCatalog({ modules }: { modules: readonly CrystalModule[] }) {
     if (!modules.length) return null;
     return (
-        <SectionCard title="Workspace modules" description="Crystal capabilities available to your projects.">
+        <SectionCard title="Workspace modules" description="Operational Crystal capabilities.">
             <ResponsiveCardGrid columns={3}>
                 {modules.map((module) => (
                     <SectionCard
@@ -74,8 +72,11 @@ function inspectionPath(inspectionId: string): string {
 }
 
 export default function CrystalOverviewPage() {
-    const { overviewQuery, projects, projectId, selectedProjectId, setSelectedProjectId } = useCrystalProjects();
-    const inspectionsQuery = useAllInspectionHistory(projectId);
+    const overviewQuery = useQuery({
+        queryKey: ["crystal", "overview"],
+        queryFn: ({ signal }) => crystalApi.overview(undefined, signal),
+    });
+    const inspectionsQuery = useAllInspectionHistory();
     const inspections = inspectionsQuery.data ?? [];
     const readinessQuery = useQuery({
         queryKey: ["crystal", "production-readiness"],
@@ -85,7 +86,7 @@ export default function CrystalOverviewPage() {
     const overviewError = crystalErrorPresentation(
         overviewQuery.error,
         "Crystal workspace unavailable",
-        "Could not load accessible projects.",
+        "Could not load the Crystal workspace.",
     );
     const inspectionsError = crystalErrorPresentation(
         inspectionsQuery.error,
@@ -99,11 +100,11 @@ export default function CrystalOverviewPage() {
                 <CrystalWorkspaceNav />
                 <PageHeader
                     title="Crystal overview"
-                    description="Monitor real image-inspection activity across your accessible projects."
+                    description="Monitor real image-inspection activity across Crystal."
                     icon={<ScanEye aria-hidden="true" />}
                     status={
                         <Badge variant="secondary">
-                            {overviewQuery.data?.accessible_project_count ?? 0} accessible projects
+                            Operational module
                         </Badge>
                     }
                     primaryAction={
@@ -120,104 +121,62 @@ export default function CrystalOverviewPage() {
                     errorDescription={overviewError.description}
                     onRetry={() => void overviewQuery.refetch()}
                 >
-                    {!projects.length ? (
-                        <EmptyState
-                            icon={<ScanEye aria-hidden="true" />}
-                            title="No accessible projects"
-                            description="Create or join a project to scope Crystal inspections."
-                            action={
-                                <Button render={<Link to={ROUTES.projects} />} nativeButton={false} type="button">
-                                    Open projects
-                                </Button>
-                            }
-                        />
-                    ) : (
-                        <>
-                            <ProjectScope
-                                projects={projects}
-                                projectId={selectedProjectId}
-                                onProjectChange={setSelectedProjectId}
-                            />
-                            <QueryBoundary
-                                isLoading={inspectionsQuery.isLoading}
-                                isError={inspectionsQuery.isError}
-                                error={inspectionsQuery.error}
-                                errorTitle={inspectionsError.title}
-                                errorDescription={inspectionsError.description}
-                                onRetry={() => void inspectionsQuery.refetch()}
-                            >
-                                <InspectionMetrics inspections={inspections} />
-                                <SectionCard
-                                    title="Recent inspections"
-                                    description="The latest real inspection records in this project scope."
-                                >
-                                    {!inspections.length ? (
-                                        <EmptyState
-                                            icon={<ScanEye aria-hidden="true" />}
-                                            title="No inspections yet"
-                                            description="Start an inspection to populate metrics and recent activity."
-                                            action={
-                                                <Button
-                                                    render={<Link to={ROUTES.crystalInspectionNew} />}
-                                                    nativeButton={false}
-                                                    type="button"
-                                                >
-                                                    Start an inspection
-                                                </Button>
-                                            }
-                                        />
-                                    ) : (
-                                        <ReadOnlyTable<CrystalInspectionStatus>
-                                            ariaLabel="Recent inspections"
-                                            columns={recentColumns}
-                                            rows={inspections.slice(0, 5)}
-                                            renderCell={(item, column) => {
-                                                if (column.key === "id")
-                                                    return <span className="font-mono text-xs">{item.id}</span>;
-                                                if (column.key === "decision")
-                                                    return <InspectionDecisionBadge decision={item.decision} />;
-                                                if (column.key === "execution")
-                                                    return <RunStatusBadge status={item.status} />;
-                                                if (column.key === "latency")
-                                                    return formatLatency(item.inference_latency_ms);
-                                                if (column.key === "created")
-                                                    return new Date(item.created_at).toLocaleString();
-                                                return (
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        size="sm"
-                                                        render={<Link to={inspectionPath(item.id)} />}
-                                                        nativeButton={false}
-                                                    >
-                                                        Open
-                                                    </Button>
-                                                );
-                                            }}
-                                        />
-                                    )}
-                                </SectionCard>
-                            </QueryBoundary>
-                            <ModuleCatalog modules={overviewQuery.data?.modules ?? []} />
-                            {readinessQuery.data ? (
-                                <SectionCard
-                                    title="Production readiness"
-                                    description="Hardening inventory; hardware and industrial acceptance remain explicitly unvalidated."
+                    <QueryBoundary
+                        isLoading={inspectionsQuery.isLoading}
+                        isError={inspectionsQuery.isError}
+                        error={inspectionsQuery.error}
+                        errorTitle={inspectionsError.title}
+                        errorDescription={inspectionsError.description}
+                        onRetry={() => void inspectionsQuery.refetch()}
+                    >
+                        <InspectionMetrics inspections={inspections} />
+                        <SectionCard title="Recent inspections" description="The latest real inspection records.">
+                            {!inspections.length ? (
+                                <EmptyState
+                                    icon={<ScanEye aria-hidden="true" />}
+                                    title="No inspections yet"
+                                    description="Start an inspection to populate metrics and recent activity."
                                     action={
-                                        <Badge variant={readinessQuery.data.status === "hardened" ? "success" : "warning"}>
-                                            {readinessQuery.data.status}
-                                        </Badge>
+                                        <Button render={<Link to={ROUTES.crystalInspectionNew} />} nativeButton={false} type="button">
+                                            Start an inspection
+                                        </Button>
                                     }
-                                >
-                                    <p className="text-sm text-muted-foreground">
-                                        {readinessQuery.data.unvalidated.length
-                                            ? `${readinessQuery.data.unvalidated.length} item(s) require target-environment validation.`
-                                            : "No known unvalidated readiness items."}
-                                    </p>
-                                </SectionCard>
-                            ) : null}
-                        </>
-                    )}
+                                />
+                            ) : (
+                                <ReadOnlyTable<CrystalInspectionStatus>
+                                    ariaLabel="Recent inspections"
+                                    columns={recentColumns}
+                                    rows={inspections.slice(0, 5)}
+                                    renderCell={(item, column) => {
+                                        if (column.key === "id") return <span className="font-mono text-xs">{item.id}</span>;
+                                        if (column.key === "decision") return <InspectionDecisionBadge decision={item.decision} />;
+                                        if (column.key === "execution") return <RunStatusBadge status={item.status} />;
+                                        if (column.key === "latency") return formatLatency(item.inference_latency_ms);
+                                        if (column.key === "created") return new Date(item.created_at).toLocaleString();
+                                        return (
+                                            <Button type="button" variant="outline" size="sm" render={<Link to={inspectionPath(item.id)} />} nativeButton={false}>
+                                                Open
+                                            </Button>
+                                        );
+                                    }}
+                                />
+                            )}
+                        </SectionCard>
+                    </QueryBoundary>
+                    <ModuleCatalog modules={overviewQuery.data?.modules ?? []} />
+                    {readinessQuery.data ? (
+                        <SectionCard
+                            title="Production readiness"
+                            description="Hardening inventory; hardware and industrial acceptance remain explicitly unvalidated."
+                            action={<Badge variant={readinessQuery.data.status === "hardened" ? "success" : "warning"}>{readinessQuery.data.status}</Badge>}
+                        >
+                            <p className="text-sm text-muted-foreground">
+                                {readinessQuery.data.unvalidated.length
+                                    ? `${readinessQuery.data.unvalidated.length} item(s) require target-environment validation.`
+                                    : "No known unvalidated readiness items."}
+                            </p>
+                        </SectionCard>
+                    ) : null}
                 </QueryBoundary>
             </Stack>
         </PageShell>

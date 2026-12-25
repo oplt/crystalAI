@@ -26,12 +26,10 @@ class IndustrialDeliveryStatus(StrEnum):
 class CrystalIndustrialIntegration(Base):
     __tablename__ = "crystal_industrial_integrations"
     __table_args__ = (
-        UniqueConstraint("project_id", "name", name="uq_crystal_industrial_integrations_name"),
-        Index("ix_crystal_industrial_integrations_project_id", "project_id"),
+        UniqueConstraint("name", name="uq_crystal_industrial_integrations_name"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    project_id: Mapped[str] = mapped_column(String(128), nullable=False)
     station_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     protocol: Mapped[str] = mapped_column(String(16), nullable=False)

@@ -40,13 +40,11 @@ class CrystalCamera(Base):
 
     __tablename__ = "crystal_cameras"
     __table_args__ = (
-        Index("ix_crystal_cameras_project_id", "project_id"),
         Index("ix_crystal_cameras_station_id", "station_id"),
         Index("ix_crystal_cameras_token_hash", "token_hash", unique=True),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    project_id: Mapped[str] = mapped_column(String(128), nullable=False)
     station_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("crystal_stations.id", ondelete="CASCADE"), nullable=False
     )

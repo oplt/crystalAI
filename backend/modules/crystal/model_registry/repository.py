@@ -9,10 +9,9 @@ from sqlalchemy.orm import selectinload
 from backend.modules.crystal.model_registry.models import CrystalModel, CrystalModelVersion
 
 
-async def create_model(  # noqa: PLR0913
+async def create_model(
     db: AsyncSession,
     *,
-    project_id: str,
     name: str,
     task_type: str,
     description: str | None,
@@ -20,7 +19,6 @@ async def create_model(  # noqa: PLR0913
     license_json: dict | None = None,
 ) -> CrystalModel:
     model = CrystalModel(
-        project_id=project_id,
         name=name,
         task_type=task_type,
         description=description,
@@ -43,14 +41,9 @@ async def get_model(db: AsyncSession, model_id: str) -> CrystalModel | None:
     return result.scalar_one_or_none()
 
 
-async def list_models_for_projects(
-    db: AsyncSession, project_ids: list[str], *, limit: int = 100
-) -> list[CrystalModel]:
-    if not project_ids:
-        return []
+async def list_models(db: AsyncSession, *, limit: int = 100) -> list[CrystalModel]:
     stmt = (
         select(CrystalModel)
-        .where(CrystalModel.project_id.in_(project_ids))
         .order_by(CrystalModel.created_at.desc())
         .limit(limit)
     )

@@ -1,5 +1,4 @@
-"""Database access for the crystal inspection domain.
+"""Crystal persistence boundary.
 
-Project scope lookups reuse the projects module's public authorization
-operations until Crystal-owned persistence models are added.
+Operational resources are stored and authorized independently of projects.
 """

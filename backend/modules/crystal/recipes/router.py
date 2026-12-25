@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
@@ -27,13 +27,12 @@ router = APIRouter()
 
 @router.get("/recipes", response_model=list[RecipeResponse])
 async def list_recipes(
-    project_id: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ):
     return [
         RecipeResponse.model_validate(x)
-        for x in await service.list_recipes(db, user_id=current_user.id, project_id=project_id)
+        for x in await service.list_recipes(db, user_id=current_user.id)
     ]
 
 
@@ -47,7 +46,6 @@ async def create_recipe(
         await service.create_recipe(
             db,
             user_id=current_user.id,
-            project_id=payload.project_id,
             name=payload.name,
             description=payload.description,
         )
@@ -141,21 +139,17 @@ async def get_version(
 @router.post("/recipe-versions/{version_id}/test", response_model=InspectionStatusResponse)
 async def test_version(
     version_id: str,
-    project_id: str = Form(..., min_length=1, max_length=128),
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ):
     version = await service.get_version_entity(db, user_id=current_user.id, version_id=version_id)
-    recipe = await service.get_recipe(db, user_id=current_user.id, recipe_id=version.recipe_id)
-    if recipe.project_id != project_id:
-        raise HTTPException(status_code=404, detail="Recipe version not found in project.")
+    await service.get_recipe(db, user_id=current_user.id, recipe_id=version.recipe_id)
     content = await read_bounded_upload(
         file, max_bytes=settings.STORAGE_MAX_OBJECT_BYTES, label="recipe test image"
     )
     entity = await InspectionService(db).create_inspection(
         user_id=current_user.id,
-        project_id=project_id,
         model_version_id=version.model_version_id,
         filename=file.filename or "recipe-test.png",
         content=content,
@@ -168,13 +162,12 @@ async def test_version(
 
 @router.get("/deployments", response_model=list[DeploymentResponse])
 async def list_deployments(
-    project_id: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ):
     return [
         DeploymentResponse.model_validate(x)
-        for x in await service.list_deployments(db, user_id=current_user.id, project_id=project_id)
+        for x in await service.list_deployments(db, user_id=current_user.id)
     ]
 
 
@@ -187,7 +180,6 @@ async def activate_deployment(
     entity = await service.activate_deployment(
         db,
         user_id=current_user.id,
-        project_id=payload.project_id,
         station_id=payload.station_id,
         recipe_version_id=payload.recipe_version_id,
     )

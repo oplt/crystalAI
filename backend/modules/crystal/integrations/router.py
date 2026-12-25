@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,11 +25,10 @@ router = APIRouter()
 
 @router.get("/industrial-integrations", response_model=list[IndustrialIntegrationResponse])
 async def list_integrations(
-    project_id: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ):
-    items = await service.list_integrations(db, user_id=current_user.id, project_id=project_id)
+    items = await service.list_integrations(db, user_id=current_user.id)
     return [IndustrialIntegrationResponse.model_validate(item) for item in items]
 
 
@@ -46,7 +45,6 @@ async def create_integration(
     entity = await service.create_integration(
         db,
         user_id=current_user.id,
-        project_id=payload.project_id,
         station_id=payload.station_id,
         name=payload.name,
         protocol=payload.protocol,

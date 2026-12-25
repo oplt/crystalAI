@@ -14,7 +14,6 @@ import type {
 } from "@/lib/generated/types";
 
 export type CrystalOverview = CrystalOverviewResponse;
-export type CrystalProject = CrystalOverview["projects"][number];
 export type CrystalModule = CrystalOverview["modules"][number];
 export type CrystalModel = CrystalModelResponse;
 export type CrystalModelVersion = CrystalModelVersionResponse;
@@ -57,7 +56,6 @@ export interface CrystalInspectionRule {
 }
 
 export interface CrystalInspectionCreateInput {
-    projectId: string;
     modelVersionId: string;
     file: File;
     rules: CrystalInspectionRule[];
@@ -65,7 +63,6 @@ export interface CrystalInspectionCreateInput {
 }
 
 export interface CrystalInspectionHistoryOptions {
-    projectId?: string;
     status?: string;
     decision?: string;
     limit?: number;
@@ -192,7 +189,6 @@ function query(projectId?: string): string {
 
 function historyQuery(options: CrystalInspectionHistoryOptions): string {
     const search = new URLSearchParams();
-    if (options.projectId) search.set("project_id", options.projectId);
     if (options.status) search.set("status", options.status);
     if (options.decision) search.set("decision", options.decision);
     search.set("limit", String(options.limit ?? 50));
@@ -304,7 +300,6 @@ export const crystalApi = {
         }),
     createInspection: (input: CrystalInspectionCreateInput) => {
         const formData = new FormData();
-        formData.append("project_id", input.projectId);
         formData.append("model_version_id", input.modelVersionId);
         formData.append("rules", JSON.stringify(input.rules));
         if (input.idempotencyKey) formData.append("idempotency_key", input.idempotencyKey);

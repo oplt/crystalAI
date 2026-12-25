@@ -6,16 +6,11 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react
 import { ProtectedRoute } from "./ProtectedRoute";
 import { useAuth } from "../features/identity/useAuth";
 import AuthHomePage from "../features/identity/AuthHomePage";
-import { AI_LEGACY_REDIRECTS, ROUTES } from "./routes";
+import { ROUTES } from "./routes";
 import { sendFrontendTelemetry } from "../lib/webVitals";
 
 const AppLayout = lazy(() => import("./AppLayout").then((module) => ({ default: module.AppLayout })));
 const DashboardPage = lazy(() => import("./dashboard/DashboardPage"));
-const CalendarPage = lazy(() => import("../features/calendar/CalendarPage"));
-const MeetingsPage = lazy(() => import("../features/meetings/MeetingsPage"));
-const MeetingDetailPage = lazy(() => import("../features/meetings/MeetingDetailPage"));
-const ProjectsPage = lazy(() => import("../features/projects/ProjectsPage"));
-const ProjectDetailPage = lazy(() => import("../features/projects/ProjectDetailPage"));
 const CrystalOverviewPage = lazy(() => import("../features/crystal/pages/CrystalOverviewPage"));
 const CrystalCamerasPage = lazy(() => import("../features/crystal/pages/CrystalCamerasPage"));
 const CrystalCameraInspectionPage = lazy(() => import("../features/crystal/pages/CrystalCameraInspectionPage"));
@@ -30,29 +25,11 @@ const CrystalTrainingPage = lazy(() => import("../features/crystal/pages/Crystal
 const CrystalIndustrialIntegrationsPage = lazy(() => import("../features/crystal/pages/CrystalIndustrialIntegrationsPage"));
 const IntegrationsPage = lazy(() => import("../features/integrations/IntegrationsPage"));
 const ProfilePage = lazy(() => import("../features/identity/ProfilePage"));
-const NotificationsPage = lazy(() => import("../features/notifications/NotificationsPage"));
 const ObservabilityPage = lazy(() => import("../features/observability/ObservabilityPage"));
 const ResetPasswordPage = lazy(() => import("../features/identity/ResetPasswordPage"));
 const VerifyEmailPage = lazy(() => import("../features/identity/VerifyEmailPage"));
 const AdminUsersPage = lazy(() => import("../features/admin/AdminUsersPage"));
 const AdminSettingsPage = lazy(() => import("../features/admin/AdminSettingsPage"));
-const AiStudioLayout = lazy(() =>
-    import("../features/ai/studio/AiStudioLayout").then((m) => ({ default: m.AiStudioLayout })),
-);
-const AiStudioPage = lazy(() => import("../features/ai/AiStudioPage"));
-const AiModelsPage = lazy(() => import("../features/ai/models/AiModelsPage"));
-const AiConversationsPage = lazy(() => import("../features/ai/conversations/AiConversationsPage"));
-const AiUsagePage = lazy(() => import("../features/ai/usage/AiUsagePage"));
-const RagView = lazy(() => import("../features/rag/RagView").then((m) => ({ default: m.default })));
-const MemoryView = lazy(() => import("../features/memory/MemoryView").then((m) => ({ default: m.default })));
-const AgentView = lazy(() =>
-    import("../features/agents/AgentView").then(({ default: View }) => ({
-        default: function AgentRoute() {
-            const { currentUser } = useAuth();
-            return <View key={currentUser?.id} owner={currentUser?.id} />;
-        },
-    })),
-);
 
 type ManagedRoute = {
     path: string;
@@ -61,24 +38,10 @@ type ManagedRoute = {
 };
 
 /** Nested AI Studio routes. */
-const AI_STUDIO_ROUTES: readonly (Omit<ManagedRoute, "path" | "adminOnly"> & { path: string })[] = [
-    { path: "", Component: AiStudioPage },
-    { path: "models", Component: AiModelsPage },
-    { path: "rag", Component: RagView },
-    { path: "memory", Component: MemoryView },
-    { path: "agents", Component: AgentView },
-    { path: "conversations", Component: AiConversationsPage },
-    { path: "usage", Component: AiUsagePage },
-];
 
 /** Single source of truth for authenticated application routes. */
 const MANAGED_ROUTES: ManagedRoute[] = [
     { path: ROUTES.dashboard, Component: DashboardPage },
-    { path: ROUTES.calendar, Component: CalendarPage },
-    { path: ROUTES.meetings, Component: MeetingsPage },
-    { path: ROUTES.meeting, Component: MeetingDetailPage },
-    { path: ROUTES.projects, Component: ProjectsPage },
-    { path: ROUTES.project, Component: ProjectDetailPage },
     { path: ROUTES.crystal, Component: CrystalOverviewPage },
     { path: ROUTES.crystalCameras, Component: CrystalCamerasPage },
     { path: ROUTES.crystalCamera, Component: CrystalCameraInspectionPage },
@@ -99,7 +62,6 @@ const MANAGED_ROUTES: ManagedRoute[] = [
     },
     { path: ROUTES.profile, Component: ProfilePage },
     { path: ROUTES.integrations, Component: IntegrationsPage },
-    { path: ROUTES.notifications, Component: NotificationsPage },
     { path: ROUTES.admin, adminOnly: true, Component: AdminUsersPage },
     { path: ROUTES.adminUsers, adminOnly: true, Component: AdminUsersPage },
     {
@@ -226,34 +188,6 @@ export function AppRouter() {
                             key={route.path}
                             path={route.path}
                             element={<ManagedRouteElement route={route} auth={auth} />}
-                        />
-                    ))}
-                    <Route
-                        path={ROUTES.ai}
-                        element={
-                            <SuspensePage>
-                                <AiStudioLayout />
-                            </SuspensePage>
-                        }
-                    >
-                        {AI_STUDIO_ROUTES.map((route) => {
-                            const element = (
-                                <SuspensePage>
-                                    <route.Component />
-                                </SuspensePage>
-                            );
-                            return route.path ? (
-                                <Route key={route.path} path={route.path} element={element} />
-                            ) : (
-                                <Route key="overview" index element={element} />
-                            );
-                        })}
-                    </Route>
-                    {AI_LEGACY_REDIRECTS.map((redirect) => (
-                        <Route
-                            key={redirect.from}
-                            path={redirect.from}
-                            element={<Navigate to={redirect.to} replace />}
                         />
                     ))}
                     <Route path={ROUTES.observabilityLegacy} element={<Navigate to={ROUTES.observability} replace />} />

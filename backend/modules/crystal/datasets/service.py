@@ -19,7 +19,7 @@ from backend.modules.crystal.datasets.models import (
     CrystalDatasetVersion,
     DatasetVersionStatus,
 )
-from backend.modules.crystal.permissions import authorize_project
+from backend.modules.crystal.permissions import authorize_crystal_operator
 
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 
@@ -41,14 +41,9 @@ async def _put(storage_key: str, content: bytes, content_type: str) -> None:
     target.write_bytes(content)
 
 
-async def list_datasets(
-    db: AsyncSession, *, user_id: str, project_id: str | None
-) -> list[CrystalDataset]:
-    if project_id:
-        await authorize_project(db, user_id, project_id)
+async def list_datasets(db: AsyncSession, *, user_id: str) -> list[CrystalDataset]:
+    await authorize_crystal_operator(db, user_id)
     stmt = select(CrystalDataset).order_by(CrystalDataset.created_at.desc())
-    if project_id:
-        stmt = stmt.where(CrystalDataset.project_id == project_id)
     return list((await db.execute(stmt)).scalars().all())
 
 
@@ -56,14 +51,12 @@ async def create_dataset(
     db: AsyncSession,
     *,
     user_id: str,
-    project_id: str,
     name: str,
     description: str | None,
     license: dict | None = None,
 ) -> CrystalDataset:
-    await authorize_project(db, user_id, project_id, editor=True)
+    await authorize_crystal_operator(db, user_id, editor=True)
     entity = CrystalDataset(
-        project_id=project_id,
         name=name,
         description=description,
         license_json=license or {},
@@ -84,7 +77,7 @@ async def create_dataset(
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(
-            status_code=409, detail=f"Dataset '{name}' already exists in project."
+            status_code=409, detail=f"Dataset '{name}' already exists."
         ) from exc
 
 
@@ -92,7 +85,7 @@ async def get_dataset(db: AsyncSession, *, user_id: str, dataset_id: str) -> Cry
     entity = await db.get(CrystalDataset, dataset_id)
     if entity is None:
         raise HTTPException(status_code=404, detail="Dataset not found.")
-    await authorize_project(db, user_id, entity.project_id)
+    await authorize_crystal_operator(db, user_id)
     return entity
 
 
@@ -111,8 +104,8 @@ async def list_classes(
 async def add_class(
     db: AsyncSession, *, user_id: str, dataset_id: str, class_id: int, name: str, color: str | None
 ) -> CrystalDatasetClass:
-    dataset = await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
-    await authorize_project(db, user_id, dataset.project_id, editor=True)
+    await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
+    await authorize_crystal_operator(db, user_id, editor=True)
     entity = CrystalDatasetClass(dataset_id=dataset_id, class_id=class_id, name=name, color=color)
     db.add(entity)
     try:
@@ -157,8 +150,8 @@ async def add_item(  # noqa: PLR0913
     sequence_key: str | None,
     inspection_id: str | None,
 ) -> CrystalDatasetItem:
-    dataset = await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
-    await authorize_project(db, user_id, dataset.project_id, editor=True)
+    await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
+    await authorize_crystal_operator(db, user_id, editor=True)
     suffix = Path(filename).suffix.lower()
     if suffix not in ALLOWED_IMAGE_EXTENSIONS or not content:
         raise HTTPException(
@@ -173,7 +166,7 @@ async def add_item(  # noqa: PLR0913
                 status_code=400, detail=f"Unknown dataset class ID: {annotation['class_id']}"
             )
     checksum = hashlib.sha256(content).hexdigest()
-    storage_key = f"crystal/datasets/{dataset.project_id}/{dataset_id}/{uuid4()}{suffix}"
+    storage_key = f"crystal/datasets/{dataset_id}/{uuid4()}{suffix}"
     await _put(storage_key, content, content_type)
     entity = CrystalDatasetItem(
         dataset_id=dataset_id,
@@ -241,8 +234,8 @@ async def create_version(  # noqa: PLR0913, C901
     test_ratio: float,
     seed: int,
 ) -> CrystalDatasetVersion:
-    dataset = await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
-    await authorize_project(db, user_id, dataset.project_id, editor=True)
+    await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
+    await authorize_crystal_operator(db, user_id, editor=True)
     if abs(train_ratio + validation_ratio + test_ratio - 1.0) > RATIO_TOLERANCE:
         raise HTTPException(
             status_code=400, detail="Train, validation and test ratios must sum to 1."
@@ -323,8 +316,8 @@ async def publish_version(
     entity = await db.get(CrystalDatasetVersion, version_id)
     if entity is None:
         raise HTTPException(status_code=404, detail="Dataset version not found.")
-    dataset = await get_dataset(db, user_id=user_id, dataset_id=entity.dataset_id)
-    await authorize_project(db, user_id, dataset.project_id, editor=True)
+    await get_dataset(db, user_id=user_id, dataset_id=entity.dataset_id)
+    await authorize_crystal_operator(db, user_id, editor=True)
     entity.status = DatasetVersionStatus.PUBLISHED.value
     entity.published_by_id = user_id
     entity.published_at = datetime.now(UTC)

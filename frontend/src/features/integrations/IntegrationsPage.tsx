@@ -2,7 +2,6 @@ import { useLocation } from "react-router-dom";
 import { AdministrationTabs } from "@/app/AdministrationTabs";
 import { PageHeader, PageShell } from "@/components/PageLayout";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
-import { MessagingSettings } from "@/features/messaging";
 import McpConnectionsPanel from "./mcp/McpConnectionsPanel";
 import { ApiKeysSection, WebhooksSection } from "./IntegrationsSections";
 import { useIntegrationsView, type IntegrationsViewModel } from "./useIntegrationsView";
@@ -18,9 +17,6 @@ function IntegrationTabs({ m }: { m: IntegrationsViewModel }) {
                 <TabsTrigger value="connections" className="flex-none px-2">
                     Connections
                 </TabsTrigger>
-                <TabsTrigger value="messaging" className="flex-none px-2">
-                    Messaging
-                </TabsTrigger>
                 <TabsTrigger value="api-keys" className="flex-none px-2">
                     API keys
                 </TabsTrigger>
@@ -33,9 +29,6 @@ function IntegrationTabs({ m }: { m: IntegrationsViewModel }) {
             </TabsList>
             <TabsPanel value="connections">
                 <McpConnectionsPanel />
-            </TabsPanel>
-            <TabsPanel value="messaging">
-                <MessagingSettings />
             </TabsPanel>
             <TabsPanel value="api-keys">
                 <ApiKeysSection m={m} />

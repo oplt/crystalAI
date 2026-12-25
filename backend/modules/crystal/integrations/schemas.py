@@ -5,7 +5,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class IndustrialIntegrationCreate(BaseModel):
-    project_id: str = Field(min_length=1, max_length=128)
     station_id: str | None = Field(default=None, min_length=1, max_length=36)
     name: str = Field(min_length=1, max_length=128)
     protocol: str = Field(pattern="^(opcua|mqtt|webhook)$")
@@ -31,7 +30,6 @@ class IndustrialIntegrationUpdate(BaseModel):
 class IndustrialIntegrationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
-    project_id: str
     station_id: str | None
     name: str
     protocol: str

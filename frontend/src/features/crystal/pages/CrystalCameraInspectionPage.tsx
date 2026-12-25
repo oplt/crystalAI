@@ -14,7 +14,7 @@ export default function CrystalCameraInspectionPage() {
     const { cameraId = "" } = useParams<{ cameraId: string }>();
     const cameraQuery = useCrystalCamera(cameraId);
     const camera = cameraQuery.data;
-    const healthQuery = useCrystalCameraHealth(camera?.project_id, cameraId, Boolean(camera), camera?.status);
+    const healthQuery = useCrystalCameraHealth(cameraId, Boolean(camera), camera?.status);
     const cameraError = crystalErrorPresentation(
         cameraQuery.error,
         "Camera unavailable",

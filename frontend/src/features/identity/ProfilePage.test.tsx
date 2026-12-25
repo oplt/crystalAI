@@ -1,23 +1,17 @@
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProfilePage from "./ProfilePage";
 import { useProfileView } from "./useProfileView";
 
 vi.mock("../../app/SettingsTabs", () => ({ SettingsTabs: () => null }));
 
-vi.mock("../notifications/NotificationsPage", () => ({
-    NotificationsContent: () => <div>Notifications settings</div>,
-}));
 vi.mock("./ProfileSections", () => ({
     ProfileSummary: () => <div>Profile summary</div>,
     SessionsSection: () => <div>Sessions section</div>,
 }));
 vi.mock("./useProfileView", () => ({ useProfileView: vi.fn() }));
 
-function LocationProbe() {
-    return <output data-testid="location">{useLocation().pathname}</output>;
-}
 
 describe("ProfilePage", () => {
     beforeEach(() => {
@@ -27,26 +21,14 @@ describe("ProfilePage", () => {
         } as ReturnType<typeof useProfileView>);
     });
 
-    it("does not render messaging in profile settings", () => {
+    it("renders profile summary and sessions", () => {
         render(
             <MemoryRouter initialEntries={["/profile"]}>
                 <ProfilePage />
             </MemoryRouter>,
         );
 
-        expect(screen.queryByRole("tab", { name: "Messaging" })).not.toBeInTheDocument();
-        expect(screen.queryByText("Messaging settings")).not.toBeInTheDocument();
-    });
-
-    it("shows notifications as a profile settings tab without changing pages", async () => {
-        render(
-            <MemoryRouter initialEntries={["/profile?tab=notifications"]}>
-                <ProfilePage />
-                <LocationProbe />
-            </MemoryRouter>,
-        );
-
-        expect(await screen.findByText("Notifications settings")).toBeInTheDocument();
-        expect(screen.getByTestId("location")).toHaveTextContent("/profile");
+        expect(screen.getByText("Profile summary")).toBeInTheDocument();
+        expect(screen.getByText("Sessions section")).toBeInTheDocument();
     });
 });

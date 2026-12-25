@@ -15,91 +15,18 @@ celery_app = Celery(
 celery_app.conf.update(
     task_default_queue=settings.CELERY_TASK_DEFAULT_QUEUE,
     task_routes={
-        "backend.workers.tasks.send_email_task": {"queue": settings.CELERY_EMAIL_QUEUE},
-        "backend.workers.tasks.index_rag_document_task": {"queue": settings.CELERY_RAG_QUEUE},
-        "backend.workers.tasks.build_rag_embedding_index_task": {
-            "queue": settings.CELERY_RAG_QUEUE
-        },
-        "backend.workers.tasks.cleanup_rag_document_task": {"queue": settings.CELERY_RAG_QUEUE},
-        "backend.workers.tasks.run_ai_evaluation_task": {"queue": settings.CELERY_AI_BATCH_QUEUE},
         "backend.workers.tasks.run_inspection_task": {
             "queue": settings.CELERY_CRYSTAL_INFERENCE_QUEUE
         },
         "backend.workers.tasks.run_crystal_training_task": {
             "queue": settings.CELERY_AI_BATCH_QUEUE
         },
-        "backend.workers.tasks.extract_turn_memories_task": {
-            "queue": settings.CELERY_AI_BATCH_QUEUE
-        },
         "backend.workers.tasks.recover_*": {"queue": settings.CELERY_MAINTENANCE_QUEUE},
-        "backend.workers.tasks.publish_outbox_events_task": {
-            "queue": settings.CELERY_MAINTENANCE_QUEUE
-        },
-        "backend.workers.tasks.enforce_*": {"queue": settings.CELERY_MAINTENANCE_QUEUE},
-        "backend.workers.tasks.reindex_native_memories_task": {"queue": settings.CELERY_RAG_QUEUE},
-        "backend.workers.tasks.process_speech_deletions_task": {
-            "queue": settings.CELERY_MAINTENANCE_QUEUE
-        },
-        "backend.workers.tasks.transcribe_speech_recording_task": {
-            "queue": settings.CELERY_SPEECH_TRANSCRIBE_QUEUE
-        },
-        "backend.workers.tasks.analyze_meeting_task": {
-            "queue": settings.CELERY_MEETING_ANALYSIS_QUEUE
-        },
     },
     beat_schedule={
-        "recover-ai-evaluations": {
-            "task": "backend.workers.tasks.recover_ai_evaluations_task",
-            "schedule": 60,
-        },
         "recover-crystal-inspections": {
             "task": "backend.workers.tasks.recover_crystal_inspections_task",
             "schedule": settings.CRYSTAL_INSPECTION_RECOVERY_INTERVAL_SECONDS,
-            "kwargs": {"limit": 100},
-        },
-        "publish-outbox-events": {
-            "task": "backend.workers.tasks.publish_outbox_events_task",
-            "schedule": settings.CELERY_OUTBOX_PUBLISH_INTERVAL_SECONDS,
-            "kwargs": {"limit": 100},
-        },
-        "recover-speech-jobs": {
-            "task": "backend.workers.tasks.recover_speech_jobs_task",
-            "schedule": settings.CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS,
-            "kwargs": {"limit": 100},
-        },
-        "recover-meeting-analysis": {
-            "task": "backend.workers.tasks.recover_meeting_analysis_jobs_task",
-            "schedule": settings.CELERY_MEETING_ANALYSIS_RECOVERY_INTERVAL_SECONDS,
-            "kwargs": {"limit": settings.MEETING_ANALYSIS_RECOVERY_LIMIT},
-        },
-        "recover-assistant-approvals": {
-            "task": "backend.workers.tasks.recover_assistant_approvals_task",
-            "schedule": 120,
-            "kwargs": {"limit": 100},
-        },
-        "enforce-speech-retention": {
-            "task": "backend.workers.tasks.enforce_speech_retention_task",
-            "schedule": 3600,
-            "kwargs": {"limit": 100},
-        },
-        "enforce-memory-lifecycle": {
-            "task": "backend.workers.tasks.enforce_memory_lifecycle_task",
-            "schedule": 600,
-            "kwargs": {"limit": 100},
-        },
-        "reindex-native-memories": {
-            "task": "backend.workers.tasks.reindex_native_memories_task",
-            "schedule": 3600,
-            "kwargs": {"limit": 100},
-        },
-        "process-speech-deletions": {
-            "task": "backend.workers.tasks.process_speech_deletions_task",
-            "schedule": 600,
-            "kwargs": {"limit": 100},
-        },
-        "recover-rag-cleanup": {
-            "task": "backend.workers.tasks.recover_rag_cleanup_task",
-            "schedule": 600,
             "kwargs": {"limit": 100},
         },
     },

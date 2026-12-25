@@ -26,12 +26,10 @@ class CrystalModel(Base):
 
     __tablename__ = "crystal_models"
     __table_args__ = (
-        UniqueConstraint("project_id", "name", name="uq_crystal_models_project_name"),
-        Index("ix_crystal_models_project_id", "project_id"),
+        UniqueConstraint("name", name="uq_crystal_models_name"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    project_id: Mapped[str] = mapped_column(String(128), nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     task_type: Mapped[str] = mapped_column(String(64), nullable=False, default="object_detection")
     description: Mapped[str | None] = mapped_column(Text, nullable=True)

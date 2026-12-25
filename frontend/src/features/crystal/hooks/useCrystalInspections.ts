@@ -19,9 +19,9 @@ export function isInspectionActive(status: string | null | undefined): boolean {
 const ALL_INSPECTIONS_PAGE_SIZE = 100;
 const INSPECTION_PAGE_CONCURRENCY = 4;
 
-async function listAllInspections(projectId: string | undefined, signal: AbortSignal) {
+async function listAllInspections(signal: AbortSignal) {
     const first = await crystalApi.listInspectionHistory(
-        { projectId, limit: ALL_INSPECTIONS_PAGE_SIZE, offset: 0 },
+        { limit: ALL_INSPECTIONS_PAGE_SIZE, offset: 0 },
         signal,
     );
     const pageCount = Math.max(1, Math.ceil(first.total / ALL_INSPECTIONS_PAGE_SIZE));
@@ -32,7 +32,7 @@ async function listAllInspections(projectId: string | undefined, signal: AbortSi
             offsets.slice(start, start + INSPECTION_PAGE_CONCURRENCY).map((offset) => {
                 signal.throwIfAborted();
                 return crystalApi.listInspectionHistory(
-                    { projectId, limit: ALL_INSPECTIONS_PAGE_SIZE, offset },
+                    { limit: ALL_INSPECTIONS_PAGE_SIZE, offset },
                     signal,
                 );
             }),
@@ -42,16 +42,15 @@ async function listAllInspections(projectId: string | undefined, signal: AbortSi
     return [...first.items, ...pages.flatMap((page) => page.items)];
 }
 
-export function useAllInspectionHistory(projectId?: string) {
+export function useAllInspectionHistory() {
     return useQuery({
-        queryKey: queryKeys.crystal.inspections(projectId),
-        queryFn: ({ signal }) => listAllInspections(projectId, signal),
+        queryKey: queryKeys.crystal.inspectionsAll,
+        queryFn: ({ signal }) => listAllInspections(signal),
     });
 }
 
 export function useInspectionHistory(options: CrystalInspectionHistoryOptions & { limit: number; offset: number }) {
     const params: CrystalInspectionHistoryParams = {
-        projectId: options.projectId,
         status: options.status,
         decision: options.decision,
         limit: options.limit,
@@ -64,9 +63,9 @@ export function useInspectionHistory(options: CrystalInspectionHistoryOptions & 
     });
 }
 
-export function useInspectionDetail(projectId: string | undefined, inspectionId: string) {
+export function useInspectionDetail(inspectionId: string) {
     const statusQuery = useQuery({
-        queryKey: queryKeys.crystal.inspection(projectId, inspectionId),
+        queryKey: queryKeys.crystal.inspection(undefined, inspectionId),
         queryFn: ({ signal }) => crystalApi.getInspection(inspectionId, signal),
         enabled: Boolean(inspectionId),
         refetchInterval: (query) => {
@@ -78,7 +77,7 @@ export function useInspectionDetail(projectId: string | undefined, inspectionId:
     });
     const terminal = Boolean(statusQuery.data && !isInspectionActive(statusQuery.data.status));
     const resultQuery = useQuery({
-        queryKey: queryKeys.crystal.inspectionResult(projectId, inspectionId),
+        queryKey: queryKeys.crystal.inspectionResult(undefined, inspectionId),
         queryFn: ({ signal }) => crystalApi.getInspectionResult(inspectionId, signal),
         enabled: Boolean(inspectionId && terminal),
     });
@@ -91,17 +90,16 @@ export function useInspectionDetail(projectId: string | undefined, inspectionId:
     return { statusQuery, resultQuery, evidenceQuery };
 }
 
-export function useCrystalInspectionWorkspace(projectId: string, routeInspectionId?: string) {
+export function useCrystalInspectionWorkspace(_projectId: string | undefined, routeInspectionId?: string) {
     const queryClient = useQueryClient();
-    const [selection, setSelection] = useState<{ projectId: string; inspectionId: string } | null>(null);
-    const activeInspectionId =
-        routeInspectionId ?? (selection?.projectId === projectId ? selection.inspectionId : null);
-    const detail = useInspectionDetail(projectId || undefined, activeInspectionId ?? "");
+    const [selection, setSelection] = useState<{ inspectionId: string } | null>(null);
+    const activeInspectionId = routeInspectionId ?? selection?.inspectionId ?? null;
+    const detail = useInspectionDetail(activeInspectionId ?? "");
     const createMutation = useMutation({
-        mutationFn: (input: Omit<CrystalInspectionCreateInput, "projectId">) =>
-            crystalApi.createInspection({ ...input, projectId }),
+        mutationFn: (input: CrystalInspectionCreateInput) =>
+            crystalApi.createInspection(input),
         onSuccess: async (inspection) => {
-            setSelection({ projectId, inspectionId: inspection.id });
+            setSelection({ inspectionId: inspection.id });
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: queryKeys.crystal.inspectionHistoryAll }),
                 queryClient.invalidateQueries({ queryKey: queryKeys.crystal.inspectionsAll }),
@@ -110,8 +108,8 @@ export function useCrystalInspectionWorkspace(projectId: string, routeInspection
         },
     });
     const selectInspection = useCallback(
-        (inspectionId: string) => setSelection({ projectId, inspectionId }),
-        [projectId],
+        (inspectionId: string) => setSelection({ inspectionId }),
+        [],
     );
 
     return {

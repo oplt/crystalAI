@@ -147,7 +147,6 @@ class RuntimeInferenceRequest(BaseModel):
 
     contract_version: Literal["1.0"] = "1.0"
     inspection_id: str
-    project_id: str
     model_version_id: str
     model_version: str
     image_storage_key: str
@@ -222,7 +221,6 @@ class InspectionStatusResponse(BaseModel):
     """Inspection execution state, kept separate from its decision."""
 
     id: str
-    project_id: str
     model_version_id: str
     model_version: str | None = None
     station_id: str | None = None
@@ -270,7 +268,6 @@ class CrystalInspectionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    project_id: str
     model_version_id: str
     idempotency_key: str | None
     image_storage_key: str
@@ -300,7 +297,6 @@ def inspection_status_response(entity: Any) -> InspectionStatusResponse:
     """Build the public status representation from old or new entities."""
     return InspectionStatusResponse(
         id=entity.id,
-        project_id=entity.project_id,
         model_version_id=entity.model_version_id,
         model_version=_value(entity, "model_version"),
         station_id=_value(entity, "station_id"),

@@ -1,6 +1,6 @@
 """HTTP routes for the crystal inspection domain."""
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.dependencies import get_db
@@ -15,7 +15,6 @@ from backend.modules.crystal.recipes.router import router as recipes_router
 from backend.modules.crystal.schemas import (
     CrystalModuleResponse,
     CrystalOverviewResponse,
-    CrystalProjectResponse,
     CrystalStatusResponse,
 )
 from backend.modules.crystal.stations.router import router as stations_router
@@ -50,22 +49,11 @@ async def get_crystal_status(
 
 @router.get("/overview", response_model=CrystalOverviewResponse)
 async def get_crystal_overview(
-    project_id: str | None = Query(default=None, min_length=1, max_length=128),
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ) -> CrystalOverviewResponse:
-    overview = await service.get_overview(db, current_user.id, project_id=project_id)
+    overview = await service.get_overview(db, current_user.id)
     return CrystalOverviewResponse(
-        project=(
-            CrystalProjectResponse(id=overview.project.id, name=overview.project.name)
-            if overview.project
-            else None
-        ),
-        projects=[
-            CrystalProjectResponse(id=project.id, name=project.name)
-            for project in overview.projects
-        ],
-        accessible_project_count=overview.accessible_project_count,
         modules=[
             CrystalModuleResponse(key=module.key, available=module.available)
             for module in overview.modules

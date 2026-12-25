@@ -19,12 +19,10 @@ class DatasetVersionStatus(StrEnum):
 class CrystalDataset(Base):
     __tablename__ = "crystal_datasets"
     __table_args__ = (
-        UniqueConstraint("project_id", "name", name="uq_crystal_datasets_project_name"),
-        Index("ix_crystal_datasets_project_id", "project_id"),
+        UniqueConstraint("name", name="uq_crystal_datasets_name"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    project_id: Mapped[str] = mapped_column(String(128), nullable=False)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     license_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
