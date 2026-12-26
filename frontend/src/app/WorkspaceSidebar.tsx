@@ -116,7 +116,11 @@ function SidebarLeaf({
             aria-label={item.label}
             title={collapsed ? item.label : undefined}
             aria-current={item.active ? "page" : undefined}
-            className="flex items-center gap-3 rounded-sm px-3 py-2 text-sm/5 text-sidebar-foreground hover:bg-sidebar-accent min-h-11"
+            className={
+                item.active
+                    ? "flex min-h-11 items-center gap-3 rounded-sm bg-sidebar-accent px-3 py-2 text-sm/5 font-medium text-sidebar-accent-foreground"
+                    : "flex min-h-11 items-center gap-3 rounded-sm px-3 py-2 text-sm/5 text-sidebar-foreground hover:bg-sidebar-accent"
+            }
         >
             <Icon aria-hidden="true" />
             {!collapsed && <span className="min-w-0 truncate">{item.label}</span>}
@@ -173,9 +177,13 @@ function SidebarParent({
             </Button>
             {open && item.children && (
                 <div id={panelId} className="ms-4 space-y-1 border-s border-sidebar-border ps-2">
-                    {item.children.map((child) => (
-                        <SidebarLeaf key={child.id} item={child} collapsed={false} close={close} />
-                    ))}
+                    {item.children.map((child) =>
+                        child.children?.length ? (
+                            <SidebarParent key={child.id} item={child} collapsed={false} close={close} />
+                        ) : (
+                            <SidebarLeaf key={child.id} item={child} collapsed={false} close={close} />
+                        ),
+                    )}
                 </div>
             )}
         </div>

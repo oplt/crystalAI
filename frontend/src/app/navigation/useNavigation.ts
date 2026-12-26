@@ -36,8 +36,8 @@ function resolveItem(
             id: item.id,
             label: translate(item.labelKey),
             icon: item.icon,
-            path: children[0].path,
-            active: children.some((child) => child.active),
+            path: item.path ?? children[0].path,
+            active: (item.path ? matchesPrefixes(pathname, item) : false) || children.some((child) => child.active),
             children,
         };
     }
@@ -88,9 +88,11 @@ export function useNavigation(): ResolvedNavigation {
             .map((item) => resolveItem(item, context, pathname, t))
             .filter((item): item is ResolvedNavigationItem => item !== undefined);
         const leaves = flattenNavigation([...workspace, ...management]);
-        const activeLabel = leaves
+        const activeLeaf = leaves
             .filter((item) => item.active)
             .sort((left, right) => right.path.length - left.path.length)[0]?.label;
+        const activeParent = [...workspace, ...management].find((item) => item.active)?.label;
+        const activeLabel = activeLeaf ?? activeParent;
 
         return {
             workspace,

@@ -412,3 +412,4 @@ test-results/
 # Local AI models
 /backend/models/*
 !/backend/models/.gitkeep
+.vercel
