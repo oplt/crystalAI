@@ -12,6 +12,11 @@ from backend.modules.crystal.calibration.models import CrystalCalibration
 from backend.modules.crystal.cameras.models import CrystalCamera, CrystalCameraEvent
 from backend.modules.crystal.cameras.service import hash_runtime_token
 from backend.modules.crystal.inspections.models import CrystalInspection, CrystalInspectionResult
+from backend.modules.crystal.integrations.models import (
+    CrystalIndustrialDelivery,
+    CrystalIndustrialIntegration,
+    CrystalIndustrialTrigger,
+)
 from backend.modules.crystal.model_registry.models import CrystalModel, CrystalModelVersion
 from backend.modules.crystal.models import CrystalWorkspaceMember
 from backend.modules.crystal.recipes.models import (
@@ -84,6 +89,9 @@ async def camera_database():
         CrystalDeployment,
         CrystalInspection,
         CrystalInspectionResult,
+        CrystalIndustrialIntegration,
+        CrystalIndustrialTrigger,
+        CrystalIndustrialDelivery,
     ):
         model.__table__.to_metadata(metadata)
     async with engine.begin() as connection:

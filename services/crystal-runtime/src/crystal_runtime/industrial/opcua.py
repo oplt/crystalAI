@@ -83,6 +83,8 @@ class TriggerOutcome(StrEnum):
     DUPLICATE = "duplicate"
     BUSY_REJECTED = "busy_rejected"
     INVALID_STATE = "invalid_state"
+    OUT_OF_ORDER = "out_of_order"
+    PRODUCT_MISMATCH = "product_mismatch"
 
 
 class AckOutcome(StrEnum):
@@ -125,7 +127,11 @@ class OpcUaSecurityConfig(BaseModel):
 
     @model_validator(mode="after")
     def _validate_security_requirements(self) -> OpcUaSecurityConfig:
-        insecure_policy = self.security_policy == "None" or self.security_mode == "None"
+        policy_is_none = self.security_policy == "None"
+        mode_is_none = self.security_mode == "None"
+        if policy_is_none != mode_is_none:
+            raise ValueError("OPC UA security policy and mode must both be secure or both be None.")
+        insecure_policy = policy_is_none
         if insecure_policy and not self.allow_insecure_simulation:
             raise ValueError(
                 "Insecure OPC UA policy/mode ('None') requires allow_insecure_simulation=True."
@@ -156,6 +162,11 @@ class OpcUaSecurityConfig(BaseModel):
             raise ValueError(
                 f"OPC UA trusted certificates directory does not exist: "
                 f"{self.trusted_certificates_dir}"
+            )
+        if self.trusted_certificates_dir is not None:
+            raise ValueError(
+                "trusted_certificates_dir is not implemented by this connector; "
+                "provide a pinned server_certificate_path."
             )
         return self
 
@@ -269,6 +280,8 @@ class HandshakeMetrics:
     accepted_triggers: int = 0
     duplicate_triggers: int = 0
     busy_rejections: int = 0
+    out_of_order_triggers: int = 0
+    product_identity_mismatches: int = 0
     epoch_resets: int = 0
     results_published: int = 0
     acks_received: int = 0
@@ -305,7 +318,7 @@ class HandshakeStateMachine:
         self.result_sent_at: float | None = None
         self.fault_reason: str | None = None
         self.metrics = HandshakeMetrics()
-        self._processed_keys: set[tuple[int, int]] = set()
+        self._processed_keys: set[tuple[int, int, str]] = set()
         self.traces: list[ProductTraceRecord] = []
 
     def mark_connected(self, now: float | None = None) -> None:
@@ -379,7 +392,7 @@ class HandshakeStateMachine:
     def _is_epoch_reset(self, epoch: int, sequence: int) -> bool:
         if self.last_epoch is None or self.last_sequence is None:
             return False
-        return epoch != self.last_epoch or sequence < self.last_sequence
+        return epoch != self.last_epoch
 
     def handle_trigger(
         self,
@@ -402,10 +415,23 @@ class HandshakeStateMachine:
             self.result_sent_at = None
             self.state = HandshakeState.READY
         else:
-            key = (epoch, sequence)
+            key = (epoch, sequence, product_id)
             if key in self._processed_keys:
                 self.metrics.duplicate_triggers += 1
                 return TriggerOutcome.DUPLICATE
+            if any(
+                prior_epoch == epoch and prior_sequence == sequence
+                for prior_epoch, prior_sequence, _ in self._processed_keys
+            ):
+                self.metrics.product_identity_mismatches += 1
+                return TriggerOutcome.PRODUCT_MISMATCH
+            if (
+                self.last_epoch == epoch
+                and self.last_sequence is not None
+                and sequence < self.last_sequence
+            ):
+                self.metrics.out_of_order_triggers += 1
+                return TriggerOutcome.OUT_OF_ORDER
             if self.state in {HandshakeState.BUSY, HandshakeState.AWAITING_ACK}:
                 self.metrics.busy_rejections += 1
                 return TriggerOutcome.BUSY_REJECTED
@@ -419,7 +445,7 @@ class HandshakeStateMachine:
         self.active_trigger = trigger
         self.last_epoch = epoch
         self.last_sequence = sequence
-        self._processed_keys.add((epoch, sequence))
+        self._processed_keys.add((epoch, sequence, product_id))
         self.state = HandshakeState.BUSY
         self.metrics.accepted_triggers += 1
         self._append_trace(

@@ -85,6 +85,12 @@ class OpenCVSource:
         self._capture: Any = None
         self._frame_number = 0
         self._stream_generation = 0
+        self._reconnect_count = 0
+
+    @property
+    def reconnect_count(self) -> int:
+        """Successful reopen operations, excluding the initial open."""
+        return self._reconnect_count
 
     @property
     def stream_generation(self) -> int:
@@ -185,6 +191,7 @@ class OpenCVSource:
             try:
                 self.open()
                 self._stream_generation += 1
+                self._reconnect_count += 1
                 return
             except ImageAcquisitionError as exc:
                 last_error = exc

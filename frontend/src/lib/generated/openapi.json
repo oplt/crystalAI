@@ -3333,19 +3333,21 @@
         "description": "Broker-level publish acknowledgement for one durable delivery.",
         "properties": {
           "broker_message_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Broker Message Id"
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Broker Message Id",
+            "type": "string"
+          },
+          "qos": {
+            "const": 1,
+            "default": 1,
+            "title": "Qos",
+            "type": "integer"
           }
         },
+        "required": [
+          "broker_message_id"
+        ],
         "title": "IndustrialBrokerAckRequest",
         "type": "object"
       },
@@ -3394,6 +3396,29 @@
           }
         },
         "title": "IndustrialConnectionReportRequest",
+        "type": "object"
+      },
+      "IndustrialDeliveryFailureRequest": {
+        "description": "Sanitized result-publish failure reported by the edge connector.",
+        "properties": {
+          "attempt_number": {
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Attempt Number",
+            "type": "integer"
+          },
+          "error_type": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error_type",
+          "attempt_number"
+        ],
+        "title": "IndustrialDeliveryFailureRequest",
         "type": "object"
       },
       "IndustrialDeliveryResponse": {
@@ -3888,6 +3913,17 @@
             "title": "Payload Json",
             "type": "object"
           },
+          "product_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
           "result_topic": {
             "title": "Result Topic",
             "type": "string"
@@ -3910,6 +3946,11 @@
       "IndustrialRuntimeConfigResponse": {
         "description": "Connector configuration handed to the authenticated runtime connector.",
         "properties": {
+          "allow_insecure_simulation": {
+            "default": false,
+            "title": "Allow Insecure Simulation",
+            "type": "boolean"
+          },
           "allowed_hosts": {
             "items": {
               "type": "string"
@@ -5163,21 +5204,143 @@
         "type": "object"
       },
       "MeasurementOutputContract": {
-        "additionalProperties": true,
+        "additionalProperties": false,
         "description": "Measurement output attached to a measurement stage record.",
         "properties": {
+          "calibration_checksum": {
+            "title": "Calibration Checksum",
+            "type": "string"
+          },
+          "calibration_version": {
+            "title": "Calibration Version",
+            "type": "string"
+          },
+          "calibration_version_id": {
+            "title": "Calibration Version Id",
+            "type": "string"
+          },
+          "camera_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Id"
+          },
+          "coverage_probability": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Coverage Probability",
+            "type": "number"
+          },
+          "lens_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lens Id"
+          },
           "method": {
-            "default": "",
+            "enum": [
+              "point_distance",
+              "edge_length"
+            ],
             "title": "Method",
             "type": "string"
           },
+          "points_px": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Points Px",
+            "type": "array"
+          },
+          "roi": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Roi",
+            "type": "array"
+          },
+          "station_id": {
+            "title": "Station Id",
+            "type": "string"
+          },
+          "uncertainty": {
+            "minimum": 0.0,
+            "title": "Uncertainty",
+            "type": "number"
+          },
+          "unit": {
+            "enum": [
+              "mm",
+              "cm",
+              "m"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
           "value": {
-            "default": 0.0,
+            "minimum": 0.0,
             "title": "Value",
             "type": "number"
           }
         },
+        "required": [
+          "method",
+          "value",
+          "unit",
+          "uncertainty",
+          "coverage_probability",
+          "points_px",
+          "roi",
+          "calibration_version_id",
+          "calibration_version",
+          "calibration_checksum",
+          "station_id"
+        ],
         "title": "MeasurementOutputContract",
+        "type": "object"
+      },
+      "MeasurementROI": {
+        "additionalProperties": false,
+        "properties": {
+          "x1": {
+            "title": "X1",
+            "type": "number"
+          },
+          "x2": {
+            "title": "X2",
+            "type": "number"
+          },
+          "y1": {
+            "title": "Y1",
+            "type": "number"
+          },
+          "y2": {
+            "title": "Y2",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x1",
+          "y1",
+          "x2",
+          "y2"
+        ],
+        "title": "MeasurementROI",
         "type": "object"
       },
       "MeasurementStage": {
@@ -5192,10 +5355,7 @@
             "type": "string"
           },
           "request": {
-            "additionalProperties": true,
-            "minProperties": 1,
-            "title": "Request",
-            "type": "object"
+            "$ref": "#/components/schemas/MeasurementStageRequest"
           }
         },
         "required": [
@@ -5204,6 +5364,73 @@
           "request"
         ],
         "title": "MeasurementStage",
+        "type": "object"
+      },
+      "MeasurementStageRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "method": {
+            "default": "edge_length",
+            "enum": [
+              "point_distance",
+              "edge_length"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "points": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              }
+            ],
+            "title": "Points",
+            "type": "array"
+          },
+          "roi": {
+            "$ref": "#/components/schemas/MeasurementROI"
+          },
+          "unit": {
+            "default": "mm",
+            "enum": [
+              "mm",
+              "cm",
+              "m"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "points",
+          "roi"
+        ],
+        "title": "MeasurementStageRequest",
         "type": "object"
       },
       "MetricsResponse": {
@@ -5285,20 +5512,61 @@
         "type": "object"
       },
       "OCROutputContract": {
-        "additionalProperties": true,
+        "additionalProperties": false,
         "description": "OCR output attached to an OCR stage record.",
         "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "boolean"
+          },
           "confidence": {
-            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Confidence",
             "type": "number"
           },
+          "confidence_threshold": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence Threshold",
+            "type": "number"
+          },
+          "engine": {
+            "const": "tesseract",
+            "default": "tesseract",
+            "title": "Engine",
+            "type": "string"
+          },
+          "engine_version": {
+            "title": "Engine Version",
+            "type": "string"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
           "text": {
-            "default": "",
+            "maxLength": 16384,
             "title": "Text",
             "type": "string"
+          },
+          "words": {
+            "items": {
+              "$ref": "#/components/schemas/OCRWordContract"
+            },
+            "maxItems": 10000,
+            "title": "Words",
+            "type": "array"
           }
         },
+        "required": [
+          "text",
+          "confidence",
+          "engine_version",
+          "language",
+          "accepted",
+          "confidence_threshold"
+        ],
         "title": "OCROutputContract",
         "type": "object"
       },
@@ -5306,9 +5574,7 @@
         "additionalProperties": false,
         "properties": {
           "options": {
-            "additionalProperties": true,
-            "title": "Options",
-            "type": "object"
+            "$ref": "#/components/schemas/OCRStageOptions"
           },
           "provider": {
             "const": "ocr",
@@ -5320,6 +5586,106 @@
           "provider"
         ],
         "title": "OCRStage",
+        "type": "object"
+      },
+      "OCRStageOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence_threshold": {
+            "default": 0.6,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence Threshold",
+            "type": "number"
+          },
+          "language": {
+            "default": "eng",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_+-]+$",
+            "title": "Language",
+            "type": "string"
+          },
+          "max_image_bytes": {
+            "default": 10485760,
+            "exclusiveMinimum": 0.0,
+            "maximum": 52428800.0,
+            "title": "Max Image Bytes",
+            "type": "integer"
+          },
+          "max_output_bytes": {
+            "default": 4194304,
+            "exclusiveMinimum": 0.0,
+            "maximum": 16777216.0,
+            "title": "Max Output Bytes",
+            "type": "integer"
+          },
+          "timeout_seconds": {
+            "default": 10.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 60.0,
+            "title": "Timeout Seconds",
+            "type": "number"
+          }
+        },
+        "title": "OCRStageOptions",
+        "type": "object"
+      },
+      "OCRWordContract": {
+        "additionalProperties": false,
+        "properties": {
+          "bbox": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox",
+            "type": "array"
+          },
+          "block_num": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Block Num",
+            "type": "integer"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "line_num": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Line Num",
+            "type": "integer"
+          },
+          "page_num": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Page Num",
+            "type": "integer"
+          },
+          "par_num": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Par Num",
+            "type": "integer"
+          },
+          "text": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "confidence",
+          "bbox"
+        ],
+        "title": "OCRWordContract",
         "type": "object"
       },
       "ObservabilityDashboards": {
@@ -6231,6 +6597,11 @@
           "checksum": {
             "title": "Checksum",
             "type": "string"
+          },
+          "checksum_version": {
+            "default": 1,
+            "title": "Checksum Version",
+            "type": "integer"
           },
           "created_at": {
             "format": "date-time",
@@ -7942,6 +8313,51 @@
         "title": "RuntimeDetection",
         "type": "object"
       },
+      "RuntimeEngineCapability": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "name",
+          "available"
+        ],
+        "title": "RuntimeEngineCapability",
+        "type": "object"
+      },
       "RuntimeEventRequest": {
         "additionalProperties": false,
         "properties": {
@@ -8207,6 +8623,24 @@
             ],
             "title": "Applied Deployment Generation"
           },
+          "continuous_queue_backlog": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Continuous Queue Backlog",
+            "type": "integer"
+          },
+          "continuous_queue_oldest_age_seconds": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Continuous Queue Oldest Age Seconds",
+            "type": "number"
+          },
+          "delivery_failures": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Delivery Failures",
+            "type": "integer"
+          },
           "desired_deployment_generation": {
             "anyOf": [
               {
@@ -8218,6 +8652,14 @@
               }
             ],
             "title": "Desired Deployment Generation"
+          },
+          "engine_capabilities": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RuntimeEngineCapability"
+            },
+            "maxProperties": 16,
+            "title": "Engine Capabilities",
+            "type": "object"
           },
           "fps": {
             "maximum": 1000.0,
@@ -8269,11 +8711,59 @@
             "title": "Missed Triggers",
             "type": "integer"
           },
+          "provider": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "reconnects": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Reconnects",
+            "type": "integer"
+          },
+          "spool_backlog": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Spool Backlog",
+            "type": "integer"
+          },
+          "spool_bytes": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Spool Bytes",
+            "type": "integer"
+          },
+          "spool_oldest_age_seconds": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Spool Oldest Age Seconds",
+            "type": "number"
+          },
           "status": {
             "maxLength": 32,
             "minLength": 1,
             "title": "Status",
             "type": "string"
+          },
+          "trigger_queue_backlog": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Trigger Queue Backlog",
+            "type": "integer"
+          },
+          "trigger_queue_oldest_age_seconds": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Trigger Queue Oldest Age Seconds",
+            "type": "number"
           },
           "trigger_timeouts": {
             "minimum": 0.0,
@@ -13459,6 +13949,74 @@
           }
         },
         "summary": "Runtime Industrial Broker Ack",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/cameras/runtime/industrial/deliveries/{delivery_id}/failure": {
+      "post": {
+        "operationId": "runtime_industrial_delivery_failure_api_v1_crystal_cameras_runtime_industrial_deliveries__delivery_id__failure_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "delivery_id",
+            "required": true,
+            "schema": {
+              "title": "Delivery Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndustrialDeliveryFailureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndustrialDeliveryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runtime Industrial Delivery Failure",
         "tags": [
           "crystal"
         ]

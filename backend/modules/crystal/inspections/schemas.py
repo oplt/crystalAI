@@ -12,12 +12,15 @@ from pydantic import (
     ConfigDict,
     Field,
     ValidationError,
+    field_validator,
     model_validator,
 )
 
 from backend.modules.crystal.inspections.models import InspectionDecision
 
 MAX_INSPECTION_RULES = 20
+MEASUREMENT_POINT_COUNT = 2
+IMAGE_COORDINATE_DIMENSIONS = 2
 MAX_RULES_JSON_BYTES = 16 * 1024
 
 RuleType = Literal[
@@ -264,19 +267,67 @@ class StageTransformContract(BaseModel):
 class MeasurementOutputContract(BaseModel):
     """Measurement output attached to a measurement stage record."""
 
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="forbid")
 
-    method: str = ""
-    value: float = 0.0
+    method: Literal["point_distance", "edge_length"]
+    value: float = Field(ge=0, allow_inf_nan=False)
+    unit: Literal["mm", "cm", "m"]
+    uncertainty: float = Field(ge=0, allow_inf_nan=False)
+    coverage_probability: float = Field(gt=0, le=1, allow_inf_nan=False)
+    points_px: list[list[float]]
+    roi: list[float] = Field(min_length=4, max_length=4)
+    calibration_version_id: str
+    calibration_version: str
+    calibration_checksum: str
+    station_id: str
+    camera_id: str | None = None
+    lens_id: str | None = None
+
+    @model_validator(mode="after")
+    def finite_coordinates(self) -> "MeasurementOutputContract":
+        if any(not math.isfinite(value) for point in self.points_px for value in point):
+            raise ValueError("Measurement points must be finite.")
+        if len(self.points_px) != MEASUREMENT_POINT_COUNT or any(
+            len(point) != IMAGE_COORDINATE_DIMENSIONS for point in self.points_px
+        ):
+            raise ValueError("Measurements require exactly two 2D image points.")
+        if any(not math.isfinite(value) for value in self.roi):
+            raise ValueError("Measurement ROI must be finite.")
+        return self
+
+
+class OCRWordContract(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=1024)
+    confidence: float = Field(ge=0, le=1, allow_inf_nan=False)
+    bbox: list[float] = Field(min_length=4, max_length=4)
+    page_num: int = Field(default=0, ge=0)
+    block_num: int = Field(default=0, ge=0)
+    par_num: int = Field(default=0, ge=0)
+    line_num: int = Field(default=0, ge=0)
+
+    @field_validator("bbox")
+    @classmethod
+    def finite_bbox(cls, value: list[float]) -> list[float]:
+        if any(not math.isfinite(item) for item in value):
+            raise ValueError("OCR word coordinates must be finite.")
+        return value
 
 
 class OCROutputContract(BaseModel):
     """OCR output attached to an OCR stage record."""
 
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="forbid")
 
-    text: str = ""
-    confidence: float = 0.0
+    text: str = Field(max_length=16 * 1024)
+    confidence: float = Field(ge=0, le=1, allow_inf_nan=False)
+    engine: Literal["tesseract"] = "tesseract"
+    engine_version: str
+    language: str
+    words: list[OCRWordContract] = Field(default_factory=list, max_length=10000)
+    accepted: bool
+    confidence_threshold: float = Field(ge=0, le=1, allow_inf_nan=False)
 
 
 class StageResultContract(BaseModel):
@@ -502,6 +553,40 @@ def _validate_stage_outputs(stage: StageResultContract) -> None:
         _validate_ocr_stage_outputs(stage)
 
 
+def _validate_measurement_calibration_outputs(
+    stage: StageResultContract, calibrations: list[StageCalibrationReferenceContract]
+) -> None:
+    for measurement in stage.measurements:
+        identity = (
+            measurement.calibration_version_id,
+            measurement.calibration_checksum,
+        )
+        matching = next(
+            (
+                calibration
+                for calibration in calibrations
+                if _calibration_identity(calibration) == identity
+            ),
+            None,
+        )
+        if matching is None:
+            raise StageLineageError(
+                "Measurement output calibration does not match the admitted manifest."
+            )
+        for output_field, calibration_field in (
+            ("calibration_version", "version"),
+            ("station_id", "station_id"),
+            ("camera_id", "camera_id"),
+            ("lens_id", "lens_id"),
+        ):
+            expected = getattr(matching, calibration_field)
+            actual = getattr(measurement, output_field)
+            if expected is not None and actual != expected:
+                raise StageLineageError(
+                    "Measurement output calibration metadata does not match the admitted manifest."
+                )
+
+
 def _validate_model_stage_outputs(stage: StageResultContract) -> None:
     if stage.measurements or stage.ocr:
         raise StageLineageError(f"{stage.provider} returned unsupported stage outputs.")
@@ -510,16 +595,32 @@ def _validate_model_stage_outputs(stage: StageResultContract) -> None:
 
 
 def _validate_measurement_stage_outputs(stage: StageResultContract) -> None:
-    if stage.detections or stage.ocr:
+    if stage.ocr:
         raise StageLineageError("measurement returned unsupported stage outputs.")
     if stage.artifacts:
         raise StageLineageError("measurement returned unsupported artifact lineage.")
     if not stage.measurements:
         raise StageLineageError("measurement requires typed measurement outputs.")
+    if len(stage.detections) != len(stage.measurements):
+        raise StageLineageError("Measurement detections do not match typed measurements.")
+    for detection, measurement in zip(stage.detections, stage.measurements, strict=True):
+        expected_values = {
+            measurement.method: measurement.value,
+            f"{measurement.method}_uncertainty": measurement.uncertainty,
+            f"{measurement.method}_coverage_probability": measurement.coverage_probability,
+        }
+        if (
+            detection.class_name != "measurement"
+            or detection.bbox != measurement.roi
+            or any(
+                detection.measurements.get(key) != value for key, value in expected_values.items()
+            )
+        ):
+            raise StageLineageError("Measurement detection disagrees with its typed output.")
 
 
 def _validate_ocr_stage_outputs(stage: StageResultContract) -> None:
-    if stage.detections or stage.measurements:
+    if stage.measurements:
         raise StageLineageError("ocr returned unsupported stage outputs.")
     if (
         stage.artifacts
@@ -530,6 +631,17 @@ def _validate_ocr_stage_outputs(stage: StageResultContract) -> None:
         raise StageLineageError("ocr returned unsupported artifact or calibration lineage.")
     if not stage.ocr:
         raise StageLineageError("ocr requires typed OCR outputs.")
+    if len(stage.detections) != len(stage.ocr):
+        raise StageLineageError("OCR detections do not match typed OCR outputs.")
+    for detection, output in zip(stage.detections, stage.ocr, strict=True):
+        expected_text = output.text if output.accepted and output.text else None
+        if (
+            detection.class_name != "ocr"
+            or detection.text != expected_text
+            or detection.confidence != output.confidence
+            or detection.text_confidence != output.confidence
+        ):
+            raise StageLineageError("OCR detection disagrees with its typed output.")
 
 
 def _reference_identities(refs: list[dict[str, Any]]) -> Counter[tuple[Any, Any]]:
@@ -543,8 +655,24 @@ def _reference_identities(refs: list[dict[str, Any]]) -> Counter[tuple[Any, Any]
 
 
 def _validate_supplied_stage_payload(supplied: dict[str, Any], expected: dict[str, Any]) -> None:
-    for key in ("detections", "measurements", "ocr"):
-        if key in supplied and supplied[key] is not None and supplied[key] != expected.get(key, []):
+    contracts = {
+        "detections": RuntimeDetection,
+        "measurements": MeasurementOutputContract,
+        "ocr": OCROutputContract,
+    }
+    for key, contract in contracts.items():
+        if key not in supplied or supplied[key] is None:
+            continue
+        try:
+            normalized = [
+                contract.model_validate(item).model_dump(mode="json", exclude_none=True)
+                for item in supplied[key]
+            ]
+        except (TypeError, ValidationError) as exc:
+            raise StageLineageError(
+                f"Lineage stage {key} do not match their typed contract."
+            ) from exc
+        if normalized != expected.get(key, []):
             raise StageLineageError(f"Lineage stage {key} does not match stage results.")
     if "transforms" not in supplied or supplied["transforms"] is None:
         return
@@ -758,6 +886,8 @@ def _normalize_single_stage(
     _validate_stage_outputs(stage)
     artifacts = _normalize_artifact_refs(stage, manifest_stage)
     calibrations = _normalize_calibration_refs(stage, manifest_stage)
+    if stage.provider == "measurement":
+        _validate_measurement_calibration_outputs(stage, calibrations)
     _check_stage_model(stage, manifest_stage, manifest)
     _check_stage_calibration(stage, manifest_stage)
     _set_stage_identity(stage, artifacts, calibrations, manifest)

@@ -42,6 +42,7 @@ class TriggerDisposition(StrEnum):
     EXPIRED = "expired"
     OUT_OF_ORDER = "out_of_order"
     INVALID = "invalid"
+    RETAINED = "retained"
 
 
 class AckDisposition(StrEnum):
@@ -102,8 +103,8 @@ class IndustrialQoSPolicy(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    subscribe_qos: Literal[0, 1] = 1
-    publish_qos: Literal[0, 1] = 1
+    subscribe_qos: Literal[1] = 1
+    publish_qos: Literal[1] = 1
     max_inflight_messages: int = Field(default=20, ge=1, le=100)
     max_queued_messages: int = Field(default=100, ge=1, le=1000)
 
@@ -167,7 +168,7 @@ class IndustrialEndpoint(BaseModel):
     def validate_allowed_hosts(self, allowed_hosts: set[str]) -> None:
         allowed = {host.strip().lower() for host in allowed_hosts if str(host).strip()}
         if not allowed:
-            return
+            raise IndustrialContractError("MQTT broker host allowlist is empty")
         if self.host not in allowed:
             raise IndustrialContractError(
                 f"MQTT broker host '{self.host}' is not in the allowed endpoint hosts"
@@ -219,13 +220,13 @@ class IndustrialTriggerMessage(BaseModel):
 class IndustrialResultMessage(BaseModel):
     """Final decision payload published to the industrial result topic."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal["1"] = SCHEMA_VERSION
     sequence_id: str = Field(min_length=1, max_length=MAX_SEQUENCE_LENGTH)
     product_id: str | None = Field(default=None, min_length=1, max_length=128)
     status: Literal["queued", "completed", "failed"] = "completed"
-    decision: str | None = Field(default=None, min_length=1, max_length=32)
+    decision: Literal["PASS", "FAIL", "REVIEW", "ERROR"] | None = None
     error: str | None = Field(default=None, max_length=2000)
     inspection_id: str | None = Field(default=None, min_length=1, max_length=64)
     event_id: str = Field(min_length=1, max_length=128)
@@ -245,9 +246,9 @@ class IndustrialAckMessage(BaseModel):
 class BrokerAcknowledgement(BaseModel):
     """Broker-level publish acknowledgement, separate from downstream ACKs."""
 
-    broker_message_id: str | None = Field(default=None, min_length=1, max_length=128)
+    broker_message_id: str = Field(min_length=1, max_length=128)
     delivered_at: datetime
-    qos: Literal[0, 1] = 1
+    qos: Literal[1] = 1
 
 
 class IndustrialConnectionReport(BaseModel):
@@ -268,6 +269,12 @@ class IndustrialConnectionReport(BaseModel):
 def event_key_for(product_id: str | None, sequence_id: str) -> str:
     """Stable product/sequence identity shared by triggers and their results."""
     canonical = f"{product_id or '*'}:{sequence_id}"
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def result_event_id_for(integration_id: str, sequence_id: str) -> str:
+    """Stable backend delivery identity, distinct from product/sequence dedupe."""
+    canonical = f"industrial-result:{integration_id}:{sequence_id}"
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -310,6 +317,7 @@ class IndustrialConnectorConfig(BaseModel):
     client_cert_pem: str | None = Field(default=None, min_length=1)
     client_key_pem: str | None = Field(default=None, min_length=1)
     allowed_hosts: set[str] | list[str] = Field(default_factory=set)
+    allow_insecure_simulation: bool = False
     max_payload_bytes: int = Field(
         default=DEFAULT_MAX_PAYLOAD_BYTES, ge=1, le=MAX_PAYLOAD_BYTES_LIMIT
     )
@@ -341,4 +349,8 @@ class IndustrialConnectorConfig(BaseModel):
     def validate_endpoint_policy(self) -> IndustrialEndpoint:
         endpoint = self.parsed_endpoint
         endpoint.validate_allowed_hosts(set(self.allowed_hosts))
+        if not endpoint.secure and not self.allow_insecure_simulation:
+            raise IndustrialContractError(
+                "Insecure MQTT requires the explicit simulation-only policy"
+            )
         return endpoint

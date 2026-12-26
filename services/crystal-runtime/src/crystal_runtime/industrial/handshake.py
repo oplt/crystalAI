@@ -84,9 +84,7 @@ class IndustrialHandshake:
         if not integration_id:
             raise ValueError("integration_id is required")
         self.integration_id = integration_id
-        self.ledger_path = (
-            (Path(ledger_dir) / LEDGER_FILE_NAME) if ledger_dir is not None else None
-        )
+        self.ledger_path = (Path(ledger_dir) / LEDGER_FILE_NAME) if ledger_dir is not None else None
         self._lock = threading.RLock()
         self._records: dict[str, TriggerRecord] = {}
         self._sequence_watermarks: dict[str, int] = {}
@@ -107,7 +105,10 @@ class IndustrialHandshake:
             except TypeError:
                 continue
             if record.sequence_id:
-                self._records[record.sequence_id] = record
+                record.event_key = record.event_key or contracts.event_key_for(
+                    record.product_id, record.sequence_id
+                )
+                self._records[record.event_key] = record
         for product, watermark in (payload.get("watermarks") or {}).items():
             if isinstance(watermark, int):
                 self._sequence_watermarks[str(product)] = watermark
@@ -120,7 +121,7 @@ class IndustrialHandshake:
         stale = sorted(acknowledged, key=lambda record: record.acknowledged_at or "")
         overflow = max(0, len(self._records) - MAX_LEDGER_RECORDS)
         for record in stale[:overflow]:
-            self._records.pop(record.sequence_id, None)
+            self._records.pop(record.event_key, None)
         payload = {
             "records": [record.to_json() for record in self._records.values()],
             "watermarks": dict(self._sequence_watermarks),
@@ -144,37 +145,48 @@ class IndustrialHandshake:
     ) -> contracts.TriggerDisposition:
         moment = now or datetime.now(UTC)
         with self._lock:
-            record = self._records.get(message.sequence_id)
+            record = self._records.get(message.event_key)
             if message.is_expired(moment):
                 if record is None:
                     record = self._new_record(message, retained=retained)
-                    self._records[message.sequence_id] = record
-                record.state = RECORD_STATE_EXPIRED
-                record.reason = "expired trigger replay"
-                self._persist()
+                    self._records[record.event_key] = record
+                    record.state = RECORD_STATE_EXPIRED
+                    record.reason = "expired trigger replay"
+                    self._persist()
                 return contracts.TriggerDisposition.EXPIRED
             if record is not None:
-                if record.event_key == message.event_key:
-                    return contracts.TriggerDisposition.DUPLICATE
-                record.state = RECORD_STATE_REJECTED
-                record.reason = "sequence reused with a different product identity"
-                self._persist()
-                return contracts.TriggerDisposition.INVALID
+                if retained and not record.submitted:
+                    record.retained = True
+                    record.state = RECORD_STATE_REJECTED
+                    record.reason = "retained trigger messages are not actuated"
+                    self._persist()
+                    return contracts.TriggerDisposition.RETAINED
+                return contracts.TriggerDisposition.DUPLICATE
             if self._is_out_of_order(message):
                 record = self._new_record(message, retained=retained)
                 record.state = RECORD_STATE_REJECTED
                 record.reason = "trigger sequence is out of order for its product"
-                self._records[message.sequence_id] = record
+                self._records[record.event_key] = record
                 self._persist()
                 return contracts.TriggerDisposition.OUT_OF_ORDER
+            if retained:
+                record = self._new_record(message, retained=True)
+                record.state = RECORD_STATE_REJECTED
+                record.reason = "retained trigger messages are not actuated"
+                self._records[record.event_key] = record
+                self._persist()
+                return contracts.TriggerDisposition.RETAINED
             self._advance_watermark(message)
-            self._records[message.sequence_id] = self._new_record(message, retained=retained)
+            record = self._new_record(message, retained=retained)
+            self._records[record.event_key] = record
             self._persist()
             return contracts.TriggerDisposition.ACCEPTED
 
-    def mark_submitted(self, sequence_id: str, inspection_id: str | None) -> None:
+    def mark_submitted(
+        self, sequence_id: str, inspection_id: str | None, product_id: str | None = None
+    ) -> None:
         with self._lock:
-            record = self._records.get(sequence_id)
+            record = self._find_record(sequence_id, product_id)
             if record is None:
                 return
             record.submitted = True
@@ -187,7 +199,7 @@ class IndustrialHandshake:
 
     def observe_result(self, message: contracts.IndustrialResultMessage) -> bool:
         with self._lock:
-            record = self._records.get(message.sequence_id)
+            record = self._find_record(message.sequence_id, message.product_id)
             if record is None:
                 record = TriggerRecord(
                     sequence_id=message.sequence_id,
@@ -195,14 +207,14 @@ class IndustrialHandshake:
                     event_key=contracts.event_key_for(message.product_id, message.sequence_id),
                     issued_at=message.issued_at.isoformat(),
                     expires_at=(
-                        datetime.now(UTC) + timedelta(seconds=contracts.DEFAULT_TRIGGER_EXPIRY_SECONDS)
+                        datetime.now(UTC)
+                        + timedelta(seconds=contracts.DEFAULT_TRIGGER_EXPIRY_SECONDS)
                     ).isoformat(),
                     submitted=True,
                     inspection_id=message.inspection_id,
                 )
-                self._records[message.sequence_id] = record
+                self._records[record.event_key] = record
             record.inspection_id = message.inspection_id or record.inspection_id
-            record.result_event_id = message.event_id
             record.result_event_id = message.event_id
             record.product_id = message.product_id or record.product_id
             if record.state in {
@@ -215,11 +227,16 @@ class IndustrialHandshake:
             return record.state == RECORD_STATE_RESULT_PENDING
 
     def record_broker_ack(
-        self, sequence_id: str, broker_message_id: str | None, *, now: datetime | None = None
+        self,
+        sequence_id: str,
+        broker_message_id: str | None,
+        *,
+        product_id: str | None = None,
+        now: datetime | None = None,
     ) -> bool:
         moment = now or datetime.now(UTC)
         with self._lock:
-            record = self._records.get(sequence_id)
+            record = self._find_record(sequence_id, product_id)
             if record is None:
                 return False
             if record.broker_message_id == broker_message_id and record.broker_acked_at:
@@ -232,11 +249,15 @@ class IndustrialHandshake:
             return True
 
     def observe_ack(
-        self, message: contracts.IndustrialAckMessage, *, now: datetime | None = None
+        self,
+        message: contracts.IndustrialAckMessage,
+        *,
+        now: datetime | None = None,
+        persist: bool = True,
     ) -> contracts.AckDisposition:
         moment = now or datetime.now(UTC)
         with self._lock:
-            record = self._records.get(message.sequence_id)
+            record = self._find_record(message.sequence_id, message.product_id, allow_mismatch=True)
             if record is None:
                 return contracts.AckDisposition.UNKNOWN_SEQUENCE
             if (
@@ -252,6 +273,8 @@ class IndustrialHandshake:
                 return contracts.AckDisposition.NOT_PUBLISHED
             if record.state == RECORD_STATE_ACKNOWLEDGED:
                 return contracts.AckDisposition.ACKNOWLEDGED
+            if not persist:
+                return contracts.AckDisposition.ACKNOWLEDGED
             record.acknowledged_at = moment.isoformat()
             record.state = RECORD_STATE_ACKNOWLEDGED
             self._persist()
@@ -259,9 +282,9 @@ class IndustrialHandshake:
 
     # Introspection -----------------------------------------------------
 
-    def record(self, sequence_id: str) -> TriggerRecord:
+    def record(self, sequence_id: str, product_id: str | None = None) -> TriggerRecord:
         with self._lock:
-            record = self._records.get(sequence_id)
+            record = self._find_record(sequence_id, product_id)
         if record is None:
             raise KeyError(sequence_id)
         return record
@@ -271,7 +294,7 @@ class IndustrialHandshake:
             return [
                 record.sequence_id
                 for record in self._records.values()
-                if record.state != RECORD_STATE_REJECTED
+                if record.state not in {RECORD_STATE_REJECTED, RECORD_STATE_EXPIRED}
             ]
 
     def pending_results(self) -> list[TriggerRecord]:
@@ -295,6 +318,21 @@ class IndustrialHandshake:
             expires_at=message.expires_at.isoformat(),
             retained=retained,
         )
+
+    def _find_record(
+        self,
+        sequence_id: str,
+        product_id: str | None,
+        *,
+        allow_mismatch: bool = False,
+    ) -> TriggerRecord | None:
+        if product_id is not None:
+            key = contracts.event_key_for(product_id, sequence_id)
+            record = self._records.get(key)
+            if record is not None or not allow_mismatch:
+                return record
+        matches = [record for record in self._records.values() if record.sequence_id == sequence_id]
+        return matches[0] if len(matches) == 1 else None
 
     def _is_out_of_order(self, message: contracts.IndustrialTriggerMessage) -> bool:
         sequence = message.sequence_id

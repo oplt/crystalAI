@@ -224,6 +224,17 @@ class DropPolicy(StrEnum):
     DROP_NEWEST = "drop_newest"
 
 
+class RuntimeEngineCapability(BaseModel):
+    """Observed availability of one runtime stage engine."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=64)
+    available: bool
+    version: str | None = Field(default=None, max_length=256)
+    reason: str | None = Field(default=None, max_length=500)
+
+
 class RuntimeHealth(BaseModel):
     """Runtime and camera counters sent in heartbeats and event envelopes."""
 
@@ -240,6 +251,19 @@ class RuntimeHealth(BaseModel):
     last_frame_at: datetime | None = None
     desired_deployment_generation: str | None = Field(default=None, max_length=128)
     applied_deployment_generation: str | None = Field(default=None, max_length=128)
+    continuous_queue_backlog: int = Field(default=0, ge=0)
+    continuous_queue_oldest_age_seconds: float = Field(default=0.0, ge=0.0)
+    trigger_queue_backlog: int = Field(default=0, ge=0)
+    trigger_queue_oldest_age_seconds: float = Field(default=0.0, ge=0.0)
+    spool_backlog: int = Field(default=0, ge=0)
+    spool_bytes: int = Field(default=0, ge=0)
+    spool_oldest_age_seconds: float = Field(default=0.0, ge=0.0)
+    reconnects: int = Field(default=0, ge=0)
+    delivery_failures: int = Field(default=0, ge=0)
+    provider: str | None = Field(default=None, max_length=64)
+    engine_capabilities: dict[str, RuntimeEngineCapability] = Field(
+        default_factory=dict, max_length=16
+    )
 
 
 class RuntimeRegistrationRequest(BaseModel):

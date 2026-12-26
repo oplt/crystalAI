@@ -1,5 +1,6 @@
 """Focused unit coverage for recipe dependency eligibility."""
 
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -33,7 +34,7 @@ def recipe(*, stages=None):
         )
     except ValueError:
         checksum = "legacy"
-    return SimpleNamespace(**values, checksum=checksum)
+    return SimpleNamespace(**values, checksum=checksum, checksum_version=2)
 
 
 def approved_model(*, task="object_detection", checksum="a" * 64, status="approved", **metadata):
@@ -54,6 +55,98 @@ def mock_db(*versions):
 async def test_supported_empty_stage_recipe_passes_eligibility():
     db = mock_db(approved_model())
     await validate_recipe_eligibility(db, recipe())
+
+
+@pytest.mark.asyncio
+async def test_stage_recipe_requires_fresh_worker_engine_capability():
+    camera = SimpleNamespace(
+        id="camera",
+        station_id="station",
+        last_heartbeat_at=datetime.now(UTC),
+        health_json={
+            "engine_capabilities": {
+                "ocr": {
+                    "name": "ocr",
+                    "available": True,
+                    "version": "5.3.0",
+                }
+            }
+        },
+    )
+    db = mock_db(approved_model())
+    db.scalar = AsyncMock(return_value=approved_model())
+    db.execute = AsyncMock(
+        return_value=SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [camera]))
+    )
+    await validate_recipe_eligibility(
+        db,
+        recipe(stages=[{"provider": "ocr", "options": {}}]),
+        station_id="station",
+        camera_id="camera",
+    )
+    await validate_recipe_eligibility(
+        db,
+        recipe(stages=[{"provider": "ocr", "options": {}}]),
+        station_id="station",
+        lock=True,
+    )
+
+    camera.health_json["engine_capabilities"]["ocr"]["available"] = False
+    with pytest.raises(HTTPException, match="required recipe engines"):
+        await validate_recipe_eligibility(
+            db,
+            recipe(stages=[{"provider": "ocr", "options": {}}]),
+            station_id="station",
+            camera_id="camera",
+        )
+
+
+@pytest.mark.asyncio
+async def test_stage_recipe_rejects_stale_worker_engine_capability():
+    camera = SimpleNamespace(
+        id="camera",
+        station_id="station",
+        last_heartbeat_at=datetime.now(UTC) - timedelta(minutes=10),
+        health_json={
+            "engine_capabilities": {
+                "ocr": {
+                    "name": "ocr",
+                    "available": True,
+                    "version": "5.3.0",
+                }
+            }
+        },
+    )
+    db = mock_db(approved_model())
+    db.scalar = AsyncMock(return_value=approved_model())
+    db.execute = AsyncMock(
+        return_value=SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [camera]))
+    )
+    with pytest.raises(HTTPException, match="required recipe engines"):
+        await validate_recipe_eligibility(
+            db,
+            recipe(stages=[{"provider": "ocr", "options": {}}]),
+            station_id="station",
+            camera_id="camera",
+        )
+
+
+@pytest.mark.asyncio
+async def test_legacy_checksum_is_compared_without_recomputing():
+    version = recipe()
+    version.checksum = "legacy-stored-digest"
+    version.checksum_version = 1
+
+    await validate_recipe_eligibility(mock_db(approved_model()), version)
+
+
+@pytest.mark.asyncio
+async def test_unknown_checksum_version_is_rejected():
+    version = recipe()
+    version.checksum_version = 99
+
+    with pytest.raises(HTTPException, match="checksum format version"):
+        await validate_recipe_eligibility(mock_db(), version)
 
 
 @pytest.mark.asyncio
@@ -173,7 +266,7 @@ async def test_measurement_rejects_calibration_from_another_station(monkeypatch)
         {
             "provider": "measurement",
             "calibration": {"calibration_version_id": "calibration"},
-            "request": {"points": [[0, 0], [1, 1]]},
+            "request": {"points": [[0, 0], [1, 1]], "roi": [0, 0, 10, 10]},
         }
     ]
     db = mock_db(approved_model(), calibration)
@@ -201,7 +294,7 @@ async def test_measurement_rejects_calibration_from_another_camera(monkeypatch):
         {
             "provider": "measurement",
             "calibration": {"calibration_version_id": "calibration"},
-            "request": {"points": [[0, 0], [1, 1]]},
+            "request": {"points": [[0, 0], [1, 1]], "roi": [0, 0, 10, 10]},
         }
     ]
     db = mock_db(approved_model(), calibration)
@@ -234,7 +327,7 @@ async def test_measurement_rejects_client_lens_identity_that_differs_from_record
                 "calibration_version_id": "calibration",
                 "lens_id": "lens-client",
             },
-            "request": {"points": [[0, 0], [1, 1]]},
+            "request": {"points": [[0, 0], [1, 1]], "roi": [0, 0, 10, 10]},
         }
     ]
     db = mock_db(approved_model(), calibration)

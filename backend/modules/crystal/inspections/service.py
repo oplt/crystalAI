@@ -12,6 +12,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -323,6 +324,7 @@ def _observe_execution_metrics(
     execution_status: str,
     inference_ms: float | None,
     end_to_end_ms: float | None,
+    provider: str | None = None,
 ) -> None:
     try:
         from backend.core.observability import prometheus_metrics  # noqa: PLC0415
@@ -331,6 +333,9 @@ def _observe_execution_metrics(
             prometheus_metrics.crystal_inspection_inference_duration_seconds.observe(
                 inference_ms / 1000.0
             )
+            prometheus_metrics.crystal_inspection_provider_inference_duration_seconds.labels(
+                provider=prometheus_metrics.crystal_provider_label(provider)
+            ).observe(inference_ms / 1000.0)
         if end_to_end_ms is not None:
             prometheus_metrics.crystal_inspection_end_to_end_duration_seconds.observe(
                 end_to_end_ms / 1000.0
@@ -507,6 +512,7 @@ async def persist_runtime_result(
         execution_status=exec_status,
         inference_ms=response.inference_ms,
         end_to_end_ms=response.total_ms,
+        provider=response.lineage.get("provider"),
     )
     return updated
 
@@ -556,11 +562,30 @@ async def cleanup_expired_evidence(
     if retention_days < 1:
         raise HTTPException(status_code=422, detail="Retention days must be at least 1.")
     cutoff = datetime.now(UTC) - timedelta(days=retention_days)
+    from backend.modules.crystal.integrations.models import (  # noqa: PLC0415
+        CrystalIndustrialDelivery,
+        CrystalIndustrialTrigger,
+        IndustrialDeliveryStatus,
+    )
+
+    unacknowledged_delivery = (
+        select(CrystalIndustrialDelivery.id)
+        .join(
+            CrystalIndustrialTrigger,
+            CrystalIndustrialTrigger.id == CrystalIndustrialDelivery.trigger_id,
+        )
+        .where(
+            CrystalIndustrialTrigger.inspection_id == CrystalInspection.id,
+            CrystalIndustrialDelivery.status
+            != IndustrialDeliveryStatus.ACKNOWLEDGED.value,
+        )
+    )
     stmt = (
         workspace_select(CrystalInspection)
         .where(
             CrystalInspection.created_at <= cutoff,
             CrystalInspection.evidence_deleted_at.is_(None),
+            ~unacknowledged_delivery.exists(),
         )
         .order_by(CrystalInspection.created_at.asc())
         .limit(limit)
@@ -1085,6 +1110,7 @@ class InspectionService:
                     execution_status=ExecutionStatus.FAILED.value,
                     inference_ms=response.inference_latency_ms,
                     end_to_end_ms=end_to_end_ms,
+                    provider=response.lineage.get("provider"),
                 )
                 return InspectionExecutionOutcome(inspection=claimed, result=result)
             _validate_rule_evaluation(request, response)
@@ -1126,6 +1152,7 @@ class InspectionService:
                 execution_status=ExecutionStatus.COMPLETED.value,
                 inference_ms=response.inference_latency_ms,
                 end_to_end_ms=end_to_end_ms,
+                provider=response.lineage.get("provider"),
             )
             return InspectionExecutionOutcome(inspection=claimed, result=result)
         except runtime_contracts.RuntimeContractError as exc:

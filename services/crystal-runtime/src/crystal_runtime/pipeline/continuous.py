@@ -264,7 +264,43 @@ class ContinuousPipeline:
             self.health.fps = min(1000.0, self.health.frames_inferred / elapsed)
 
     def snapshot_health(self) -> RuntimeHealth:
+        spool = None
+        try:
+            continuous_age = self._buffer.oldest_age_seconds()
+            trigger_age = self._trigger_buffer.oldest_age_seconds()
+            continuous_backlog = self._buffer.qsize
+            trigger_backlog = self._trigger_buffer.qsize
+            snapshot = getattr(self.event_publisher, "spool_snapshot", None)
+            if callable(snapshot):
+                spool = snapshot()
+        except Exception as exc:
+            self._record_error(exc, status="error")
+            continuous_age = 0.0
+            trigger_age = 0.0
+            continuous_backlog = 0
+            trigger_backlog = 0
+        provider = getattr(self._pipeline, "_provider", None) or self._provider
+        provider_name = getattr(provider, "name", None) if provider is not None else None
+        if provider_name is None and provider is not None:
+            provider_name = provider.__class__.__name__
+        reconnect_count = getattr(self.source, "reconnect_count", None)
         with self._health_lock:
+            self.health.continuous_queue_backlog = continuous_backlog
+            self.health.continuous_queue_oldest_age_seconds = continuous_age
+            self.health.trigger_queue_backlog = trigger_backlog
+            self.health.trigger_queue_oldest_age_seconds = trigger_age
+            if spool is not None:
+                self.health.spool_backlog = int(spool.get("backlog", 0))
+                self.health.spool_bytes = int(spool.get("bytes", 0))
+                self.health.spool_oldest_age_seconds = float(
+                    spool.get("oldest_age_seconds", 0.0)
+                )
+            if isinstance(reconnect_count, (int, float)) and reconnect_count >= 0:
+                self.health.reconnects = int(reconnect_count)
+            delivery_failures = getattr(self.event_publisher, "delivery_failures", None)
+            if isinstance(delivery_failures, (int, float)) and delivery_failures >= 0:
+                self.health.delivery_failures = int(delivery_failures)
+            self.health.provider = provider_name
             elapsed = max(time.monotonic() - self._started_monotonic, 0.000001)
             self.health.fps = min(1000.0, self.health.frames_inferred / elapsed)
             return self.health.model_copy(deep=True)

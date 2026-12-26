@@ -377,6 +377,9 @@ def _observe_camera_health(
         from backend.core.observability import prometheus_metrics  # noqa: PLC0415
 
         current = dict(camera.health_json or {})
+        from backend.modules.crystal import operational_metrics  # noqa: PLC0415
+
+        operational_metrics.observe_runtime_health(camera.id, current, previous_metrics)
         for key, metric_name in _CAMERA_COUNTER_METRICS.items():
             delta = _metric_delta(previous_metrics, current, key)
             if delta:

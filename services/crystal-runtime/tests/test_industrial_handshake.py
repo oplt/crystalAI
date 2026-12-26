@@ -47,11 +47,13 @@ def test_duplicate_trigger_is_recorded_once() -> None:
 def test_expired_replay_cannot_actuate_a_later_product() -> None:
     handshake = IndustrialHandshake(integration_id="integration")
     accepted = handshake.observe_trigger(_trigger(ttl=10), now=NOW)
-    replayed = handshake.observe_trigger(_trigger(product="product-b"), now=NOW + timedelta(minutes=5))
+    replayed = handshake.observe_trigger(
+        _trigger(product="product-b"), now=NOW + timedelta(minutes=5)
+    )
     assert accepted == contracts.TriggerDisposition.ACCEPTED
     assert replayed == contracts.TriggerDisposition.EXPIRED
     assert handshake.submitted_sequences() == ["seq-7"]
-    assert handshake.record("seq-7").state != "acknowledged"
+    assert handshake.record("seq-7", "product-a").state != "acknowledged"
 
 
 def test_retained_stale_trigger_is_expired_after_restart(tmp_path: Path) -> None:
@@ -88,6 +90,20 @@ def test_non_numeric_sequences_dedupe_without_ordering() -> None:
     assert set(handshake.submitted_sequences()) == {"alpha", "zulu"}
 
 
+def test_sequence_identity_is_scoped_to_product() -> None:
+    handshake = IndustrialHandshake(integration_id="integration")
+    assert handshake.observe_trigger(_trigger(sequence="1", product="product-a"), now=NOW) == (
+        contracts.TriggerDisposition.ACCEPTED
+    )
+    assert handshake.observe_trigger(_trigger(sequence="1", product="product-b"), now=NOW) == (
+        contracts.TriggerDisposition.ACCEPTED
+    )
+    handshake.mark_submitted("1", "inspection-a", "product-a")
+    handshake.mark_submitted("1", "inspection-b", "product-b")
+    assert handshake.record("1", "product-a").inspection_id == "inspection-a"
+    assert handshake.record("1", "product-b").inspection_id == "inspection-b"
+
+
 def test_broker_ack_is_recorded_separately_from_downstream_ack() -> None:
     handshake = IndustrialHandshake(integration_id="integration")
     handshake.observe_trigger(_trigger(), now=NOW)
@@ -116,17 +132,11 @@ def test_wrong_sequence_ack_never_acknowledges() -> None:
     assert handshake.observe_ack(_ack("seq-7", product="product-b"), now=NOW) == (
         contracts.AckDisposition.WRONG_SEQUENCE
     )
-    assert handshake.observe_ack(_ack("seq-7"), now=NOW) == (
-        contracts.AckDisposition.NOT_PUBLISHED
-    )
+    assert handshake.observe_ack(_ack("seq-7"), now=NOW) == (contracts.AckDisposition.NOT_PUBLISHED)
     handshake.record_broker_ack("seq-7", "mid-42", now=NOW)
-    assert handshake.observe_ack(_ack("seq-7"), now=NOW) == (
-        contracts.AckDisposition.ACKNOWLEDGED
-    )
+    assert handshake.observe_ack(_ack("seq-7"), now=NOW) == (contracts.AckDisposition.ACKNOWLEDGED)
     assert datetime.fromisoformat(handshake.record("seq-7").acknowledged_at or "") == NOW
-    assert handshake.observe_ack(_ack("seq-7"), now=NOW) == (
-        contracts.AckDisposition.ACKNOWLEDGED
-    )
+    assert handshake.observe_ack(_ack("seq-7"), now=NOW) == (contracts.AckDisposition.ACKNOWLEDGED)
 
 
 def test_reconnect_republishes_unacknowledged_results_only(tmp_path: Path) -> None:

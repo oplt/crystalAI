@@ -49,14 +49,40 @@ def test_measurement_and_ocr_do_not_require_detection_artifacts():
             {
                 "provider": "measurement",
                 "calibration": {"calibration_version_id": "calibration"},
-                "request": {"name": "edge"},
+                "request": {"points": [[1, 2], [3, 4]], "roi": [0, 0, 10, 10]},
             }
         ],
     )
     ocr = RecipeVersionCreate(
         version="1",
         model_version_id="model",
-        stages=[{"provider": "ocr", "options": {"engine": "fixture"}}],
+        stages=[{"provider": "ocr", "options": {"language": "eng"}}],
     )
     assert measurement.stages[0].provider == "measurement"
     assert ocr.stages[0].provider == "ocr"
+
+
+def test_recipe_api_schema_rejects_unsupported_provider_options():
+    with pytest.raises(ValidationError):
+        RecipeVersionCreate(
+            version="1",
+            model_version_id="model",
+            stages=[{"provider": "ocr", "options": {"executable": "/untrusted/ocr"}}],
+        )
+
+    with pytest.raises(ValidationError):
+        RecipeVersionCreate(
+            version="1",
+            model_version_id="model",
+            stages=[
+                {
+                    "provider": "measurement",
+                    "calibration": {"calibration_version_id": "calibration"},
+                    "request": {
+                        "points": [[1, 2], [3, 4]],
+                        "roi": [0, 0, 10, 10],
+                        "unhandled_option": True,
+                    },
+                }
+            ],
+        )

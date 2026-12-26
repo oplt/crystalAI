@@ -180,7 +180,38 @@ def test_inspection_result_returns_detections_and_rule_results(monkeypatch) -> N
             {
                 "provider": "measurement",
                 "model_version_id": "model-v2",
+                "model_version": "v2",
+                "model_checksum": "model-sha",
                 "calibration_version_id": "calibration-v3",
+                "calibration_checksum": "calibration-sha",
+                "detections": [
+                    {
+                        "class_id": 0,
+                        "class_name": "measurement",
+                        "confidence": 1.0,
+                        "bbox": [1.0, 2.0, 3.0, 4.0],
+                        "measurements": {
+                            "edge_length": 1.0,
+                            "edge_length_uncertainty": 0.1,
+                            "edge_length_coverage_probability": 0.95,
+                        },
+                    }
+                ],
+                "measurements": [
+                    {
+                        "method": "edge_length",
+                        "value": 1.0,
+                        "unit": "mm",
+                        "uncertainty": 0.1,
+                        "coverage_probability": 0.95,
+                        "points_px": [[1.0, 2.0], [3.0, 4.0]],
+                        "roi": [1.0, 2.0, 3.0, 4.0],
+                        "calibration_version_id": "calibration-v3",
+                        "calibration_version": "3",
+                        "calibration_checksum": "calibration-sha",
+                        "station_id": "station-1",
+                    }
+                ],
             }
         ],
         lineage_json={"stages": [{"model_checksum": "model-sha"}]},

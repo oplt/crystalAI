@@ -56,7 +56,24 @@ describe("InspectionResult stage outputs", () => {
                         },
                         {
                             provider: "measurement",
-                            measurements: [{ method: "edge", value: 12.5 }],
+                            measurements: [
+                                {
+                                    method: "edge_length",
+                                    value: 12.5,
+                                    unit: "mm",
+                                    uncertainty: 0.1,
+                                    coverage_probability: 0.95,
+                                    points_px: [
+                                        [1, 2],
+                                        [3, 4],
+                                    ],
+                                    roi: [1, 2, 3, 4],
+                                    calibration_version_id: "cal-1",
+                                    calibration_version: "v1",
+                                    calibration_checksum: "c".repeat(64),
+                                    station_id: "station-1",
+                                },
+                            ],
                             calibrations: [
                                 {
                                     calibration_version_id: "cal-1",
@@ -66,7 +83,16 @@ describe("InspectionResult stage outputs", () => {
                         },
                         {
                             provider: "ocr",
-                            ocr: [{ text: "label", confidence: 0.98 }],
+                            ocr: [
+                                {
+                                    text: "label",
+                                    confidence: 0.98,
+                                    engine_version: "5.3.0",
+                                    language: "eng",
+                                    accepted: true,
+                                    confidence_threshold: 0.6,
+                                },
+                            ],
                         },
                     ],
                 })}
@@ -76,7 +102,7 @@ describe("InspectionResult stage outputs", () => {
         const table = screen.getByRole("table", { name: "Stage outputs" });
         expect(within(table).getByText(/anomaly score 0.9/)).toBeInTheDocument();
         expect(within(table).getByText(/mask 2 rows/)).toBeInTheDocument();
-        expect(within(table).getByText(/edge: 12.5/)).toBeInTheDocument();
+        expect(within(table).getByText(/edge_length: 12.5/)).toBeInTheDocument();
         expect(within(table).getByText(/OCR label \(0.98\)/)).toBeInTheDocument();
         expect(within(table).getByText(/calibration:cal-1/)).toBeInTheDocument();
     });
@@ -91,7 +117,24 @@ describe("InspectionResult stage outputs", () => {
                         stages: [
                             {
                                 provider: "measurement",
-                                measurements: [{ method: "width", value: 4 }],
+                                measurements: [
+                                    {
+                                        method: "point_distance",
+                                        value: 4,
+                                        unit: "mm",
+                                        uncertainty: 0,
+                                        coverage_probability: 0.95,
+                                        points_px: [
+                                            [1, 2],
+                                            [3, 4],
+                                        ],
+                                        roi: [1, 2, 3, 4],
+                                        calibration_version_id: "cal-1",
+                                        calibration_version: "v1",
+                                        calibration_checksum: "c".repeat(64),
+                                        station_id: "station-1",
+                                    },
+                                ],
                             },
                         ],
                     },
@@ -99,7 +142,7 @@ describe("InspectionResult stage outputs", () => {
             />,
         );
 
-        expect(screen.getByRole("table", { name: "Stage outputs" })).toHaveTextContent("width: 4");
+        expect(screen.getByRole("table", { name: "Stage outputs" })).toHaveTextContent("point_distance: 4");
     });
 
     it.each([undefined, {}])("keeps legacy empty lineage readable: %s", (lineage) => {

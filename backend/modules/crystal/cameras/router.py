@@ -25,6 +25,7 @@ from backend.modules.crystal.integrations import service as industrial_service
 from backend.modules.crystal.integrations.schemas import (
     IndustrialBrokerAckRequest,
     IndustrialConnectionReportRequest,
+    IndustrialDeliveryFailureRequest,
     IndustrialDeliveryResponse,
     IndustrialDownstreamAckRequest,
     IndustrialIntegrationResponse,
@@ -122,16 +123,12 @@ async def runtime_events(
     return await CameraService(db).ingest_event(camera, payload)
 
 
-@router.get(
-    "/cameras/runtime/industrial/config", response_model=IndustrialRuntimeConfigResponse
-)
+@router.get("/cameras/runtime/industrial/config", response_model=IndustrialRuntimeConfigResponse)
 async def runtime_industrial_config(
     camera: CrystalCamera = Depends(_runtime_camera),
     db: AsyncSession = Depends(get_db),
 ) -> IndustrialRuntimeConfigResponse:
-    return await industrial_service.runtime_integration_config(
-        db, station_id=camera.station_id
-    )
+    return await industrial_service.runtime_integration_config(db, station_id=camera.station_id)
 
 
 @router.post(
@@ -187,8 +184,27 @@ async def runtime_industrial_broker_ack(
 
 
 @router.post(
-    "/cameras/runtime/industrial/ack", response_model=IndustrialDeliveryResponse
+    "/cameras/runtime/industrial/deliveries/{delivery_id}/failure",
+    response_model=IndustrialDeliveryResponse,
 )
+async def runtime_industrial_delivery_failure(
+    delivery_id: str,
+    payload: IndustrialDeliveryFailureRequest,
+    camera: CrystalCamera = Depends(_runtime_camera),
+    db: AsyncSession = Depends(get_db),
+) -> IndustrialDeliveryResponse:
+    entity = await industrial_service.runtime_delivery_failure(
+        db,
+        user_id=camera.created_by_id,
+        station_id=camera.station_id,
+        delivery_id=delivery_id,
+        error_type=payload.error_type,
+        attempt_number=payload.attempt_number,
+    )
+    return IndustrialDeliveryResponse.model_validate(entity)
+
+
+@router.post("/cameras/runtime/industrial/ack", response_model=IndustrialDeliveryResponse)
 async def runtime_industrial_ack(
     payload: IndustrialDownstreamAckRequest,
     camera: CrystalCamera = Depends(_runtime_camera),
@@ -203,9 +219,7 @@ async def runtime_industrial_ack(
     return IndustrialDeliveryResponse.model_validate(entity)
 
 
-@router.post(
-    "/cameras/runtime/industrial/trigger", response_model=IndustrialTriggerResponse
-)
+@router.post("/cameras/runtime/industrial/trigger", response_model=IndustrialTriggerResponse)
 async def runtime_industrial_trigger(
     payload: IndustrialRuntimeTriggerRequest,
     camera: CrystalCamera = Depends(_runtime_camera),

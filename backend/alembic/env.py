@@ -2,9 +2,10 @@ import asyncio
 import sys
 from logging.config import fileConfig
 from pathlib import Path
+from typing import Any
 
 from backend.alembic.support import reject_unsupported_revision
-from sqlalchemy import pool
+from sqlalchemy import JSON, pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
@@ -54,6 +55,35 @@ target_metadata = Base.metadata
 
 config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
+
+def _normalize_json_default(rendered_default: str) -> str:
+    value = rendered_default.strip()
+    if value.startswith("(") and value.endswith(")"):
+        value = value[1:-1].strip()
+    value = value.removesuffix("::json").removesuffix("::jsonb").strip()
+    if value.startswith("'") and value.endswith("'"):
+        value = value[1:-1].replace("''", "'")
+    return value
+
+
+def compare_server_default(
+    _context: Any,
+    _inspected_column: Any,
+    metadata_column: Any,
+    rendered_inspected_default: str | None,
+    _metadata_server_default: Any,
+    rendered_metadata_default: str | None,
+) -> bool | None:
+    """Compare JSON defaults as text because PostgreSQL JSON has no equality operator."""
+    if isinstance(metadata_column.type, JSON):
+        if rendered_metadata_default is None or rendered_inspected_default is None:
+            return rendered_metadata_default != rendered_inspected_default
+        return _normalize_json_default(rendered_inspected_default) != _normalize_json_default(
+            rendered_metadata_default
+        )
+    return None
+
+
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
 # my_important_option = config.get_main_option("my_important_option")
@@ -89,7 +119,7 @@ def do_run_migrations(connection: Connection) -> None:
         connection=connection,
         target_metadata=target_metadata,
         compare_type=True,
-        compare_server_default=True,
+        compare_server_default=compare_server_default,
     )
     current = context.get_context().get_current_revision()
     reject_unsupported_revision(current)

@@ -26,8 +26,8 @@ from crystal_runtime.communication.api_client import RuntimeAPIClient
 from crystal_runtime.exceptions import CrystalRuntimeError
 from crystal_runtime.industrial import contracts
 from crystal_runtime.industrial.contracts import (
-    IndustrialConnectorConfig,
     IndustrialConnectionReport,
+    IndustrialConnectorConfig,
 )
 from crystal_runtime.industrial.handshake import IndustrialHandshake
 
@@ -49,6 +49,10 @@ class IndustrialControlPlane(Protocol):
     def pending_deliveries(self, limit: int = 10) -> list[dict[str, Any]]: ...
 
     def report_broker_ack(self, delivery_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
+
+    def report_delivery_failure(
+        self, delivery_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any]: ...
 
     def report_downstream_ack(self, payload: dict[str, Any]) -> dict[str, Any]: ...
 
@@ -84,6 +88,14 @@ class IndustrialHTTPControlPlane:
             raise CrystalRuntimeError("Industrial delivery id is required")
         return self.client.post_json(
             f"/cameras/runtime/industrial/deliveries/{identifier}/broker-ack", payload
+        )
+
+    def report_delivery_failure(self, delivery_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        identifier = str(delivery_id).strip()
+        if not identifier:
+            raise CrystalRuntimeError("Industrial delivery id is required")
+        return self.client.post_json(
+            f"/cameras/runtime/industrial/deliveries/{identifier}/failure", payload
         )
 
     def report_downstream_ack(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -144,8 +156,11 @@ class IndustrialMqttConnector:
             CallbackAPIVersion.VERSION2,
             client_id=f"crystal-runtime-{self.config.integration_id[:24]}",
             protocol=mqtt.MQTTv311,
-            clean_session=True,
+            clean_session=False,
         )
+        if not hasattr(client, "manual_ack_set"):
+            raise RuntimeError("Installed MQTT client does not support manual acknowledgements")
+        client.manual_ack_set(True)
         client.on_connect = self._on_connect
         client.on_disconnect = self._on_disconnect
         client.on_message = self._on_message
@@ -183,9 +198,9 @@ class IndustrialMqttConnector:
         self._cert_files.extend([certificate, key])
         context.load_cert_chain(str(certificate), str(key))
 
-    def connect(self, *, timeout_seconds: float = CONNECT_TIMEOUT_SECONDS) -> (
-        IndustrialConnectionReport
-    ):
+    def connect(
+        self, *, timeout_seconds: float = CONNECT_TIMEOUT_SECONDS
+    ) -> IndustrialConnectionReport:
         report = self._connect_once(timeout_seconds=timeout_seconds)
         self._report_connection(report)
         return report
@@ -266,63 +281,91 @@ class IndustrialMqttConnector:
         if getattr(reason_code, "is_failure", False):
             self._record_failure(f"broker disconnected: {reason_code}")
 
-    def _on_message(self, _client, _userdata, message) -> None:
+    def _on_message(self, client, _userdata, message) -> None:
         topics = self.config.topics
+        if int(getattr(message, "qos", 0)) != 1:
+            self._record_failure(f"ignored MQTT message with unreliable QoS on {message.topic}")
+            return
+        should_acknowledge = True
         if message.topic not in topics.inbound_topics():
             self._record_failure(f"ignored message on unexpected topic {message.topic}")
-            return
-        payload = bytes(message.payload or b"")
-        try:
-            contracts.assert_payload_size(payload, max_bytes=self.config.max_payload_bytes)
-            decoded = json.loads(payload.decode("utf-8"))
-            if not isinstance(decoded, dict):
-                raise ValueError("payload must be a JSON object")
-        except (UnicodeDecodeError, ValueError) as exc:
-            self._record_failure(f"invalid MQTT payload on {message.topic}: {exc}")
-            return
-        except contracts.PayloadTooLargeError as exc:
-            self._record_failure(f"oversized MQTT payload on {message.topic}: {exc}")
-            return
-        if message.topic == topics.trigger_topic:
-            self._handle_trigger(decoded, retained=bool(getattr(message, "retain", False)))
-        elif topics.ack_topic and message.topic == topics.ack_topic:
-            self._handle_ack(decoded)
+        else:
+            payload = bytes(message.payload or b"")
+            try:
+                contracts.assert_payload_size(payload, max_bytes=self.config.max_payload_bytes)
+                decoded = json.loads(payload.decode("utf-8"))
+                if not isinstance(decoded, dict):
+                    raise ValueError("payload must be a JSON object")
+            except (UnicodeDecodeError, ValueError) as exc:
+                self._record_failure(f"invalid MQTT payload on {message.topic}: {exc}")
+            except contracts.PayloadTooLargeError as exc:
+                self._record_failure(f"oversized MQTT payload on {message.topic}: {exc}")
+            else:
+                if message.topic == topics.trigger_topic:
+                    should_acknowledge = self._handle_trigger(
+                        decoded, retained=bool(getattr(message, "retain", False))
+                    )
+                elif topics.ack_topic and message.topic == topics.ack_topic:
+                    should_acknowledge = self._handle_ack(decoded)
+        if should_acknowledge:
+            self._ack_message(client, message)
+        else:
+            # Withhold PUBACK; reconnecting persistent sessions let the broker redeliver.
+            client.disconnect()
 
-    def _handle_trigger(self, data: dict[str, Any], *, retained: bool) -> None:
+    def _ack_message(self, client, message) -> None:
+        try:
+            result = client.ack(message.mid, message.qos)
+            if result != mqtt.MQTT_ERR_SUCCESS:
+                raise RuntimeError(f"MQTT manual acknowledgement failed with code {result}")
+        except Exception as exc:
+            self._record_failure(f"MQTT manual acknowledgement failed: {type(exc).__name__}: {exc}")
+            client.disconnect()
+
+    def _handle_trigger(self, data: dict[str, Any], *, retained: bool) -> bool:
         try:
             trigger = contracts.IndustrialTriggerMessage.model_validate(data)
         except ValueError as exc:
             self._record_failure(f"invalid trigger payload: {exc}")
-            return
+            return True
         disposition = self.handshake.observe_trigger(trigger, retained=retained)
-        if disposition != contracts.TriggerDisposition.ACCEPTED:
+        if disposition in {
+            contracts.TriggerDisposition.RETAINED,
+            contracts.TriggerDisposition.EXPIRED,
+            contracts.TriggerDisposition.OUT_OF_ORDER,
+            contracts.TriggerDisposition.INVALID,
+        }:
             self._record_failure(
                 f"trigger {trigger.sequence_id} ignored ({disposition.value}, retained={retained})"
             )
-            return
+            return True
         try:
             response = self.control_plane.submit_trigger(trigger.to_trigger_payload())
         except Exception as exc:
             self.status = STATUS_DEGRADED
             self._record_failure(f"trigger submission failed: {type(exc).__name__}: {exc}")
-            return
+            status_code = getattr(exc, "status_code", None)
+            if status_code is not None and 400 <= int(status_code) < 500:
+                return True
+            return False
         inspection_id = None
         if isinstance(response, dict):
             inspection_id = response.get("inspection_id")
-        self.handshake.mark_submitted(trigger.sequence_id, inspection_id)
+        self.handshake.mark_submitted(trigger.sequence_id, inspection_id, trigger.product_id)
+        return True
 
-    def _handle_ack(self, data: dict[str, Any]) -> None:
+    def _handle_ack(self, data: dict[str, Any]) -> bool:
         try:
             ack = contracts.IndustrialAckMessage.model_validate(data)
         except ValueError as exc:
             self._record_failure(f"invalid downstream acknowledgement: {exc}")
-            return
-        disposition = self.handshake.observe_ack(ack)
+            return True
+        disposition = self.handshake.observe_ack(ack, persist=False)
         if disposition != contracts.AckDisposition.ACKNOWLEDGED:
             self._record_failure(
                 f"downstream acknowledgement {ack.sequence_id} ignored ({disposition.value})"
             )
-            return
+            return True
         try:
             self.control_plane.report_downstream_ack(
                 {"sequence_id": ack.sequence_id, "product_id": ack.product_id}
@@ -330,6 +373,9 @@ class IndustrialMqttConnector:
         except Exception as exc:
             self.status = STATUS_DEGRADED
             self._record_failure(f"acknowledgement report failed: {type(exc).__name__}: {exc}")
+            return False
+        self.handshake.observe_ack(ack)
+        return True
 
     # Publishing --------------------------------------------------------
 
@@ -372,17 +418,46 @@ class IndustrialMqttConnector:
                 continue
             delivery_id = str(item.get("id") or "").strip()
             sequence_id = str(item.get("sequence_id") or "").strip()
-            payload_data = item.get("payload")
-            if not delivery_id or not sequence_id or not isinstance(payload_data, dict):
+            payload_data = item.get("payload_json")
+            if (
+                not delivery_id
+                or not sequence_id
+                or not isinstance(payload_data, dict)
+                or item.get("result_topic") != self.config.topics.result_topic
+            ):
                 self._record_failure("pending delivery entry is missing required fields")
                 continue
             try:
-                payload = contracts.encode_payload_dict(payload_data)
-                contracts.assert_payload_size(
-                    payload, max_bytes=self.config.max_payload_bytes
+                allowed_fields = set(contracts.IndustrialResultMessage.model_fields)
+                legacy_fields = {"result", "batch_id", "ready", "busy", "ack_required"}
+                extra_fields = set(payload_data) - allowed_fields - legacy_fields
+                if extra_fields:
+                    raise ValueError(
+                        f"unknown result payload fields: {', '.join(sorted(extra_fields))}"
+                    )
+                result = contracts.IndustrialResultMessage.model_validate(
+                    {key: value for key, value in payload_data.items() if key in allowed_fields}
                 )
-            except contracts.PayloadTooLargeError as exc:
+                if result.sequence_id != sequence_id or result.status not in {
+                    "completed",
+                    "failed",
+                }:
+                    raise ValueError("pending delivery identity or status is inconsistent")
+                if result.event_id != contracts.result_event_id_for(
+                    self.config.integration_id, sequence_id
+                ):
+                    raise ValueError("pending delivery event_id is inconsistent")
+                if result.product_id != item.get("product_id"):
+                    raise ValueError("pending delivery product identity is inconsistent")
+                payload = contracts.encode_payload(result)
+                contracts.assert_payload_size(payload, max_bytes=self.config.max_payload_bytes)
+            except (ValueError, contracts.PayloadTooLargeError) as exc:
                 self._record_failure(f"result payload for {sequence_id} rejected: {exc}")
+                self._report_delivery_failure(
+                    delivery_id,
+                    type(exc).__name__,
+                    attempt_number=int(item.get("attempt_count", 0)) + 1,
+                )
                 continue
             try:
                 info = self._publish(
@@ -394,21 +469,48 @@ class IndustrialMqttConnector:
                 self._record_failure(
                     f"result publish for {sequence_id} failed: {type(exc).__name__}: {exc}"
                 )
+                self._report_delivery_failure(
+                    delivery_id,
+                    type(exc).__name__,
+                    attempt_number=int(item.get("attempt_count", 0)) + 1,
+                )
                 continue
             broker_message_id = str(getattr(info, "mid", ""))
-            self.handshake.record_broker_ack(sequence_id, broker_message_id)
+            if not broker_message_id:
+                self._record_failure(f"result publish for {sequence_id} returned no message id")
+                self._report_delivery_failure(
+                    delivery_id,
+                    "MissingBrokerMessageId",
+                    attempt_number=int(item.get("attempt_count", 0)) + 1,
+                )
+                continue
             try:
                 self.control_plane.report_broker_ack(
-                    delivery_id, {"broker_message_id": broker_message_id}
+                    delivery_id, {"broker_message_id": broker_message_id, "qos": 1}
                 )
             except Exception as exc:
                 self.status = STATUS_DEGRADED
                 self._record_failure(
-                    f"broker acknowledgement report for {sequence_id} failed: {type(exc).__name__}: {exc}"
+                    f"broker acknowledgement report for {sequence_id} failed: "
+                    f"{type(exc).__name__}: {exc}"
                 )
                 continue
+            self.handshake.record_broker_ack(
+                sequence_id, broker_message_id, product_id=result.product_id
+            )
             published += 1
         return published
+
+    def _report_delivery_failure(
+        self, delivery_id: str, error_type: str, *, attempt_number: int
+    ) -> None:
+        try:
+            self.control_plane.report_delivery_failure(
+                delivery_id,
+                {"error_type": error_type[:128], "attempt_number": attempt_number},
+            )
+        except Exception as exc:
+            self._record_failure(f"delivery failure report failed: {type(exc).__name__}: {exc}")
 
     def _publish(self, topic: str, payload: bytes, *, qos: int):
         client = self._client
@@ -417,6 +519,8 @@ class IndustrialMqttConnector:
         return client.publish(topic, payload, qos=qos, retain=False)
 
     def _await_publish_ack(self, info) -> None:
+        if getattr(info, "rc", mqtt.MQTT_ERR_SUCCESS) != mqtt.MQTT_ERR_SUCCESS:
+            raise ConnectionError("MQTT broker rejected the result publish")
         deadline = time.monotonic() + self.publish_ack_timeout_seconds
         while not info.is_published():
             if time.monotonic() >= deadline or not self._connected.is_set():

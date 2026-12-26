@@ -141,9 +141,18 @@ async def test_broker_ack_marks_delivered_without_acknowledging(monkeypatch):
         user_id="user",
         station_id="station",
         delivery_id="delivery",
-        payload=SimpleNamespace(broker_message_id="mid-10"),
+        payload=SimpleNamespace(broker_message_id="mid-9"),
     )
     assert repeat.status == "delivered"
+    with pytest.raises(HTTPException) as error:
+        await service.runtime_broker_ack(
+            db,
+            user_id="user",
+            station_id="station",
+            delivery_id="delivery",
+            payload=SimpleNamespace(broker_message_id="mid-10"),
+        )
+    assert error.value.status_code == 409
 
 
 @pytest.mark.asyncio
@@ -263,17 +272,24 @@ async def test_publish_pending_results_separates_broker_and_downstream_ack():
     assert delivery.acknowledged_at is None
 
 
-def test_trigger_expiry_policy_bounds_and_rejects_stale_replay():
+def test_trigger_expiry_policy_rejects_stale_and_caps_requested_expiry():
     before = datetime.now(UTC)
     issued = before - timedelta(minutes=10)
+    with pytest.raises(HTTPException) as error:
+        delivery_state.resolve_trigger_expiry(
+            timeout_settings={"trigger_expiry_seconds": 30},
+            issued_at=issued,
+            expires_at=None,
+        )
+    assert error.value.status_code == 409
+
+    current_issued = datetime.now(UTC)
     _, expires = delivery_state.resolve_trigger_expiry(
         timeout_settings={"trigger_expiry_seconds": 30},
-        issued_at=issued,
-        expires_at=None,
+        issued_at=current_issued,
+        expires_at=current_issued + timedelta(hours=1),
     )
-    assert expires is not None
-    assert expires > issued
-    assert expires >= before  # the creation floor prevents immediate expiry
+    assert expires == current_issued + timedelta(seconds=30)
     assert not delivery_state.trigger_is_expired(_trigger(expires_at=expires))
 
     stale = _trigger(expires_at=before - timedelta(seconds=1))

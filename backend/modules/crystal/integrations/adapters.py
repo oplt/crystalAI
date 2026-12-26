@@ -24,7 +24,6 @@ HTTP_OK = 200
 HTTP_MULTIPLE_CHOICES = 300
 MQTT_TOPIC_KEYS = ("trigger_topic", "result_topic", "heartbeat_topic")
 MQTT_OPTIONAL_TOPIC_KEYS = ("ack_topic",)
-ALLOWED_MQTT_QOS = {0, 1}
 
 
 @dataclass(frozen=True)
@@ -49,13 +48,11 @@ class IndustrialAdapter(Protocol):
 
 def mqtt_allowed_hosts() -> set[str]:
     return {
-        host.strip()
-        for host in settings.INDUSTRIAL_MQTT_ALLOWED_HOSTS.split(",")
-        if host.strip()
+        host.strip() for host in settings.INDUSTRIAL_MQTT_ALLOWED_HOSTS.split(",") if host.strip()
     }
 
 
-def _mqtt_endpoint_policy(endpoint: str) -> str | None:
+def _mqtt_endpoint_policy(endpoint: str, handshake: dict) -> str | None:
     parsed = urlsplit(endpoint)
     if parsed.scheme not in {"mqtt", "mqtts"} or not parsed.hostname:
         return "MQTT endpoint must use mqtt or mqtts."
@@ -66,6 +63,10 @@ def _mqtt_endpoint_policy(endpoint: str) -> str | None:
     allowed = mqtt_allowed_hosts()
     if settings.is_production and parsed.hostname.lower() not in allowed:
         return "MQTT broker host is not in the allowed endpoint allowlist."
+    if parsed.scheme == "mqtt" and (
+        settings.is_production or (handshake or {}).get("allow_insecure_simulation") is not True
+    ):
+        return "Insecure MQTT requires the explicit non-production simulation policy."
     return None
 
 
@@ -85,16 +86,12 @@ def _mqtt_topic_policy(node_mappings: dict) -> str | None:
 
 def _mqtt_qos_policy(handshake: dict) -> str | None:
     settings_map = handshake or {}
-    values: list[object] = []
     qos = settings_map.get("qos")
-    if isinstance(qos, dict):
-        values.extend(qos.values())
+    qos = qos if isinstance(qos, dict) else {}
     for key in ("publish_qos", "subscribe_qos"):
-        if key in settings_map:
-            values.append(settings_map[key])
-    for value in values:
-        if value not in ALLOWED_MQTT_QOS:
-            return "MQTT QoS policy allows at-least-once QoS 0 or 1 only."
+        value = qos.get(key, settings_map.get(key, 1))
+        if type(value) is not int or value != 1:
+            return "Industrial MQTT trigger and result messages require QoS 1."
     return None
 
 
@@ -148,7 +145,7 @@ class MqttAdapter:
         certificate_pem: str | None,
     ) -> ConnectionTestResult:
         _ = credentials
-        if (policy_error := _mqtt_endpoint_policy(endpoint)) is not None:
+        if (policy_error := _mqtt_endpoint_policy(endpoint, handshake)) is not None:
             return ConnectionTestResult(False, policy_error)
         if (topic_error := _mqtt_topic_policy(node_mappings)) is not None:
             return ConnectionTestResult(False, topic_error)

@@ -1,4 +1,4 @@
-"""Safe settings for tests that only exercise in-process code."""
+"""Safe settings and shared fixtures for backend tests."""
 
 import os
 
@@ -11,5 +11,4 @@ os.environ.setdefault("ACCESS_TOKEN_EXPIRE_MINUTES", "15")
 os.environ.setdefault("REFRESH_TOKEN_EXPIRE_DAYS", "7")
 os.environ.setdefault("LOG_TO_FILE", "false")
 
-# Fixtures are lazy; in-process unit tests do not provision PostgreSQL.
 pytest_plugins = ("backend.tests.fixtures.database",)

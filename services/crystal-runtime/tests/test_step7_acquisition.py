@@ -90,6 +90,7 @@ def test_usb_reconnect_uses_bounded_backoff() -> None:
     source.reconnect()
 
     assert source.is_open
+    assert source.reconnect_count == 1
     assert factory_sources == [3, 3, 3]
     assert sleeps == [0.25]
     assert source.acquire().source == "usb:3"

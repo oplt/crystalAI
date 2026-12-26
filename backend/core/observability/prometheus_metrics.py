@@ -151,6 +151,116 @@ crystal_inspection_outcomes_total = Counter(
     "Crystal inspection terminal outcomes",
     ["decision", "execution_status"],
 )
+crystal_inspection_provider_inference_duration_seconds = Histogram(
+    "crystal_inspection_provider_inference_duration_seconds",
+    "Standalone Crystal inference latency by actual runtime provider",
+    ["provider"],
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30),
+)
+crystal_result_durable_ack_duration_seconds = Histogram(
+    "crystal_result_durable_ack_duration_seconds",
+    "Time from durable result creation to broker or downstream acknowledgement",
+    ["ack_type", "protocol"],
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300, 900),
+)
+crystal_industrial_delivery_failures_total = Counter(
+    "crystal_industrial_delivery_failures_total",
+    "Industrial result publication failures by bounded protocol",
+    ["protocol"],
+)
+crystal_industrial_reconnects_total = Counter(
+    "crystal_industrial_reconnects_total",
+    "Observed industrial connector reconnections after disconnection",
+    ["protocol"],
+)
+crystal_outbox_backlog = Gauge(
+    "crystal_outbox_backlog",
+    "Durable Crystal outbox rows awaiting publication or acknowledgement",
+    ["outbox"],
+)
+crystal_outbox_bytes = Gauge(
+    "crystal_outbox_bytes",
+    "Approximate PostgreSQL row bytes in durable Crystal outboxes",
+    ["outbox"],
+)
+crystal_outbox_oldest_age_seconds = Gauge(
+    "crystal_outbox_oldest_age_seconds",
+    "Age of the oldest row in each durable Crystal outbox",
+    ["outbox"],
+)
+crystal_runtime_queue_backlog = Gauge(
+    "crystal_runtime_queue_backlog",
+    "Runtime continuous/trigger frames waiting for inference",
+    ["queue"],
+)
+crystal_runtime_queue_oldest_age_seconds = Gauge(
+    "crystal_runtime_queue_oldest_age_seconds",
+    "Oldest acquisition age in each runtime frame queue",
+    ["queue"],
+)
+crystal_runtime_spool_backlog = Gauge(
+    "crystal_runtime_spool_backlog",
+    "Runtime events waiting in durable spools",
+)
+crystal_runtime_spool_bytes = Gauge(
+    "crystal_runtime_spool_bytes",
+    "Bytes waiting in runtime durable spools",
+)
+crystal_runtime_spool_oldest_age_seconds = Gauge(
+    "crystal_runtime_spool_oldest_age_seconds",
+    "Oldest event age in runtime durable spools",
+)
+crystal_runtime_reconnects_total = Counter(
+    "crystal_runtime_reconnects_total",
+    "Successful runtime acquisition reconnects",
+)
+crystal_runtime_delivery_failures_total = Counter(
+    "crystal_runtime_delivery_failures_total",
+    "Runtime control-plane publication failures",
+)
+crystal_runtime_actual_provider = Gauge(
+    "crystal_runtime_actual_provider",
+    "Actual inference providers observed in runtime heartbeats",
+    ["provider"],
+)
+
+# Provider and protocol values come from runtime/device contracts. Unknown or
+# unrecognized values are deliberately collapsed instead of becoming labels.
+_CRYSTAL_PROVIDER_LABELS = frozenset(
+    {"mock", "onnx", "onnx-cpu", "onnx-gpu", "onnx-gpu-cpu-fallback", "unknown"}
+)
+_CRYSTAL_PROTOCOL_LABELS = frozenset({"mqtt", "opcua", "webhook", "unknown"})
+
+
+def crystal_provider_label(value: object) -> str:
+    provider = str(value or "unknown")
+    return provider if provider in _CRYSTAL_PROVIDER_LABELS else "unknown"
+
+
+def crystal_provider_labels() -> frozenset[str]:
+    return _CRYSTAL_PROVIDER_LABELS
+
+
+def crystal_protocol_label(value: object) -> str:
+    protocol = str(value or "unknown")
+    return protocol if protocol in _CRYSTAL_PROTOCOL_LABELS else "unknown"
+
+
+_CRYSTAL_OUTBOX_LABELS = frozenset({"inspection", "training", "industrial", "unknown"})
+
+
+def observe_crystal_outbox_snapshot(
+    outbox: str, *, backlog: float, bytes: float, oldest_age_seconds: float
+) -> None:
+    """Set one bounded durable-outbox snapshot."""
+    store = outbox if outbox in _CRYSTAL_OUTBOX_LABELS else "unknown"
+    crystal_outbox_backlog.labels(outbox=store).set(max(0.0, float(backlog)))
+    crystal_outbox_bytes.labels(outbox=store).set(max(0.0, float(bytes)))
+    crystal_outbox_oldest_age_seconds.labels(outbox=store).set(
+        max(0.0, float(oldest_age_seconds))
+    )
+
+
 crystal_camera_frames_acquired_total = Counter(
     "crystal_camera_frames_acquired_total",
     "Camera frames acquired, based on cumulative runtime deltas",

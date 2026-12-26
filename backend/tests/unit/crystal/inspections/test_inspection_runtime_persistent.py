@@ -11,14 +11,12 @@ import base64
 import hashlib
 import json
 import struct
-import time
+from pathlib import Path
 
 import pytest
-
 from backend.modules.crystal.inspections.runtime import (
     IPCErrorCodes,
     IPCInferenceRequest,
-    IPCInferenceResponse,
     PersistentRuntimeClient,
     RuntimeContractError,
     RuntimeInferenceRequest,
@@ -56,33 +54,18 @@ async def _read_frame(reader) -> bytes:
     return await reader.readexactly(length)
 
 
-async def _start_fake_server(handler):
-    server = await asyncio.start_unix_server(handler, path=None)
-    socket = server.sockets[0]
-    socket_path = None
-    return server, socket
+async def _start_fake_server(socket_path: Path, handler) -> asyncio.Server:
+    return await asyncio.start_unix_server(handler, path=str(socket_path))
 
 
-async def _start_fake_server_at(socket_path, handler):
-    if os_path_exists(socket_path):
-        os_unlink(socket_path)
-    server = await asyncio.start_unix_server(handler, path=socket_path)
-    return server
+async def _stop_fake_server(server: asyncio.Server) -> None:
+    server.close()
+    await server.wait_closed()
 
 
-def _os_path_exists(path):
-    import os
-
-    return os.path.exists(path)
-
-
-def _os_unlink(path):
-    import os
-
-    os.unlink(path)
-
-
-def _valid_response_payload(request_id="req-1", attempt_generation=1, accepted=True, error_code=None):
+def _valid_response_payload(
+    request_id="req-1", attempt_generation=1, accepted=True, error_code=None
+):
     return {
         "request_id": request_id,
         "inspection_id": "inspection-1",
@@ -107,51 +90,24 @@ def _valid_response_payload(request_id="req-1", attempt_generation=1, accepted=T
     }
 
 
-def test_runtime_client_maps_valid_ipc_response():
+def test_runtime_client_maps_valid_ipc_response(tmp_path):
+    socket_path = tmp_path / "runtime.sock"
+
     async def run():
         received = {}
 
         async def handler(reader, writer):
             frame = await _read_frame(reader)
-            received["request"] = json.loads(frame)
-            writer.write(_encode_frame(json.dumps(_valid_response_payload()).encode()))
+            received["request"] = IPCInferenceRequest.model_validate_json(frame)
+            payload = _valid_response_payload(attempt_generation=3)
+            payload["lineage"] = {"checksum": hashlib.sha256(b"model").hexdigest()}
+            writer.write(_encode_frame(json.dumps(payload).encode()))
             await writer.drain()
             writer.close()
 
-        server, socket = await _start_fake_server(handler)
+        server = await _start_fake_server(socket_path, handler)
         try:
-            client = PersistentRuntimeClient(socket_path=str(socket.getsockname()[1]) if False else _socket_path(server))
-            # fall back: use the first bound socket path via a temp path below
-        finally:
-            server.close()
-            await server.wait_closed()
-
-    asyncio.run(run())
-
-
-def _socket_path(server):
-    import tempfile, os
-
-    path = os.path.join(tempfile.gettempdir(), f"crystal-fake-{os.getpid()}.sock")
-    return path
-
-
-def test_runtime_client_maps_valid_response():
-    socket_path = _socket_path(None)
-
-    async def run():
-        async def handler(reader, writer):
-            frame = await _read_frame(reader)
-            request = json.loads(frame)
-            assert request["attempt_generation"] == 3
-            assert request["deadline_ms"] is not None
-            writer.write(_encode_frame(json.dumps(_valid_response_payload(attempt_generation=3)).encode()))
-            await writer.drain()
-            writer.close()
-
-        server = await asyncio.start_unix_server(handler, path=socket_path)
-        try:
-            client = PersistentRuntimeClient(socket_path=socket_path)
+            client = PersistentRuntimeClient(socket_path=str(socket_path))
             response = await client.infer(
                 _runtime_request(),
                 image_bytes=PNG_1X1,
@@ -159,6 +115,8 @@ def test_runtime_client_maps_valid_response():
                 attempt_generation=3,
                 deadline_seconds=5.0,
             )
+            assert received["request"].attempt_generation == 3
+            assert received["request"].deadline_ms is not None
             assert isinstance(response, RuntimeInferenceResponse)
             assert response.inspection_id == "inspection-1"
             assert response.model_version_id == "version-1"
@@ -170,23 +128,27 @@ def test_runtime_client_maps_valid_response():
             assert response.runtime_latency_ms == 12.0
             assert response.lineage["checksum"] == hashlib.sha256(b"model").hexdigest()
         finally:
-            server.close()
-            await server.wait_closed()
+            await _stop_fake_server(server)
 
     asyncio.run(run())
 
 
-def test_runtime_client_timeout_is_retryable():
-    socket_path = _socket_path(None)
+def test_runtime_client_timeout_is_retryable(tmp_path):
+    socket_path = tmp_path / "runtime.sock"
 
     async def run():
         async def handler(reader, writer):
             # Accept the connection but never reply, so the read times out.
-            await asyncio.sleep(10)
+            try:
+                await _read_frame(reader)
+                await reader.read(1)
+            finally:
+                writer.close()
+                await writer.wait_closed()
 
-        server = await asyncio.start_unix_server(handler, path=socket_path)
+        server = await _start_fake_server(socket_path, handler)
         try:
-            client = PersistentRuntimeClient(socket_path=socket_path)
+            client = PersistentRuntimeClient(socket_path=str(socket_path))
             with pytest.raises(RuntimeContractError) as exc:
                 await client.infer(
                     _runtime_request(),
@@ -197,14 +159,13 @@ def test_runtime_client_timeout_is_retryable():
             assert exc.value.code == IPCErrorCodes.RUNTIME_TIMEOUT
             assert exc.value.retryable is True
         finally:
-            server.close()
-            await server.wait_closed()
+            await _stop_fake_server(server)
 
     asyncio.run(run())
 
 
-def test_runtime_client_malformed_response_is_contract_invalid():
-    socket_path = _socket_path(None)
+def test_runtime_client_malformed_response_is_contract_invalid(tmp_path):
+    socket_path = tmp_path / "runtime.sock"
 
     async def run():
         async def handler(reader, writer):
@@ -213,9 +174,9 @@ def test_runtime_client_malformed_response_is_contract_invalid():
             await writer.drain()
             writer.close()
 
-        server = await asyncio.start_unix_server(handler, path=socket_path)
+        server = await _start_fake_server(socket_path, handler)
         try:
-            client = PersistentRuntimeClient(socket_path=socket_path)
+            client = PersistentRuntimeClient(socket_path=str(socket_path))
             with pytest.raises(RuntimeContractError) as exc:
                 await client.infer(
                     _runtime_request(),
@@ -225,14 +186,14 @@ def test_runtime_client_malformed_response_is_contract_invalid():
             assert exc.value.code == IPCErrorCodes.CONTRACT_INVALID
             assert exc.value.retryable is False
         finally:
-            server.close()
-            await server.wait_closed()
+            await _stop_fake_server(server)
 
     asyncio.run(run())
 
 
-def test_runtime_client_unavailable_is_retryable_rollback():
-    client = PersistentRuntimeClient(socket_path="/tmp/does-not-exist-crystal-runtime.sock")
+def test_runtime_client_unavailable_is_retryable_rollback(tmp_path):
+    socket_path = tmp_path / "missing.sock"
+    client = PersistentRuntimeClient(socket_path=str(socket_path))
     with pytest.raises(RuntimeContractError) as exc:
         asyncio.run(
             client.infer(
@@ -245,8 +206,8 @@ def test_runtime_client_unavailable_is_retryable_rollback():
     assert exc.value.retryable is True
 
 
-def test_runtime_client_server_error_maps_classified_code():
-    socket_path = _socket_path(None)
+def test_runtime_client_server_error_maps_classified_code(tmp_path):
+    socket_path = tmp_path / "runtime.sock"
 
     async def run():
         async def handler(reader, writer):
@@ -259,9 +220,9 @@ def test_runtime_client_server_error_maps_classified_code():
             await writer.drain()
             writer.close()
 
-        server = await asyncio.start_unix_server(handler, path=socket_path)
+        server = await _start_fake_server(socket_path, handler)
         try:
-            client = PersistentRuntimeClient(socket_path=socket_path)
+            client = PersistentRuntimeClient(socket_path=str(socket_path))
             with pytest.raises(RuntimeContractError) as exc:
                 await client.infer(
                     _runtime_request(),
@@ -271,32 +232,27 @@ def test_runtime_client_server_error_maps_classified_code():
             assert exc.value.code == IPCErrorCodes.ARTIFACT_INVALID
             assert exc.value.retryable is False
         finally:
-            server.close()
-            await server.wait_closed()
+            await _stop_fake_server(server)
 
     asyncio.run(run())
 
 
-def test_runtime_client_generation_mismatch_is_fenced():
-    socket_path = _socket_path(None)
+def test_runtime_client_generation_mismatch_is_fenced(tmp_path):
+    socket_path = tmp_path / "runtime.sock"
 
     async def run():
         async def handler(reader, writer):
             await _read_frame(reader)
             # Respond with a different generation than the request sent.
             writer.write(
-                _encode_frame(
-                    json.dumps(
-                        _valid_response_payload(attempt_generation=99)
-                    ).encode()
-                )
+                _encode_frame(json.dumps(_valid_response_payload(attempt_generation=99)).encode())
             )
             await writer.drain()
             writer.close()
 
-        server = await asyncio.start_unix_server(handler, path=socket_path)
+        server = await _start_fake_server(socket_path, handler)
         try:
-            client = PersistentRuntimeClient(socket_path=socket_path)
+            client = PersistentRuntimeClient(socket_path=str(socket_path))
             with pytest.raises(RuntimeContractError) as exc:
                 await client.infer(
                     _runtime_request(),
@@ -307,8 +263,7 @@ def test_runtime_client_generation_mismatch_is_fenced():
             assert exc.value.code == IPCErrorCodes.ATTEMPT_FENCED
             assert exc.value.retryable is False
         finally:
-            server.close()
-            await server.wait_closed()
+            await _stop_fake_server(server)
 
     asyncio.run(run())
 
@@ -317,9 +272,7 @@ def test_subprocess_client_accepts_attempt_and_deadline_kwargs():
     # The subprocess rollback adapter accepts fencing arguments for signature
     # compatibility; it is single-shot and does not use them for transport.
     async def run():
-        client = SubprocessRuntimeClient(
-            command=["python", "-c", "import sys; sys.exit(0)"]
-        )
+        client = SubprocessRuntimeClient(command=["python", "-c", "import sys; sys.exit(0)"])
         with pytest.raises(RuntimeContractError):
             await client.infer(
                 _runtime_request(),
@@ -330,10 +283,3 @@ def test_subprocess_client_accepts_attempt_and_deadline_kwargs():
             )
 
     asyncio.run(run())
-
-
-def _socket_path(_unused):
-    import tempfile
-    import os
-
-    return os.path.join(tempfile.gettempdir(), f"crystal-fake-{os.getpid()}-{time.time_ns()}.sock")

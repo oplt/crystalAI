@@ -42,6 +42,47 @@ FIXTURES = ROOT / "tests/fixtures/crystal/onnx_v1"
 COMMAND = str(ROOT / "services/crystal-runtime/.venv/bin/crystal-runtime")
 
 
+def _measurement_stage(calibration: dict, value: float, method: str) -> dict:
+    calibration_id = calibration["calibration_version_id"]
+    calibration_checksum = calibration["calibration_checksum"]
+    return {
+        "provider": "measurement",
+        "model_version_id": "version",
+        "model_version": "fixture-v1",
+        "model_checksum": None,
+        "calibration_version_id": calibration_id,
+        "calibration_checksum": calibration_checksum,
+        "detections": [
+            {
+                "class_id": 0,
+                "class_name": "measurement",
+                "confidence": 1.0,
+                "bbox": [0.0, 0.0, 10.0, 10.0],
+                "measurements": {
+                    method: value,
+                    f"{method}_uncertainty": 0.1,
+                    f"{method}_coverage_probability": 0.95,
+                },
+            }
+        ],
+        "measurements": [
+            {
+                "method": method,
+                "value": value,
+                "unit": "mm",
+                "uncertainty": 0.1,
+                "coverage_probability": 0.95,
+                "points_px": [[0.0, 0.0], [10.0, 0.0]],
+                "roi": [0.0, 0.0, 10.0, 10.0],
+                "calibration_version_id": calibration_id,
+                "calibration_version": calibration["version"],
+                "calibration_checksum": calibration_checksum,
+                "station_id": "station-1",
+            }
+        ],
+    }
+
+
 @pytest_asyncio.fixture
 async def database():
     url = os.environ.get("CRYSTAL_ACCURACY_TEST_DATABASE_URL")
@@ -212,24 +253,8 @@ async def test_advanced_result_persists_explicit_stage_lineage(database):
         },
     ]
     stage_results = [
-        {
-            "provider": "measurement",
-            "model_version_id": "version",
-            "model_version": "fixture-v1",
-            "model_checksum": None,
-            "calibration_version_id": calibrations[0]["calibration_version_id"],
-            "calibration_checksum": calibrations[0]["calibration_checksum"],
-            "measurements": [{"method": "edge", "value": 1.0}],
-        },
-        {
-            "provider": "measurement",
-            "model_version_id": "version",
-            "model_version": "fixture-v1",
-            "model_checksum": None,
-            "calibration_version_id": calibrations[1]["calibration_version_id"],
-            "calibration_checksum": calibrations[1]["calibration_checksum"],
-            "measurements": [{"method": "width", "value": 2.0}],
-        },
+        _measurement_stage(calibrations[0], 1.0, "edge_length"),
+        _measurement_stage(calibrations[1], 2.0, "point_distance"),
     ]
     # The primary model checksum is server-owned and is filled from the persisted
     # inspection when the admitted manifest is built.
@@ -317,13 +342,16 @@ async def test_invalid_stage_lineage_never_persists_pass(database):
                 rule_results_json=[],
                 stage_results_json=[
                     {
-                        "provider": "measurement",
-                        "model_version_id": "version",
-                        "model_version": "fixture-v1",
+                        **_measurement_stage(
+                            {
+                                "calibration_version_id": "calibration-v3",
+                                "calibration_checksum": "d" * 64,
+                                "version": "3",
+                            },
+                            1.0,
+                            "edge_length",
+                        ),
                         "model_checksum": inspection.model_checksum,
-                        "calibration_version_id": "calibration-v3",
-                        "calibration_checksum": "d" * 64,
-                        "measurements": [{"method": "edge", "value": 1.0}],
                     }
                 ],
                 lineage_json={},

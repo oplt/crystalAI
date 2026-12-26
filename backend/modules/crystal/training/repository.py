@@ -45,15 +45,22 @@ def _same_attempt(
     job_id: str,
     lease_owner: str | None,
     attempt_count: int,
+    *,
+    now: datetime | None = None,
+    require_live_lease: bool = True,
 ):
     """Match the authoritative row, including its current attempt generation."""
-    return (
+    cutoff = now or datetime.now(UTC)
+    predicates = (
         CrystalTrainingJob.workspace_id == CRYSTAL_WORKSPACE_ID,
         CrystalTrainingJob.id == job_id,
         CrystalTrainingJob.lease_owner == lease_owner,
         CrystalTrainingJob.attempt_count == attempt_count,
         CrystalTrainingJob.status == TrainingStatus.RUNNING.value,
     )
+    if require_live_lease:
+        predicates += (CrystalTrainingJob.lease_expires_at > cutoff,)
+    return predicates
 
 
 def _clear_lease_values() -> dict[str, Any]:
@@ -164,10 +171,9 @@ async def heartbeat_job(
     cutoff = now or datetime.now(UTC)
     statement = (
         update(CrystalTrainingJob)
-        .where(*_same_attempt(job_id, lease_owner, attempt_count))
+        .where(*_same_attempt(job_id, lease_owner, attempt_count, now=cutoff))
         .where(
             CrystalTrainingJob.cancel_requested.is_(False),
-            CrystalTrainingJob.lease_expires_at > cutoff,
         )
         .values(
             heartbeat_at=cutoff,
@@ -191,11 +197,11 @@ async def is_attempt_active(
     attempt_count: int,
 ) -> bool:
     """Return whether the exact generation is still running and uncancelled."""
+    cutoff = datetime.now(UTC)
     result = await db.execute(
         select(CrystalTrainingJob.id).where(
-            *_same_attempt(job_id, lease_owner, attempt_count),
+            *_same_attempt(job_id, lease_owner, attempt_count, now=cutoff),
             CrystalTrainingJob.cancel_requested.is_(False),
-            CrystalTrainingJob.lease_expires_at.is_not(None),
         )
     )
     return result.scalar_one_or_none() == job_id
@@ -214,9 +220,10 @@ async def finalize_waiting_import(  # noqa: PLR0913
     export_checksum: str | None,
     commit: bool = True,
 ) -> bool:
+    cutoff = datetime.now(UTC)
     statement = (
         update(CrystalTrainingJob)
-        .where(*_same_attempt(job_id, lease_owner, attempt_count))
+        .where(*_same_attempt(job_id, lease_owner, attempt_count, now=cutoff))
         .where(CrystalTrainingJob.cancel_requested.is_(False))
         .values(
             status=TrainingStatus.WAITING_IMPORT.value,
@@ -296,7 +303,7 @@ async def finalize_success(  # noqa: PLR0913
     now = datetime.now(UTC)
     statement = (
         update(CrystalTrainingJob)
-        .where(*_same_attempt(job_id, lease_owner, attempt_count))
+        .where(*_same_attempt(job_id, lease_owner, attempt_count, now=now))
         .where(CrystalTrainingJob.cancel_requested.is_(False))
         .values(
             model_id=model_id,
@@ -332,7 +339,7 @@ async def finalize_cancelled(
     now = datetime.now(UTC)
     statement = (
         update(CrystalTrainingJob)
-        .where(*_same_attempt(job_id, lease_owner, attempt_count))
+        .where(*_same_attempt(job_id, lease_owner, attempt_count, now=now))
         .where(CrystalTrainingJob.cancel_requested.is_(True))
         .values(
             status=TrainingStatus.CANCELLED.value,
@@ -366,6 +373,7 @@ async def finalize_failure(
                     CrystalTrainingJob.cancel_requested,
                     CrystalTrainingJob.lease_owner,
                     CrystalTrainingJob.attempt_count,
+                    CrystalTrainingJob.lease_expires_at,
                 )
                 .where(
                     CrystalTrainingJob.workspace_id == CRYSTAL_WORKSPACE_ID,
@@ -379,6 +387,8 @@ async def finalize_failure(
             or row.status != TrainingStatus.RUNNING.value
             or row.lease_owner != lease_owner
             or row.attempt_count != attempt_count
+            or row.lease_expires_at is None
+            or row.lease_expires_at <= cutoff
         ):
             await db.rollback()
             return "stale"
@@ -386,7 +396,7 @@ async def finalize_failure(
         if row.cancel_requested:
             result = await db.execute(
                 update(CrystalTrainingJob)
-                .where(*_same_attempt(job_id, lease_owner, attempt_count))
+                .where(*_same_attempt(job_id, lease_owner, attempt_count, now=cutoff))
                 .values(
                     status=TrainingStatus.CANCELLED.value,
                     error_message=None,
@@ -400,7 +410,7 @@ async def finalize_failure(
         if attempt_count >= MAX_TRAINING_ATTEMPTS:
             result = await db.execute(
                 update(CrystalTrainingJob)
-                .where(*_same_attempt(job_id, lease_owner, attempt_count))
+                .where(*_same_attempt(job_id, lease_owner, attempt_count, now=cutoff))
                 .values(
                     status=TrainingStatus.FAILED.value,
                     error_message="Maximum training attempts exceeded.",
@@ -413,7 +423,7 @@ async def finalize_failure(
 
         result = await db.execute(
             update(CrystalTrainingJob)
-            .where(*_same_attempt(job_id, lease_owner, attempt_count))
+            .where(*_same_attempt(job_id, lease_owner, attempt_count, now=cutoff))
             .values(
                 status=TrainingStatus.QUEUED.value,
                 error_message=error_message,
@@ -521,7 +531,13 @@ async def recover_stale_jobs(
             job_id = job.id
             attempt_count = job.attempt_count
             predicates = (
-                *_same_attempt(job_id, job.lease_owner, attempt_count),
+                *_same_attempt(
+                    job_id,
+                    job.lease_owner,
+                    attempt_count,
+                    now=cutoff,
+                    require_live_lease=False,
+                ),
                 CrystalTrainingJob.lease_expires_at <= cutoff,
             )
             if job.cancel_requested:

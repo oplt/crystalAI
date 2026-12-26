@@ -1,9 +1,10 @@
 """Workspace-scoped persistence for industrial integrations and deliveries."""
 
+import hashlib
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.modules.crystal.integrations.models import (
@@ -19,6 +20,11 @@ DELIVERY_LIST_LIMIT = 100
 PENDING_DELIVERY_LIMIT = 100
 
 
+def delivery_key_for(integration_id: str, sequence_id: str) -> str:
+    canonical = f"industrial-delivery:{integration_id}:{sequence_id}"
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 class IndustrialRepository:
     """Database operations for industrial integration use cases."""
 
@@ -28,15 +34,12 @@ class IndustrialRepository:
     # Integrations ------------------------------------------------------
 
     async def list_integrations(self) -> list[CrystalIndustrialIntegration]:
-        stmt = (
-            workspace_select(CrystalIndustrialIntegration)
-            .order_by(CrystalIndustrialIntegration.created_at.desc())
+        stmt = workspace_select(CrystalIndustrialIntegration).order_by(
+            CrystalIndustrialIntegration.created_at.desc()
         )
         return list((await self.db.execute(stmt)).scalars().all())
 
-    async def get_integration(
-        self, integration_id: str
-    ) -> CrystalIndustrialIntegration | None:
+    async def get_integration(self, integration_id: str) -> CrystalIndustrialIntegration | None:
         stmt = workspace_select(CrystalIndustrialIntegration).where(
             CrystalIndustrialIntegration.id == integration_id
         )
@@ -77,9 +80,7 @@ class IndustrialRepository:
         )
         return await self.db.scalar(stmt)
 
-    async def find_inspection_trigger(
-        self, inspection_id: str
-    ) -> CrystalIndustrialTrigger | None:
+    async def find_inspection_trigger(self, inspection_id: str) -> CrystalIndustrialTrigger | None:
         stmt = workspace_select(CrystalIndustrialTrigger).where(
             CrystalIndustrialTrigger.inspection_id == inspection_id
         )
@@ -128,15 +129,19 @@ class IndustrialRepository:
         self, *, integration_id: str, sequence_id: str, for_update: bool = False
     ) -> CrystalIndustrialDelivery | None:
         stmt = (
-            select(CrystalIndustrialDelivery)
+            workspace_select(CrystalIndustrialDelivery)
             .join(
                 CrystalIndustrialTrigger,
                 CrystalIndustrialTrigger.id == CrystalIndustrialDelivery.trigger_id,
             )
             .where(
                 CrystalIndustrialTrigger.integration_id == integration_id,
-                CrystalIndustrialDelivery.delivery_key
-                == f"{integration_id}:{sequence_id}",
+                CrystalIndustrialDelivery.delivery_key.in_(
+                    (
+                        delivery_key_for(integration_id, sequence_id),
+                        f"{integration_id}:{sequence_id}",
+                    )
+                ),
             )
         )
         if for_update:
@@ -154,14 +159,14 @@ class IndustrialRepository:
         if delivery is None:
             delivery = CrystalIndustrialDelivery(
                 trigger_id=trigger.id,
-                delivery_key=f"{trigger.integration_id}:{trigger.sequence_id}",
+                delivery_key=delivery_key_for(trigger.integration_id, trigger.sequence_id),
                 payload_json=payload,
             )
             self.db.add(delivery)
             await self.db.flush()
             return delivery
-        delivery.payload_json = payload
         if reset_pending and delivery.payload_json != payload:
+            delivery.payload_json = payload
             delivery.status = IndustrialDeliveryStatus.PENDING.value
             delivery.delivered_at = None
             delivery.broker_acked_at = None
@@ -171,9 +176,7 @@ class IndustrialRepository:
         await self.db.flush()
         return delivery
 
-    async def add_delivery(
-        self, delivery: CrystalIndustrialDelivery
-    ) -> CrystalIndustrialDelivery:
+    async def add_delivery(self, delivery: CrystalIndustrialDelivery) -> CrystalIndustrialDelivery:
         self.db.add(delivery)
         await self.db.flush()
         return delivery
@@ -204,11 +207,13 @@ class IndustrialRepository:
             )
             .where(
                 CrystalIndustrialTrigger.integration_id == integration_id,
-                CrystalIndustrialDelivery.status.in_(
-                    {
-                        IndustrialDeliveryStatus.PENDING.value,
-                        IndustrialDeliveryStatus.FAILED.value,
-                    }
+                CrystalIndustrialDelivery.status == IndustrialDeliveryStatus.PENDING.value,
+                CrystalIndustrialDelivery.payload_json["status"]
+                .as_string()
+                .in_(("completed", "failed")),
+                or_(
+                    CrystalIndustrialDelivery.next_attempt_at.is_(None),
+                    CrystalIndustrialDelivery.next_attempt_at <= datetime.now(UTC),
                 ),
             )
             .order_by(CrystalIndustrialDelivery.created_at.asc())
@@ -233,6 +238,9 @@ class IndustrialRepository:
                         IndustrialDeliveryStatus.FAILED.value,
                     }
                 ),
+                CrystalIndustrialDelivery.payload_json["status"]
+                .as_string()
+                .in_(("completed", "failed")),
             )
             .order_by(CrystalIndustrialDelivery.created_at.asc())
             .limit(max(1, min(limit, PENDING_DELIVERY_LIMIT)))
@@ -242,5 +250,7 @@ class IndustrialRepository:
         now = datetime.now(UTC)
         for item in items:
             item.status = IndustrialDeliveryStatus.PENDING.value
+            item.attempt_count = 0
             item.next_attempt_at = now
+            item.last_error = None
         return items

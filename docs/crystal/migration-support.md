@@ -2,23 +2,23 @@
 
 ## Supported chain
 
-The current supported migration chain is additive and has exactly one head:
+The active migration graph is additive and has exactly one head,
+`d1c7f9a3b602`. Existing databases are supported only when Alembic reports a
+revision in this active graph and the schema has not been manually rewritten or
+stamped outside a reviewed migration.
 
-1. `505f8e3a40c9` - current fresh database baseline.
-2. `8a1c2d3e4f5a` - adds explicit inspection stage-lineage JSON fields.
+The graph starts at `505f8e3a40c9` and proceeds through
+`8a1c2d3e4f5a`, `9b2d4e6f8a0c`, `e7a91c4d2f60`, and
+`a6c8e1f3b205`. From there, `c2d5e9a1f7b3` and
+`c4d8e2f1a903` are additive branches that merge at `f1a7c3e9b2d4`;
+the merged graph continues through `b4e1c7a93f20` and `c8f2a4d6b901` to the
+current head.
 
-An existing database is supported only when Alembic reports one of these revisions
-and the database has not been manually rewritten or stamped outside a reviewed
-migration.
-
-`505f8e3a40c9` already includes:
-
-- calibration tables, indexes and the calibration scope unique constraint
-- stage and lineage fields used by inspections
-- training job lease, heartbeat, snapshot, evaluation and dependency fields
-- training outbox fields and indexes
-
-It does not add duplicate columns for these features.
+The initial revision already defines calibration tables, inspection lineage,
+training lease/snapshot/evaluation fields and the training outbox. Later
+revisions add industrial dispatch, analytics, tracking, robotics state and
+versioned recipe checksums. Do not add duplicate columns or rewrite applied
+revisions to reconcile this history.
 
 ## Unsupported historical revisions
 
@@ -43,10 +43,10 @@ revision.
 For a supported database:
 
 1. Take and verify a PostgreSQL backup.
-2. Confirm `alembic current` is `505f8e3a40c9` or `8a1c2d3e4f5a`.
+2. Confirm `alembic current` is a revision in the active graph above.
 3. Run `alembic upgrade head` in a maintenance window.
-4. Run `alembic check` and verify calibration, inspection-result, training-job
-   and training-outbox constraints and indexes.
+4. Run `alembic check` and verify calibration, inspection, training, dispatch,
+   tracking and robotics constraints and indexes.
 
 For an unsupported historical revision:
 

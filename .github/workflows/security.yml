@@ -30,8 +30,19 @@ jobs:
       - name: Export the locked dependency graph
         run: uv export --locked --all-extras --no-emit-project --output-file /tmp/crystalai-requirements.txt >/dev/null
         working-directory: backend
-      - name: Audit Python dependencies
-        run: uv run pip-audit --strict --cache-dir /tmp/crystalai-pip-audit-cache --requirement /tmp/crystalai-requirements.txt
+      - name: Export isolated training dependency graph
+        run: uv export --locked --no-dev --no-emit-project --emit-index-url --output-file /tmp/crystalai-training-requirements.txt >/dev/null
+        working-directory: services/crystal-training
+      - name: Audit backend and isolated training dependencies
+        run: |
+          set +e
+          uv run pip-audit --strict --cache-dir /tmp/crystalai-pip-audit-cache --requirement /tmp/crystalai-requirements.txt
+          backend_status=$?
+          uv run pip-audit --strict --disable-pip --no-deps --vulnerability-service osv --cache-dir /tmp/crystalai-training-pip-audit-cache --requirement /tmp/crystalai-training-requirements.txt
+          training_status=$?
+          if [ "$backend_status" -ne 0 ] || [ "$training_status" -ne 0 ]; then
+            exit 1
+          fi
         working-directory: backend
 
   secrets:

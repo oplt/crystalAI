@@ -130,7 +130,16 @@ class StageExecutor:
         self, image, stage: StageManifest, manifest: StageExecutionManifest
     ) -> StageRunResult:
         calibration = self._calibration(stage)
-        request = MeasurementRequest.model_validate(stage.request)
+        request = MeasurementRequest.model_validate(
+            {
+                **stage.request,
+                "calibration_version_id": calibration.calibration_version_id,
+                "calibration_checksum": calibration.checksum,
+                "station_id": calibration.station_id,
+                "camera_id": calibration.camera_id,
+                "lens_id": calibration.lens_id,
+            }
+        )
         output = DimensionalMeasurementProvider().measure(
             image, request=request, calibration=calibration
         )

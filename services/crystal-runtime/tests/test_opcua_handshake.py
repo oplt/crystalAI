@@ -71,6 +71,8 @@ def _make_config(
 def test_security_rejects_insecure_and_anonymous_by_default(tmp_path: Path) -> None:
     with pytest.raises(ValidationError, match="allow_insecure_simulation"):
         OpcUaSecurityConfig(security_policy="None", security_mode="None")
+    with pytest.raises(ValidationError, match="both be secure"):
+        OpcUaSecurityConfig(security_policy="None", security_mode="SignAndEncrypt")
 
     with pytest.raises(ValidationError, match="certificate_path"):
         OpcUaSecurityConfig(
@@ -93,6 +95,19 @@ def test_security_rejects_insecure_and_anonymous_by_default(tmp_path: Path) -> N
             certificate_path=cert,
             private_key_path=key,
             server_certificate_path=server_cert,
+        )
+
+    trusted_directory = tmp_path / "trusted"
+    trusted_directory.mkdir()
+    with pytest.raises(ValidationError, match="not implemented"):
+        OpcUaSecurityConfig(
+            security_policy="Basic256Sha256",
+            security_mode="SignAndEncrypt",
+            username="op",
+            password="secret",
+            certificate_path=cert,
+            private_key_path=key,
+            trusted_certificates_dir=trusted_directory,
         )
 
 
@@ -159,6 +174,12 @@ def test_state_machine_duplicate_epoch_reset_and_late_ack() -> None:
     assert sm.state == HandshakeState.READY
 
     # PLC restart / epoch reset clears correlation and accepts new sequence 1.
+    assert sm.handle_trigger(epoch=1, sequence=0, product_id="p-old", now=11.0) == (
+        TriggerOutcome.OUT_OF_ORDER
+    )
+    assert sm.handle_trigger(epoch=1, sequence=1, product_id="different-product", now=11.0) == (
+        TriggerOutcome.PRODUCT_MISMATCH
+    )
     assert sm.handle_trigger(epoch=2, sequence=1, product_id="p-r1", now=11.1) == (
         TriggerOutcome.EPOCH_RESET_ACCEPTED
     )
@@ -267,7 +288,12 @@ def test_full_trace_trigger_frame_decision_ack_over_live_opcua() -> None:
             assert record["epoch"] == telemetry["epoch"]
 
             assert sim.nodes is not None
-            raw_result = await sim.nodes.result.read_value()
+            deadline = asyncio.get_running_loop().time() + 2.0
+            raw_result = ""
+            while not raw_result and asyncio.get_running_loop().time() < deadline:
+                raw_result = await sim.nodes.result.read_value()
+                if not raw_result:
+                    await asyncio.sleep(0.02)
             envelope = json.loads(raw_result)
             assert envelope["product_id"] == telemetry["product_id"]
             assert envelope["sequence"] == telemetry["sequence"]

@@ -1,6 +1,7 @@
 """Bounded, validated runtime stage manifests and lineage contracts."""
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Literal
 
@@ -8,12 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from crystal_runtime.calibration import CalibrationSnapshot
 from crystal_runtime.contracts import Detection
-from crystal_runtime.providers.measurement import MeasurementResult
+from crystal_runtime.providers.measurement import MeasurementRequest, MeasurementResult
 from crystal_runtime.providers.ocr import OCRResult
 
 MAX_STAGES = 20
 MAX_ARTIFACTS_PER_STAGE = 4
 MAX_STAGE_JSON_BYTES = 64 * 1024
+_OCR_LANGUAGE = re.compile(r"^[A-Za-z0-9_+-]+$")
 
 
 def _bounded_json(value: dict[str, Any]) -> dict[str, Any]:
@@ -64,6 +66,18 @@ class StageArtifact(BaseModel):
         return value
 
 
+class OCRStageOptions(BaseModel):
+    """Recipe-safe OCR settings; executable selection stays runtime-owned."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    language: str = Field(default="eng", min_length=1, max_length=64, pattern=_OCR_LANGUAGE.pattern)
+    timeout_seconds: float = Field(default=10.0, gt=0, le=60, allow_inf_nan=False)
+    confidence_threshold: float = Field(default=0.6, ge=0, le=1, allow_inf_nan=False)
+    max_image_bytes: int = Field(default=10 * 1024 * 1024, gt=0, le=50 * 1024 * 1024)
+    max_output_bytes: int = Field(default=4 * 1024 * 1024, gt=0, le=16 * 1024 * 1024)
+
+
 class StageManifest(BaseModel):
     """One provider stage with explicit artifacts, calibration, and options."""
 
@@ -102,16 +116,34 @@ class StageManifest(BaseModel):
         if self.provider in {"anomaly", "segmentation"}:
             if len(self.artifacts) != 1 or self.signature is None:
                 raise ValueError(f"{self.provider} requires one artifact and a tensor signature.")
-            if self.calibration is not None:
-                raise ValueError(f"{self.provider} does not accept calibration.")
+            if self.calibration is not None or self.request or self.options:
+                raise ValueError(
+                    f"{self.provider} does not accept calibration, request, or options."
+                )
         elif self.provider == "measurement":
             if self.artifacts or self.calibration is None or not self.request:
                 raise ValueError("Measurement requires calibration and a measurement request.")
-            if self.signature is not None:
-                raise ValueError("Measurement does not accept a tensor signature.")
+            if self.signature is not None or self.options:
+                raise ValueError("Measurement does not accept a tensor signature or options.")
+            try:
+                MeasurementRequest.model_validate(
+                    {
+                        **self.request,
+                        "calibration_version_id": "resolved",
+                        "calibration_checksum": "0" * 64,
+                        "station_id": "resolved",
+                        "camera_id": "resolved",
+                        "lens_id": "resolved",
+                    }
+                )
+            except ValueError as exc:
+                raise ValueError("Measurement request is invalid.") from exc
         else:
             if self.artifacts or self.calibration is not None or self.signature is not None:
                 raise ValueError("OCR requires only bounded engine options.")
+            if self.request:
+                raise ValueError("OCR does not accept a measurement request.")
+            OCRStageOptions.model_validate(self.options)
         return self
 
 
@@ -206,6 +238,7 @@ def manifest_from_recipe(recipe: Any) -> StageExecutionManifest:
 
 __all__ = [
     "CalibrationReference",
+    "OCRStageOptions",
     "StageArtifact",
     "StageExecutionManifest",
     "StageExecutionResult",

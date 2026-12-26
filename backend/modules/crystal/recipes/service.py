@@ -1,3 +1,4 @@
+import hmac
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
@@ -6,10 +7,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.audit import AuditRepository
+from backend.modules.crystal.calibration import service as calibration_service
 from backend.modules.crystal.model_registry.models import ModelVersionStatus
 from backend.modules.crystal.model_registry.repository import get_version
 from backend.modules.crystal.permissions import authorize_crystal_operator
-from backend.modules.crystal.recipes.checksum import recipe_version_checksum
+from backend.modules.crystal.recipes.checksum import (
+    CHECKSUM_FORMAT_VERSION,
+    recipe_version_checksum,
+)
 from backend.modules.crystal.recipes.eligibility import validate_recipe_eligibility
 from backend.modules.crystal.recipes.models import (
     CrystalDeployment,
@@ -29,6 +34,59 @@ def _require_available_stages(stages: list) -> None:
         validate_available_stages(stages)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+async def _resolve_immutable_stage_references(db: AsyncSession, stages: list[dict]) -> list[dict]:
+    """Replace client claims with approved artifact and calibration digests."""
+    for stage in stages:
+        provider = stage["provider"]
+        if provider in {"anomaly", "segmentation"}:
+            artifact = stage["artifacts"][0]
+            version = await get_version(db, artifact["model_version_id"])
+            if version is None or version.status != ModelVersionStatus.APPROVED.value:
+                raise HTTPException(status_code=409, detail="Stage artifact is not approved.")
+            if not hmac.compare_digest(artifact["checksum"], version.checksum):
+                raise HTTPException(
+                    status_code=409, detail="Stage artifact checksum does not match its record."
+                )
+            if artifact.get("model_version") not in {None, version.version}:
+                raise HTTPException(
+                    status_code=409, detail="Stage artifact version does not match its record."
+                )
+            artifact["checksum"] = version.checksum
+            artifact["model_version"] = version.version
+            artifact["task"] = provider
+        elif provider == "measurement":
+            reference = stage["calibration"]
+            record = await calibration_service.get_approved_calibration_record(
+                db, calibration_id=reference["calibration_version_id"]
+            )
+            supplied_checksum = reference.get("calibration_checksum")
+            if supplied_checksum is not None and not hmac.compare_digest(
+                supplied_checksum, record.checksum
+            ):
+                raise HTTPException(
+                    status_code=409, detail="Calibration checksum does not match its record."
+                )
+            for field in ("station_id", "camera_id", "lens_id"):
+                supplied_value = reference.get(field)
+                if supplied_value is not None and supplied_value != getattr(record, field):
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"Calibration {field} does not match its approved record.",
+                    )
+            stage["calibration"] = {
+                key: value
+                for key, value in {
+                    "calibration_version_id": record.id,
+                    "calibration_checksum": record.checksum,
+                    "station_id": record.station_id,
+                    "camera_id": record.camera_id,
+                    "lens_id": record.lens_id,
+                }.items()
+                if value is not None
+            }
+    return stages
 
 
 async def list_recipes(db: AsyncSession, *, user_id: str) -> list[CrystalRecipe]:
@@ -126,19 +184,25 @@ async def create_version(  # noqa: PLR0913
         normalized_stages = validate_available_stages(stages or [])
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    normalized_stages = await _resolve_immutable_stage_references(db, normalized_stages)
     normalized_rules = [
         rule.model_dump(mode="json") if hasattr(rule, "model_dump") else dict(rule)
         for rule in rules
     ]
-    checksum = recipe_version_checksum(
-        model_version_id=model_version_id,
-        preprocessing=preprocessing,
-        regions=regions,
-        rules=normalized_rules,
-        timeout=timeout_settings,
-        evidence=evidence_retention,
-        stages=normalized_stages,
-    )
+    try:
+        checksum = recipe_version_checksum(
+            model_version_id=model_version_id,
+            preprocessing=preprocessing,
+            regions=regions,
+            rules=normalized_rules,
+            timeout=timeout_settings,
+            evidence=evidence_retention,
+            stages=normalized_stages,
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=422, detail="Recipe contains invalid checksum data."
+        ) from exc
     entity = CrystalRecipeVersion(
         recipe_id=recipe_id,
         version=version,
@@ -150,6 +214,7 @@ async def create_version(  # noqa: PLR0913
         evidence_retention_json=evidence_retention,
         stages_json=normalized_stages,
         checksum=checksum,
+        checksum_version=CHECKSUM_FORMAT_VERSION,
         created_by_id=user_id,
     )
     # Drafts may be edited while runtime policies are being developed. The

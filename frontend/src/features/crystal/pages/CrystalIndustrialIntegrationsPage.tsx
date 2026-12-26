@@ -58,6 +58,28 @@ function integrationState(item: CrystalIndustrialIntegration): {
     return { label: item.status, variant: "outline", detail: "HTTPS webhook configured." };
 }
 
+function booleanCapabilityDetail(value: unknown, whenTrue: string, whenFalse: string): string | null {
+    return typeof value === "boolean" ? (value ? whenTrue : whenFalse) : null;
+}
+
+function stringCapabilityDetail(value: unknown, prefix: string): string | null {
+    return typeof value === "string" ? `${prefix}${value}` : null;
+}
+
+function observedCapabilityDetail(item: CrystalIndustrialIntegration): string | null {
+    const capability = item.capability_json;
+    if (!capability) return null;
+    const detail = capability.failure_detail ?? capability.detail;
+    const details = [
+        booleanCapabilityDetail(capability.connected, "connected", "disconnected"),
+        booleanCapabilityDetail(capability.heartbeat, "heartbeat observed", "heartbeat not observed"),
+        stringCapabilityDetail(capability.reported_by, "reported by "),
+        stringCapabilityDetail(capability.error_type, "error type: "),
+        stringCapabilityDetail(detail, ""),
+    ].filter((value): value is string => value !== null);
+    return details.length > 0 ? details.join(" - ") : null;
+}
+
 export default function CrystalIndustrialIntegrationsPage() {
     const integrations = useQuery({
         queryKey: queryKeys.crystal.industrial,
@@ -95,6 +117,7 @@ export default function CrystalIndustrialIntegrationsPage() {
                         items={integrations.data ?? []}
                         render={(item) => {
                             const state = integrationState(item);
+                            const capabilityDetail = observedCapabilityDetail(item);
                             return (
                                 <div className="space-y-2">
                                     <div className="flex flex-wrap items-center gap-2">
@@ -103,7 +126,12 @@ export default function CrystalIndustrialIntegrationsPage() {
                                         <Badge variant={state.variant}>{state.label}</Badge>
                                     </div>
                                     <p className="text-xs text-muted-foreground">{state.detail}</p>
-                                    {item.last_error && item.protocol === "webhook" ? (
+                                    {capabilityDetail ? (
+                                        <p className="text-xs text-muted-foreground">
+                                            Observed connector: {capabilityDetail}
+                                        </p>
+                                    ) : null}
+                                    {item.last_error ? (
                                         <p className="text-sm text-destructive">{item.last_error}</p>
                                     ) : null}
                                     {item.protocol === "webhook" ? (

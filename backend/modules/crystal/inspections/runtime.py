@@ -43,6 +43,7 @@ IPC_MAX_FRAME_BYTES = 64 * 1024 * 1024
 IPC_FRAME_HEADER = "!I"
 DEFAULT_PERSISTENT_SOCKET = "/tmp/crystal-runtime.sock"
 
+
 class IPCInferenceRequest(BaseModel):
     """Versioned inference request carried over the local IPC channel."""
 
@@ -102,6 +103,7 @@ class IPCErrorCodes:
     SESSION_LOAD_FAILED = "SESSION_LOAD_FAILED"
     PROVIDER_DEVICE_UNSUPPORTED = "PROVIDER_DEVICE_UNSUPPORTED"
     RUNTIME_TIMEOUT = "RUNTIME_TIMEOUT"
+    RUNTIME_UNAVAILABLE = "RUNTIME_UNAVAILABLE"
     INFERENCE_FAILED = "INFERENCE_FAILED"
     CONTRACT_INVALID = "CONTRACT_INVALID"
 
@@ -377,6 +379,12 @@ class SubprocessRuntimeClient:
                 != request.model_version_id
             ):
                 raise ValueError("Runtime model version mismatch")
+            lineage = payload.get("lineage", {})
+            if not isinstance(lineage, dict):
+                raise ValueError("Runtime lineage must be an object")
+            lineage = dict(lineage)
+            if "provider" not in lineage and isinstance(payload.get("provider"), str):
+                lineage["provider"] = payload["provider"]
             return RuntimeInferenceResponse(
                 contract_version=payload["contract_version"],
                 inspection_id=payload["inspection_id"],
@@ -389,7 +397,7 @@ class SubprocessRuntimeClient:
                 rule_evaluation=payload["rule_evaluation"],
                 error_message=payload.get("error_message"),
                 stage_results=payload.get("stage_results", []),
-                lineage=payload.get("lineage", {}),
+                lineage=lineage,
             )
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise RuntimeContractError(
@@ -544,7 +552,9 @@ class PersistentRuntimeClient:
                 ) from exc
 
             if response.error_code:
-                code, retryable = _ipc_error_to_contract(response.error_code, response.error_message or "")
+                code, retryable = _ipc_error_to_contract(
+                    response.error_code, response.error_message or ""
+                )
                 if response.error_code == IPCErrorCodes.ATTEMPT_FENCED or not response.accepted:
                     retryable = False
                 raise RuntimeContractError(

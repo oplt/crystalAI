@@ -2,9 +2,11 @@
 
 import hmac
 import re
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Any, NoReturn
 
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
@@ -20,7 +22,7 @@ from backend.modules.crystal.model_registry.schemas import (
     parse_model_inference_metadata,
 )
 from backend.modules.crystal.recipes.checksum import (
-    is_versioned_recipe_checksum,
+    CHECKSUM_FORMAT_VERSION,
     recipe_version_checksum,
 )
 from backend.modules.crystal.recipes.models import CrystalRecipe, CrystalRecipeVersion, RecipeStatus
@@ -34,9 +36,15 @@ from backend.modules.crystal.stations.models import CrystalStation
 _CHECKSUM = re.compile(r"^[0-9a-f]{64}$")
 _STAGE_TASK = {"anomaly": "anomaly", "segmentation": "segmentation"}
 _SUPPORTED_ENGINES = frozenset({"anomaly", "segmentation", "measurement", "ocr"})
+_RUNTIME_ENGINE_BY_STAGE = {
+    "anomaly": "onnx",
+    "segmentation": "onnx",
+    "measurement": "measurement",
+    "ocr": "ocr",
+}
 
 
-def _reject(message: str) -> None:
+def _reject(message: str) -> NoReturn:
     raise HTTPException(status_code=409, detail=message)
 
 
@@ -53,8 +61,11 @@ def _check_runtime_policy(version: CrystalRecipeVersion) -> None:
 
 def _recipe_checksum(version: CrystalRecipeVersion) -> str:
     stored = getattr(version, "checksum", None)
-    if not is_versioned_recipe_checksum(str(stored or "")):
+    checksum_version = getattr(version, "checksum_version", 1)
+    if checksum_version in {None, 0, 1}:
         return str(stored or "")
+    if checksum_version != CHECKSUM_FORMAT_VERSION:
+        _reject("Recipe checksum format version is not supported.")
     return recipe_version_checksum(
         model_version_id=version.model_version_id,
         preprocessing=getattr(version, "preprocessing_json", None) or {},
@@ -71,9 +82,13 @@ def _validate_recipe_identity(
 ) -> None:
     if enforce_runtime_policy:
         _check_runtime_policy(version)
+    try:
+        expected_checksum = _recipe_checksum(version)
+    except (TypeError, ValueError, ValidationError):
+        _reject("Recipe version checksum cannot be validated; recipe content is invalid.")
     if not hmac.compare_digest(
         str(getattr(version, "checksum", "") or ""),
-        _recipe_checksum(version),
+        expected_checksum,
     ):
         _reject("Recipe version content no longer matches its immutable checksum.")
 
@@ -186,6 +201,46 @@ async def _validate_stage_artifact(db: AsyncSession, stage: dict[str, Any], *, l
         _reject("Stage signature does not match the artifact validation evidence.")
 
 
+async def _validate_worker_engine_availability(
+    db: AsyncSession,
+    *,
+    required_engines: set[str],
+    station_id: str,
+    camera_id: str | None,
+    lock: bool,
+) -> None:
+    if not required_engines:
+        return
+    statement = workspace_select(CrystalCamera).where(CrystalCamera.station_id == station_id)
+    if camera_id is not None:
+        statement = statement.where(CrystalCamera.id == camera_id)
+    if lock:
+        statement = statement.with_for_update()
+    cameras = list((await db.execute(statement)).scalars().all())
+    stale_after = timedelta(seconds=getattr(settings, "CRYSTAL_CAMERA_HEALTH_STALE_SECONDS", 120))
+    now = datetime.now(UTC)
+    for camera in cameras:
+        heartbeat_at = camera.last_heartbeat_at
+        if heartbeat_at is None:
+            continue
+        if heartbeat_at.tzinfo is None:
+            heartbeat_at = heartbeat_at.replace(tzinfo=UTC)
+        if now - heartbeat_at.astimezone(UTC) > stale_after:
+            continue
+        capabilities = (camera.health_json or {}).get("engine_capabilities", {})
+        if all(
+            isinstance(capability := capabilities.get(name), dict)
+            and capability.get("name") == name
+            and capability.get("available") is True
+            and capability.get("version")
+            for name in required_engines
+        ):
+            return
+    required = ", ".join(sorted(required_engines))
+    target = f"camera '{camera_id}'" if camera_id is not None else f"station '{station_id}'"
+    _reject(f"No fresh runtime at {target} reports required recipe engines: {required}.")
+
+
 async def validate_recipe_eligibility(
     db: AsyncSession,
     version: CrystalRecipeVersion,
@@ -213,10 +268,12 @@ async def validate_recipe_eligibility(
     if metadata.get("provider", "onnx") == "mock" and not settings.CRYSTAL_ALLOW_MOCK_INFERENCE:
         _reject("Test-only model artifacts are disabled for deployment.")
 
+    required_engines: set[str] = set()
     for stage in stages:
         provider = stage["provider"]
         if provider not in _SUPPORTED_ENGINES:
             _reject("Recipe stage engine is not available to workers.")
+        required_engines.add(_RUNTIME_ENGINE_BY_STAGE[provider])
         if provider in _STAGE_TASK:
             await _validate_stage_artifact(db, stage, lock=lock)
         elif provider == "measurement":
@@ -227,6 +284,14 @@ async def validate_recipe_eligibility(
                 camera_id=camera_id,
                 lock=lock,
             )
+    if station_id is not None and (camera_id is not None or lock):
+        await _validate_worker_engine_availability(
+            db,
+            required_engines=required_engines,
+            station_id=station_id,
+            camera_id=camera_id,
+            lock=lock,
+        )
 
 
 async def validate_camera_recipe(

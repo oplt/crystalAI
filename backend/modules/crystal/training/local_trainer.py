@@ -88,7 +88,6 @@ def _train_and_export(
 ) -> tuple[Path, Any, Any]:
     seed = int(config["seed"])
     random.seed(seed)
-    os.environ["PYTHONHASHSEED"] = str(seed)
     os.environ["YOLO_OFFLINE"] = "true"
     os.environ["ULTRALYTICS_OFFLINE"] = "true"
     os.environ["ULTRALYTICS_AUTOUPDATE"] = "false"
@@ -162,11 +161,8 @@ def _dependency_versions(torch_module: Any, ultralytics_module: Any) -> dict[str
         "torch": str(getattr(torch_module, "__version__", "unknown")),
     }
     for name in ("onnx", "onnxruntime"):
-        try:
-            mod = __import__(name)
-            versions[name] = str(getattr(mod, "__version__", "unknown"))
-        except Exception:
-            versions[name] = "unavailable"
+        mod = __import__(name)
+        versions[name] = str(getattr(mod, "__version__", "unknown"))
     return versions
 
 
@@ -207,8 +203,9 @@ def main() -> int:
         }
         result_path.write_text(json.dumps(payload, sort_keys=True))
         return 0
-    except Exception:
+    except Exception as exc:
         result_path.write_text(json.dumps({"error": "Training subprocess failed."}))
+        sys.stderr.write(f"Training subprocess failed: {type(exc).__name__}: {exc}\n")
         return 1
 
 

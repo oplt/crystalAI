@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
+from alembic.config import Config
 from alembic.script import ScriptDirectory
 from backend.alembic.support import (
     SUPPORTED_REVISIONS,
@@ -29,16 +31,23 @@ def _script_directory(config) -> ScriptDirectory:
 async def test_fresh_database_upgrades_to_one_head(migrated_db):
     config, db = migrated_db
     script = _script_directory(config)
-    assert script.get_heads() == ["a6c8e1f3b205"]
+    assert script.get_heads() == ["d1c7f9a3b602"]
 
     def inspect_schema(sync_connection):
         inspector = inspect(sync_connection.get_bind())
         assert "crystal_calibrations" in inspector.get_table_names()
         assert "crystal_recipe_versions" in inspector.get_table_names()
+        recipe_version_columns = {
+            column["name"] for column in inspector.get_columns("crystal_recipe_versions")
+        }
+        assert "checksum_version" in recipe_version_columns
         assert "crystal_training_jobs" in inspector.get_table_names()
         assert "crystal_training_outbox" in inspector.get_table_names()
         assert "crystal_inspection_dispatch_outbox" in inspector.get_table_names()
         assert "crystal_inspection_results" in inspector.get_table_names()
+        assert "crystal_tracking_events" in inspector.get_table_names()
+        assert "crystal_robotics_jobs" in inspector.get_table_names()
+        assert "crystal_robotics_results" in inspector.get_table_names()
 
         calibration_columns = {
             column["name"] for column in inspector.get_columns("crystal_calibrations")
@@ -79,6 +88,35 @@ async def test_fresh_database_upgrades_to_one_head(migrated_db):
         }
         assert "request_fingerprint" in trigger_columns
 
+        tracking_indexes = {
+            index["name"] for index in inspector.get_indexes("crystal_tracking_events")
+        }
+        assert "ix_crystal_tracking_events_workspace_camera_occurred" in tracking_indexes
+        tracking_constraints = {
+            constraint["name"]
+            for constraint in inspector.get_unique_constraints("crystal_tracking_events")
+        }
+        assert "uq_crystal_tracking_events_camera_event_key" in tracking_constraints
+        tracking_checks = {
+            constraint["name"]
+            for constraint in inspector.get_check_constraints("crystal_tracking_events")
+        }
+        assert "ck_crystal_tracking_events_type" in tracking_checks
+
+        robotics_job_checks = {
+            constraint["name"]
+            for constraint in inspector.get_check_constraints("crystal_robotics_jobs")
+        }
+        assert {
+            "ck_crystal_robotics_jobs_task",
+            "ck_crystal_robotics_jobs_status",
+        } <= robotics_job_checks
+        robotics_result_checks = {
+            constraint["name"]
+            for constraint in inspector.get_check_constraints("crystal_robotics_results")
+        }
+        assert "ck_crystal_robotics_results_type" in robotics_result_checks
+
         training_columns = {
             column["name"] for column in inspector.get_columns("crystal_training_jobs")
         }
@@ -103,6 +141,9 @@ async def test_fresh_database_upgrades_to_one_head(migrated_db):
             "crystal_inspection_dispatch_outbox",
             "crystal_training_jobs",
             "crystal_training_outbox",
+            "crystal_tracking_events",
+            "crystal_robotics_jobs",
+            "crystal_robotics_results",
         ):
             orm_table = Base.metadata.tables[table_name]
             migrated_columns = {column["name"] for column in inspector.get_columns(table_name)}
@@ -312,7 +353,17 @@ def test_supported_and_unsupported_revision_inventory():
         "9b2d4e6f8a0c",
         "e7a91c4d2f60",
         "a6c8e1f3b205",
+        "c2d5e9a1f7b3",
+        "c4d8e2f1a903",
+        "f1a7c3e9b2d4",
+        "b4e1c7a93f20",
+        "c8f2a4d6b901",
+        "d1c7f9a3b602",
     } == SUPPORTED_REVISIONS
+    config = Config(str(Path(__file__).resolve().parents[3] / "alembic.ini"))
+    script = ScriptDirectory.from_config(config)
+    assert {revision.revision for revision in script.walk_revisions()} == SUPPORTED_REVISIONS
+    assert script.get_heads() == ["d1c7f9a3b602"]
     assert {
         "0001",
         "9bd472ca8e9e",

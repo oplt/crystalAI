@@ -3,6 +3,8 @@
 !backend/**
 !services/crystal-runtime/
 !services/crystal-runtime/**
+!services/crystal-training/
+!services/crystal-training/**
 backend/.env*
 backend/.venv/
 backend/**/__pycache__/
@@ -11,3 +13,5 @@ backend/**/.pytest_cache/
 backend/**/.ruff_cache/
 backend/logs/
 backend/var/
+services/crystal-training/.venv/
+services/crystal-training/**/__pycache__/

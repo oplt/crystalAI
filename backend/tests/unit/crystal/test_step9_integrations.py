@@ -7,7 +7,6 @@ from backend.modules.crystal.integrations import adapters, service
 from backend.modules.crystal.integrations.adapters import MqttAdapter, OpcUaAdapter
 from backend.modules.crystal.integrations.models import (
     CrystalIndustrialDelivery,
-    CrystalIndustrialIntegration,
     CrystalIndustrialTrigger,
 )
 from fastapi import HTTPException
@@ -106,7 +105,7 @@ def test_mqtt_adapter_rejects_wildcard_topics_and_high_qos() -> None:
     assert not wildcard.connected
 
     qos = MqttAdapter().test_connection(
-        endpoint="mqtt://broker.local:1883",
+        endpoint="mqtts://broker.local:8883",
         node_mappings={
             "trigger_topic": "factory/trigger",
             "result_topic": "factory/result",
@@ -117,6 +116,18 @@ def test_mqtt_adapter_rejects_wildcard_topics_and_high_qos() -> None:
         certificate_pem=None,
     )
     assert not qos.connected
+    qos_zero = MqttAdapter().test_connection(
+        endpoint="mqtts://broker.local:8883",
+        node_mappings={
+            "trigger_topic": "factory/trigger",
+            "result_topic": "factory/result",
+            "heartbeat_topic": "factory/heartbeat",
+        },
+        handshake={"qos": {"publish_qos": 0}},
+        credentials={},
+        certificate_pem=None,
+    )
+    assert not qos_zero.connected
 
 
 def test_mqtt_endpoint_allowlist_is_enforced(monkeypatch) -> None:
@@ -142,7 +153,7 @@ def test_mqtt_endpoint_allowlist_is_enforced(monkeypatch) -> None:
     assert "allowlist" in rejected.message
 
     allowed = MqttAdapter().test_connection(
-        endpoint="mqtt://allowed-broker.local:1883",
+        endpoint="mqtts://allowed-broker.local:8883",
         node_mappings=dict.fromkeys(
             ("trigger_topic", "result_topic", "heartbeat_topic"), "factory/x"
         ),
@@ -164,7 +175,7 @@ def test_mqtt_endpoint_allowlist_is_enforced(monkeypatch) -> None:
         ),
         (
             "mqtt",
-            "mqtt://192.0.2.1:1883",
+            "mqtts://192.0.2.1:8883",
             dict.fromkeys(["trigger_topic", "result_topic", "heartbeat_topic"], "topic"),
         ),
     ],
@@ -190,7 +201,7 @@ async def test_unreachable_server_never_connects(protocol, endpoint, mappings, m
     await service.test_integration(db, user_id="user", integration_id=entity.id)
     assert entity.status == "config_valid"
     assert entity.last_heartbeat_at is None
-    assert entity.capability_json["live_connection_supported"] is True
+    assert entity.capability_json["live_connection_supported"] is (protocol == "mqtt")
     assert entity.capability_json["connected"] is False
     with pytest.raises(HTTPException) as error:
         await service.heartbeat(db, user_id="user", integration_id=entity.id)

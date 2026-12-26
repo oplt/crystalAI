@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import json
 import os
@@ -56,6 +57,7 @@ class EventPublisher:
             raise ValueError("preview size limit must be greater than zero")
         self._session_id = uuid4().hex
         self._buffer_lock = threading.Lock()
+        self._delivery_failures = 0
         self.client = client
         self.camera_id = camera_id
         self.station_id = station_id
@@ -65,6 +67,10 @@ class EventPublisher:
         self.buffer_limit = max(1, buffer_limit)
         if self.buffer_dir is not None:
             self.buffer_dir.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def delivery_failures(self) -> int:
+        return self._delivery_failures
 
     def publish(self, event: RuntimeEvent | dict[str, Any]) -> RuntimeEventResponse:
         if isinstance(event, dict):
@@ -81,6 +87,7 @@ class EventPublisher:
         try:
             response = self.client.publish_event(event)
         except Exception:
+            self._delivery_failures += 1
             self._buffer_event(event)
             raise
         if isinstance(response, dict):
@@ -122,8 +129,48 @@ class EventPublisher:
                     os.fsync(descriptor)
                 finally:
                     os.close(descriptor)
+            except OSError as exc:
+                if exc.errno == errno.ENOSPC:
+                    raise APIError(
+                        "Durable event buffer is full; event was not buffered", retryable=True
+                    ) from exc
+                raise
             finally:
                 temporary.unlink(missing_ok=True)
+
+    def spool_snapshot(self, *, now: datetime | None = None) -> dict[str, int | float]:
+        """Return bounded backlog, byte and oldest-event age evidence."""
+        if self.buffer_dir is None:
+            return {"backlog": 0, "bytes": 0, "oldest_age_seconds": 0.0}
+        current = now or datetime.now(UTC)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=UTC)
+        with self._buffer_lock, _directory_lock(self.buffer_dir):
+            paths = list(self.buffer_dir.glob("*.json"))
+            total_bytes = 0
+            oldest_age = 0.0
+            for path in paths:
+                total_bytes += path.stat().st_size
+                acquired_at = None
+                try:
+                    payload = json.loads(path.read_text(encoding="utf-8"))
+                    value = payload.get("acquired_at")
+                    if isinstance(value, str):
+                        acquired_at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                except (OSError, TypeError, ValueError, json.JSONDecodeError):
+                    acquired_at = None
+                if acquired_at is None:
+                    acquired_at = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+                if acquired_at.tzinfo is None:
+                    acquired_at = acquired_at.replace(tzinfo=UTC)
+                oldest_age = max(
+                    oldest_age, (current - acquired_at).total_seconds()
+                )
+            return {
+                "backlog": len(paths),
+                "bytes": total_bytes,
+                "oldest_age_seconds": max(0.0, oldest_age),
+            }
 
     def replay_buffered(self, *, max_events: int | None = None) -> int:
         """Replay durable events in stable event-id order."""
@@ -141,6 +188,7 @@ class EventPublisher:
                     path.unlink(missing_ok=True)
                     replayed += 1
             except Exception:
+                self._delivery_failures += 1
                 continue
         return replayed
 

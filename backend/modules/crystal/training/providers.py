@@ -264,6 +264,7 @@ def _start_training(
         "ULTRALYTICS_OFFLINE": "true",
         "ULTRALYTICS_AUTOUPDATE": "false",
         "ULTRALYTICS_CONFIG_DIR": str(config_dir),
+        "PYTHONHASHSEED": str(int(config["seed"])),
         "CRYSTAL_TRAINING_MAX_MEMORY_BYTES": str(int(max_memory_bytes)),
     }
     weights_dir = (getattr(settings, "CRYSTAL_TRAINING_WEIGHTS_DIR", "") or "").strip()

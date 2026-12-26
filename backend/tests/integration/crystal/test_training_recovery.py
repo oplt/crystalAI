@@ -165,6 +165,120 @@ async def test_stale_worker_cannot_heartbeat_or_finalize(migrated_db):
 
 @pytest.mark.parametrize("migrated_db", ["head"], indirect=True)
 @pytest.mark.asyncio
+async def test_expired_attempt_cannot_write_before_recovery_replaces_it(migrated_db):
+    config, db = migrated_db
+    del config
+    await _insert_training_fixture(db, job_id="lease-expired-job")
+    claimed = await repository.claim_job(db, job_id="lease-expired-job", worker_id="worker-expired")
+    assert claimed is not None
+
+    expired = datetime.now(UTC) - timedelta(minutes=10)
+    await db.execute(
+        text(
+            "UPDATE crystal_training_jobs "
+            "SET lease_expires_at = :expired WHERE id = 'lease-expired-job'"
+        ),
+        {"expired": expired},
+    )
+    await db.commit()
+
+    assert not await repository.is_attempt_active(
+        db,
+        job_id="lease-expired-job",
+        lease_owner="worker-expired",
+        attempt_count=claimed.attempt_count,
+    )
+    assert not await repository.heartbeat_job(
+        db,
+        job_id="lease-expired-job",
+        lease_owner="worker-expired",
+        attempt_count=claimed.attempt_count,
+    )
+    assert not await repository.finalize_waiting_import(
+        db,
+        job_id="lease-expired-job",
+        lease_owner="worker-expired",
+        attempt_count=claimed.attempt_count,
+        metrics={},
+        logs=[],
+        portable_export={},
+        export_storage_key=None,
+        export_checksum=None,
+    )
+    assert not await repository.finalize_success(
+        db,
+        job_id="lease-expired-job",
+        lease_owner="worker-expired",
+        attempt_count=claimed.attempt_count,
+        model_id="model",
+        model_version_id="version",
+        metrics={},
+        logs=[],
+        portable_export={},
+        export_storage_key=None,
+        export_checksum=None,
+        evaluation={},
+        dependencies={},
+    )
+    assert (
+        await repository.finalize_failure(
+            db,
+            job_id="lease-expired-job",
+            lease_owner="worker-expired",
+            attempt_count=claimed.attempt_count,
+            error_message="late worker failure",
+        )
+        == "stale"
+    )
+
+    await db.execute(
+        text(
+            "UPDATE crystal_training_jobs "
+            "SET cancel_requested = true WHERE id = 'lease-expired-job'"
+        )
+    )
+    await db.commit()
+    assert not await repository.finalize_cancelled(
+        db,
+        job_id="lease-expired-job",
+        lease_owner="worker-expired",
+        attempt_count=claimed.attempt_count,
+    )
+
+    row = (
+        (
+            await db.execute(
+                text(
+                    "SELECT status, lease_owner, attempt_count "
+                    "FROM crystal_training_jobs WHERE id = 'lease-expired-job'"
+                )
+            )
+        )
+        .mappings()
+        .one()
+    )
+    assert row["status"] == TrainingStatus.RUNNING.value
+    assert row["lease_owner"] == "worker-expired"
+    assert row["attempt_count"] == claimed.attempt_count
+    assert await repository.recover_stale_jobs(db) == 1
+    row = (
+        (
+            await db.execute(
+                text(
+                    "SELECT status, lease_owner "
+                    "FROM crystal_training_jobs WHERE id = 'lease-expired-job'"
+                )
+            )
+        )
+        .mappings()
+        .one()
+    )
+    assert row["status"] == TrainingStatus.CANCELLED.value
+    assert row["lease_owner"] is None
+
+
+@pytest.mark.parametrize("migrated_db", ["head"], indirect=True)
+@pytest.mark.asyncio
 async def test_expired_attempt_requeues_with_fresh_outbox_and_cancel_can_finalize(migrated_db):
     config, db = migrated_db
     del config

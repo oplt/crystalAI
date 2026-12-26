@@ -65,7 +65,36 @@ def _stage(calibration: dict[str, Any], value: float) -> dict[str, Any]:
         "model_checksum": "b" * 64,
         "calibration_version_id": calibration["calibration_version_id"],
         "calibration_checksum": calibration["calibration_checksum"],
-        "measurements": [{"method": "edge", "value": value}],
+        "detections": [
+            {
+                "class_id": 0,
+                "class_name": "measurement",
+                "confidence": 1.0,
+                "bbox": [0.0, 0.0, 10.0, 10.0],
+                "measurements": {
+                    "edge_length": value,
+                    "edge_length_uncertainty": 0.1,
+                    "edge_length_coverage_probability": 0.95,
+                },
+            }
+        ],
+        "measurements": [
+            {
+                "method": "edge_length",
+                "value": value,
+                "unit": "mm",
+                "uncertainty": 0.1,
+                "coverage_probability": 0.95,
+                "points_px": [[0.0, 0.0], [10.0, 0.0]],
+                "roi": [0.0, 0.0, 10.0, 10.0],
+                "calibration_version_id": calibration["calibration_version_id"],
+                "calibration_version": calibration.get("version", "1"),
+                "calibration_checksum": calibration["calibration_checksum"],
+                "station_id": "station-1",
+                "camera_id": "camera-1",
+                "lens_id": "lens-1",
+            }
+        ],
     }
 
 
@@ -306,10 +335,33 @@ def test_unknown_or_inconsistent_stage_outputs_are_rejected(stage) -> None:
 def test_malformed_manifest_references_are_rejected() -> None:
     manifest = _manifest()
     manifest["stages"] = [{"provider": "ocr", "artifacts": "not-a-list"}]
+    ocr_output = {
+        "text": "ok",
+        "confidence": 0.9,
+        "engine_version": "5.3.0",
+        "language": "eng",
+        "accepted": True,
+        "confidence_threshold": 0.5,
+    }
 
     with pytest.raises(StageLineageError, match="artifact references"):
         validate_stage_lineage(
-            stage_results=[{"provider": "ocr", "ocr": [{"text": "ok"}]}],
+            stage_results=[
+                {
+                    "provider": "ocr",
+                    "detections": [
+                        {
+                            "class_id": 0,
+                            "class_name": "ocr",
+                            "confidence": 0.9,
+                            "bbox": [0.0, 0.0, 1.0, 1.0],
+                            "text": "ok",
+                            "text_confidence": 0.9,
+                        }
+                    ],
+                    "ocr": [ocr_output],
+                }
+            ],
             lineage={},
             manifest=manifest,
             attempt_generation=1,

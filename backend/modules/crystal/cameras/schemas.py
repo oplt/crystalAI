@@ -96,6 +96,15 @@ class RuntimeRegisterResponse(BaseModel):
     token: str
 
 
+class RuntimeEngineCapability(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=64)
+    available: bool
+    version: str | None = Field(default=None, max_length=256)
+    reason: str | None = Field(default=None, max_length=500)
+
+
 class RuntimeHealthMetrics(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -110,6 +119,25 @@ class RuntimeHealthMetrics(BaseModel):
     last_frame_at: datetime | None = None
     desired_deployment_generation: str | None = Field(default=None, max_length=128)
     applied_deployment_generation: str | None = Field(default=None, max_length=128)
+    continuous_queue_backlog: int = Field(default=0, ge=0)
+    continuous_queue_oldest_age_seconds: float = Field(default=0.0, ge=0.0)
+    trigger_queue_backlog: int = Field(default=0, ge=0)
+    trigger_queue_oldest_age_seconds: float = Field(default=0.0, ge=0.0)
+    spool_backlog: int = Field(default=0, ge=0)
+    spool_bytes: int = Field(default=0, ge=0)
+    spool_oldest_age_seconds: float = Field(default=0.0, ge=0.0)
+    reconnects: int = Field(default=0, ge=0)
+    delivery_failures: int = Field(default=0, ge=0)
+    provider: str | None = Field(default=None, max_length=64)
+    engine_capabilities: dict[str, RuntimeEngineCapability] = Field(
+        default_factory=dict, max_length=16
+    )
+
+    @model_validator(mode="after")
+    def engine_names_match_keys(self) -> RuntimeHealthMetrics:
+        if any(name != capability.name for name, capability in self.engine_capabilities.items()):
+            raise ValueError("Engine capability names must match their keys.")
+        return self
 
 
 class RuntimeHeartbeatRequest(BaseModel):

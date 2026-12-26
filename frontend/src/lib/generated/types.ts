@@ -117,6 +117,9 @@ export type ApiPaths = {
   "/api/v1/crystal/cameras/runtime/industrial/deliveries/{delivery_id}/broker-ack": {
     post: {"operationId":"runtime_industrial_broker_ack_api_v1_crystal_cameras_runtime_industrial_deliveries__delivery_id__broker_ack_post","tags":["crystal"]};
   };
+  "/api/v1/crystal/cameras/runtime/industrial/deliveries/{delivery_id}/failure": {
+    post: {"operationId":"runtime_industrial_delivery_failure_api_v1_crystal_cameras_runtime_industrial_deliveries__delivery_id__failure_post","tags":["crystal"]};
+  };
   "/api/v1/crystal/cameras/runtime/industrial/trigger": {
     post: {"operationId":"runtime_industrial_trigger_api_v1_crystal_cameras_runtime_industrial_trigger_post","tags":["crystal"]};
   };
@@ -1033,7 +1036,8 @@ export type HTTPValidationError = {
   };
 
 export type IndustrialBrokerAckRequest = {
-    "broker_message_id"?: string | null;
+    "broker_message_id": string;
+    "qos"?: number;
   };
 
 export type IndustrialConnectionReportRequest = {
@@ -1042,6 +1046,11 @@ export type IndustrialConnectionReportRequest = {
     "error_type"?: string | null;
     "heartbeat"?: boolean;
     "protocol"?: string;
+  };
+
+export type IndustrialDeliveryFailureRequest = {
+    "attempt_number": number;
+    "error_type": string;
   };
 
 export type IndustrialDeliveryResponse = {
@@ -1113,11 +1122,13 @@ export type IndustrialPendingDelivery = {
     "delivery_key": string;
     "id": string;
     "payload_json": Record<string, unknown>;
+    "product_id"?: string | null;
     "result_topic": string;
     "sequence_id": string;
   };
 
 export type IndustrialRuntimeConfigResponse = {
+    "allow_insecure_simulation"?: boolean;
     "allowed_hosts"?: Array<string>;
     "ca_pem"?: string | null;
     "client_cert_pem"?: string | null;
@@ -1283,14 +1294,39 @@ export type InspectionStatusResponse = {
   };
 
 export type MeasurementOutputContract = {
-    "method"?: string;
-    "value"?: number;
+    "calibration_checksum": string;
+    "calibration_version": string;
+    "calibration_version_id": string;
+    "camera_id"?: string | null;
+    "coverage_probability": number;
+    "lens_id"?: string | null;
+    "method": "point_distance" | "edge_length";
+    "points_px": Array<Array<number>>;
+    "roi": Array<number>;
+    "station_id": string;
+    "uncertainty": number;
+    "unit": "mm" | "cm" | "m";
+    "value": number;
+  };
+
+export type MeasurementROI = {
+    "x1": number;
+    "x2": number;
+    "y1": number;
+    "y2": number;
   };
 
 export type MeasurementStage = {
     "calibration": CalibrationReference;
     "provider": string;
-    "request": Record<string, unknown>;
+    "request": MeasurementStageRequest;
+  };
+
+export type MeasurementStageRequest = {
+    "method"?: "point_distance" | "edge_length";
+    "points": Array<unknown>;
+    "roi": MeasurementROI;
+    "unit"?: "mm" | "cm" | "m";
   };
 
 export type MetricsResponse = {
@@ -1361,13 +1397,37 @@ export type ObservabilityToolLink = {
   };
 
 export type OCROutputContract = {
-    "confidence"?: number;
-    "text"?: string;
+    "accepted": boolean;
+    "confidence": number;
+    "confidence_threshold": number;
+    "engine"?: string;
+    "engine_version": string;
+    "language": string;
+    "text": string;
+    "words"?: Array<OCRWordContract>;
   };
 
 export type OCRStage = {
-    "options"?: Record<string, unknown>;
+    "options"?: OCRStageOptions;
     "provider": string;
+  };
+
+export type OCRStageOptions = {
+    "confidence_threshold"?: number;
+    "language"?: string;
+    "max_image_bytes"?: number;
+    "max_output_bytes"?: number;
+    "timeout_seconds"?: number;
+  };
+
+export type OCRWordContract = {
+    "bbox": Array<number>;
+    "block_num"?: number;
+    "confidence": number;
+    "line_num"?: number;
+    "page_num"?: number;
+    "par_num"?: number;
+    "text": string;
   };
 
 export type OrganizationActiveUpdate = {
@@ -1499,6 +1559,7 @@ export type RecipeVersionCreate = {
 
 export type RecipeVersionResponse = {
     "checksum": string;
+    "checksum_version"?: number;
     "created_at": string;
     "created_by_id": string;
     "evidence_retention_json": Record<string, unknown>;
@@ -1740,6 +1801,13 @@ export type RuntimeDetection = {
     "track_id"?: string | null;
   };
 
+export type RuntimeEngineCapability = {
+    "available": boolean;
+    "name": string;
+    "reason"?: string | null;
+    "version"?: string | null;
+  };
+
 export type RuntimeEventRequest = {
     "acquired_at": string;
     "event_id": string;
@@ -1776,7 +1844,11 @@ export type RuntimeEventResult = {
 
 export type RuntimeHealthMetrics = {
     "applied_deployment_generation"?: string | null;
+    "continuous_queue_backlog"?: number;
+    "continuous_queue_oldest_age_seconds"?: number;
+    "delivery_failures"?: number;
     "desired_deployment_generation"?: string | null;
+    "engine_capabilities"?: Record<string, RuntimeEngineCapability>;
     "fps": number;
     "frames_acquired": number;
     "frames_dropped": number;
@@ -1784,7 +1856,14 @@ export type RuntimeHealthMetrics = {
     "last_error"?: string | null;
     "last_frame_at"?: string | null;
     "missed_triggers": number;
+    "provider"?: string | null;
+    "reconnects"?: number;
+    "spool_backlog"?: number;
+    "spool_bytes"?: number;
+    "spool_oldest_age_seconds"?: number;
     "status": string;
+    "trigger_queue_backlog"?: number;
+    "trigger_queue_oldest_age_seconds"?: number;
     "trigger_timeouts": number;
   };
 

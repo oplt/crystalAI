@@ -93,7 +93,32 @@ async def test_camera_forwards_admitted_stage_manifest(monkeypatch) -> None:
     inspection = SimpleNamespace(id="inspection-1", rules_json=[], attempt_count=1)
     manifest = {"stages": [{"provider": "ocr", "options": {}}]}
     builder = AsyncMock(return_value=manifest)
-    stage_results = [{"provider": "ocr", "ocr": [{"text": "label", "confidence": 0.9}]}]
+    stage_results = [
+        {
+            "provider": "ocr",
+            "detections": [
+                {
+                    "class_id": 0,
+                    "class_name": "ocr",
+                    "confidence": 0.9,
+                    "bbox": [0.0, 0.0, 1.0, 1.0],
+                    "text": "label",
+                    "text_confidence": 0.9,
+                }
+            ],
+            "ocr": [
+                {
+                    "text": "label",
+                    "confidence": 0.9,
+                    "engine": "tesseract",
+                    "engine_version": "5.3.0",
+                    "language": "eng",
+                    "accepted": True,
+                    "confidence_threshold": 0.5,
+                }
+            ],
+        }
+    ]
     lineage = {"stages": stage_results}
     monkeypatch.setattr(
         "backend.modules.crystal.cameras.service.build_recipe_stage_manifest", builder

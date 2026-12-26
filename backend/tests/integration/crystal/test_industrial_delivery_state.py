@@ -18,6 +18,7 @@ from backend.modules.crystal.inspections.runtime import RuntimeInferenceResponse
 from backend.modules.crystal.inspections.service import InspectionService, persist_runtime_result
 from backend.modules.crystal.integrations import delivery as delivery_state
 from backend.modules.crystal.integrations import service
+from backend.modules.crystal.integrations.repository import delivery_key_for
 from backend.modules.crystal.integrations.schemas import (
     IndustrialBrokerAckRequest,
     IndustrialDownstreamAckRequest,
@@ -179,7 +180,7 @@ async def sessions():
             CrystalIndustrialDelivery(
                 id="delivery",
                 trigger_id="trigger",
-                delivery_key="1",
+                delivery_key=delivery_key_for("integration", "1"),
                 payload_json={"status": "queued"},
             )
         )
@@ -292,9 +293,31 @@ async def test_trigger_transaction_is_visible_before_immediate_worker_completion
         assert stored_inspection.execution_status == "COMPLETED"
         assert result.decision == "PASS"
         assert delivery.payload_json["result"] == "PASS"
+        assert delivery.payload_json["decision"] == "PASS"
+        assert delivery.payload_json["event_id"]
+        assert delivery.payload_json["issued_at"]
         assert delivery.payload_json["inspection_id"] == inspection.id
         assert delivery.status == "pending"
         assert outbox.status == "published"
+
+
+@pytest.mark.asyncio
+async def test_storage_outage_commits_no_trigger_or_inspection(sessions, monkeypatch):
+    _patch_storage(monkeypatch, _Storage())
+    async with sessions() as db:
+
+        async def fail_put(_storage, _key, _content, **_kwargs):
+            raise OSError("injected storage outage")
+
+        monkeypatch.setattr(inspection_service_module, "_storage_put", fail_put)
+        with pytest.raises(OSError, match="storage outage"):
+            await _trigger(db, sequence_id="storage-outage")
+        await db.rollback()
+
+        # The fixture seeds one trigger and one delivery; no new rows may appear.
+        assert await db.scalar(select(func.count()).select_from(CrystalIndustrialTrigger)) == 1
+        assert await db.scalar(select(func.count()).select_from(CrystalInspection)) == 0
+        assert await db.scalar(select(func.count()).select_from(CrystalIndustrialDelivery)) == 1
 
 
 @pytest.mark.asyncio
@@ -338,7 +361,8 @@ async def test_trigger_crash_after_commit_leaves_replayable_dispatch_event(sessi
     async with sessions() as db:
         trigger = await db.scalar(
             select(CrystalIndustrialTrigger).where(
-                CrystalIndustrialTrigger.sequence_id == "after-commit"
+                CrystalIndustrialTrigger.integration_id == "integration",
+                CrystalIndustrialTrigger.sequence_id == "after-commit",
             )
         )
         inspection = await db.get(CrystalInspection, trigger.inspection_id)
@@ -450,7 +474,10 @@ async def test_runtime_broker_ack_precedes_downstream_ack(sessions):
         pending = await service.runtime_pending_deliveries(db, station_id="station")
         assert [item.id for item in pending] == ["delivery"]
         assert pending[0].sequence_id == "1"
+        assert pending[0].product_id == "product-a"
         assert pending[0].result_topic == "factory/result"
+        assert pending[0].payload_json["decision"] == "PASS"
+        assert pending[0].payload_json["event_id"]
 
         wrong = IndustrialDownstreamAckRequest(sequence_id="999")
         with pytest.raises(HTTPException) as error:
@@ -470,10 +497,25 @@ async def test_runtime_broker_ack_precedes_downstream_ack(sessions):
         assert delivered.broker_message_id == "mid-1"
         assert delivered.broker_acked_at is not None
         assert delivered.acknowledged_at is None
-
-        mismatched = IndustrialDownstreamAckRequest(
-            sequence_id="1", product_id="product-b"
+        repeated = await service.runtime_broker_ack(
+            db,
+            user_id="user",
+            station_id="station",
+            delivery_id="delivery",
+            payload=IndustrialBrokerAckRequest(broker_message_id="mid-1"),
         )
+        assert repeated.status == "delivered"
+        with pytest.raises(HTTPException) as mismatched_broker_ack:
+            await service.runtime_broker_ack(
+                db,
+                user_id="user",
+                station_id="station",
+                delivery_id="delivery",
+                payload=IndustrialBrokerAckRequest(broker_message_id="mid-other"),
+            )
+        assert mismatched_broker_ack.value.status_code == 409
+
+        mismatched = IndustrialDownstreamAckRequest(sequence_id="1", product_id="product-b")
         with pytest.raises(HTTPException) as product_error:
             await service.runtime_acknowledge(
                 db, user_id="user", station_id="station", payload=mismatched
@@ -491,7 +533,7 @@ async def test_runtime_broker_ack_precedes_downstream_ack(sessions):
 
 
 @pytest.mark.asyncio
-async def test_expired_replay_does_not_redispatch_or_recreate(sessions):
+async def test_expired_duplicate_returns_original_outcome_without_new_inspection(sessions):
     async with sessions() as db:
         trigger = await db.get(CrystalIndustrialTrigger, "trigger")
         trigger.expires_at = datetime.now(UTC) - timedelta(seconds=1)
@@ -512,15 +554,51 @@ async def test_expired_replay_does_not_redispatch_or_recreate(sessions):
             request_fingerprint=trigger.request_fingerprint,
         )
         assert resolved.inspection_id == "inspection"
-        assert resolved.error_message and "expired" in resolved.error_message
-        inspection_count = await db.scalar(
-            select(func.count()).select_from(CrystalInspection)
-        )
-        assert inspection_count == 1
+        inspection_count = await db.scalar(select(func.count()).select_from(CrystalInspection))
+        assert inspection_count == 0
         outbox = await db.scalar(
             select(CrystalInspectionDispatchOutbox).where(
                 CrystalInspectionDispatchOutbox.inspection_id == "inspection"
             )
         )
-        assert outbox is None or outbox.status != "published"
+        assert outbox is None
         assert delivery_state.trigger_is_expired(resolved)
+
+
+@pytest.mark.asyncio
+async def test_delivery_failures_are_fenced_retried_and_manually_replayable(sessions):
+    async with sessions() as db:
+        await service.record_inspection_result(
+            db, inspection_id="inspection", status="completed", decision="PASS"
+        )
+        delivery = await db.get(CrystalIndustrialDelivery, "delivery")
+        delivery.attempt_count = delivery_state.MAX_DELIVERY_ATTEMPTS - 1
+        await db.commit()
+
+    async with sessions() as db:
+        delivery = await service.runtime_delivery_failure(
+            db,
+            user_id="user",
+            station_id="station",
+            delivery_id="delivery",
+            error_type="TimeoutError",
+            attempt_number=delivery_state.MAX_DELIVERY_ATTEMPTS,
+        )
+        assert delivery.status == "failed"
+        assert delivery.attempt_count == delivery_state.MAX_DELIVERY_ATTEMPTS
+
+        duplicate = await service.runtime_delivery_failure(
+            db,
+            user_id="user",
+            station_id="station",
+            delivery_id="delivery",
+            error_type="TimeoutError",
+            attempt_number=delivery_state.MAX_DELIVERY_ATTEMPTS,
+        )
+        assert duplicate.attempt_count == delivery_state.MAX_DELIVERY_ATTEMPTS
+
+        replayed = await service.replay_deliveries(db, user_id="user", integration_id="integration")
+        assert [item.id for item in replayed] == ["delivery"]
+        assert replayed[0].status == "pending"
+        assert replayed[0].attempt_count == 0
+        assert replayed[0].next_attempt_at is not None

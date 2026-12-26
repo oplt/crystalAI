@@ -45,6 +45,45 @@ def _inspection() -> CrystalInspection:
     )
 
 
+def _measurement_stage(calibration_checksum: str) -> dict:
+    return {
+        "provider": "measurement",
+        "model_version_id": "version-1",
+        "model_version": "v1",
+        "model_checksum": "model-checksum",
+        "calibration_version_id": "calibration-v3",
+        "calibration_checksum": calibration_checksum,
+        "detections": [
+            {
+                "class_id": 0,
+                "class_name": "measurement",
+                "confidence": 1.0,
+                "bbox": [0.0, 0.0, 10.0, 10.0],
+                "measurements": {
+                    "edge_length": 1.0,
+                    "edge_length_uncertainty": 0.1,
+                    "edge_length_coverage_probability": 0.95,
+                },
+            }
+        ],
+        "measurements": [
+            {
+                "method": "edge_length",
+                "value": 1.0,
+                "unit": "mm",
+                "uncertainty": 0.1,
+                "coverage_probability": 0.95,
+                "points_px": [[0.0, 0.0], [10.0, 0.0]],
+                "roi": [0.0, 0.0, 10.0, 10.0],
+                "calibration_version_id": "calibration-v3",
+                "calibration_version": "3",
+                "calibration_checksum": calibration_checksum,
+                "station_id": "station-1",
+            }
+        ],
+    }
+
+
 @pytest.mark.asyncio
 async def test_stale_attempt_cannot_save_result() -> None:
     db = _Db(ExecutionStatus.QUEUED.value, 2)
@@ -69,15 +108,7 @@ async def test_current_attempt_can_save_result() -> None:
     inspection = _inspection()
     repository = InspectionRepository(db)
 
-    stage = {
-        "provider": "measurement",
-        "model_version_id": "version-1",
-        "model_version": "v1",
-        "model_checksum": "model-checksum",
-        "calibration_version_id": "calibration-v3",
-        "calibration_checksum": "calibration-checksum",
-        "measurements": [{"method": "edge", "value": 1.0}],
-    }
+    stage = _measurement_stage("calibration-checksum")
     manifest = {
         "contract_version": "1.0",
         "recipe_version_id": "recipe-1",
@@ -155,17 +186,7 @@ async def test_invalid_stage_lineage_cannot_persist_pass() -> None:
             decision="PASS",
             detections_json=[],
             rule_results_json=[],
-            stage_results_json=[
-                {
-                    "provider": "measurement",
-                    "model_version_id": "version-1",
-                    "model_version": "v1",
-                    "model_checksum": "model-checksum",
-                    "calibration_version_id": "calibration-v3",
-                    "calibration_checksum": "different-checksum",
-                    "measurements": [{"method": "edge", "value": 1.0}],
-                }
-            ],
+            stage_results_json=[_measurement_stage("different-checksum")],
             lineage_json={},
             stage_manifest=manifest,
         )

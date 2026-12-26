@@ -9,10 +9,16 @@ import pytest
 from backend.core.db.dependencies import get_db
 from backend.modules.crystal.cameras import router
 from backend.modules.crystal.cameras.models import CrystalCamera, CrystalCameraEvent
-from backend.modules.crystal.cameras.schemas import RuntimeEventRequest
+from backend.modules.crystal.cameras.schemas import RuntimeEventRequest, RuntimeHeartbeatRequest
 from backend.modules.crystal.cameras.service import CameraService, hash_runtime_token
 from backend.modules.crystal.inspections import service as inspections
-from backend.modules.crystal.inspections.models import CrystalInspection
+from backend.modules.crystal.inspections.models import CrystalInspection, CrystalInspectionResult
+from backend.modules.crystal.integrations.models import (
+    CrystalIndustrialDelivery,
+    CrystalIndustrialIntegration,
+    CrystalIndustrialTrigger,
+)
+from backend.modules.crystal.recipes.models import CrystalRecipeVersion
 from backend.tests.integration.crystal.conftest import JPEG
 from fastapi import FastAPI
 from sqlalchemy import func, select
@@ -98,6 +104,81 @@ async def test_event_retries_and_changed_payload_conflicts(
     async with camera_database() as db:
         assert await db.scalar(select(func.count()).select_from(CrystalInspection)) == 1
         assert await db.scalar(select(func.count()).select_from(CrystalCameraEvent)) == 1
+
+
+@pytest.mark.asyncio
+async def test_camera_ingestion_persists_admitted_typed_stage_lineage(
+    camera_database, camera_storage
+):
+    async with camera_database() as db:
+        camera = await db.get(CrystalCamera, "camera")
+        recipe_version = await db.get(CrystalRecipeVersion, "recipe-version")
+        recipe_version.stages_json = [{"provider": "ocr", "options": {}}]
+        recipe_version.checksum_version = 1
+        await db.flush()
+        await CameraService(db).heartbeat(
+            camera,
+            RuntimeHeartbeatRequest.model_validate(
+                {
+                    "status": "running",
+                    "metrics": {
+                        **payload()["health"],
+                        "engine_capabilities": {
+                            "ocr": {
+                                "name": "ocr",
+                                "available": True,
+                                "version": "5.3.0",
+                            },
+                            "measurement": {
+                                "name": "measurement",
+                                "available": True,
+                                "version": "builtin",
+                            },
+                        },
+                    },
+                }
+            ),
+        )
+        stage = {
+            "provider": "ocr",
+            "model_version_id": "model-version",
+            "model_version": "v1",
+            "model_checksum": "a" * 64,
+            "detections": [
+                {
+                    "class_id": 0,
+                    "class_name": "ocr",
+                    "label": "ocr",
+                    "confidence": 0.9,
+                    "bbox": [0.0, 0.0, 8.0, 4.0],
+                    "text": "part-42",
+                    "text_confidence": 0.9,
+                }
+            ],
+            "ocr": [
+                {
+                    "text": "part-42",
+                    "confidence": 0.9,
+                    "engine_version": "5.3.0",
+                    "language": "eng",
+                    "accepted": True,
+                    "confidence_threshold": 0.6,
+                }
+            ],
+        }
+        body = payload("stage-evidence")
+        body["result"]["stage_results"] = [stage]
+        body["result"]["lineage"] = {"stages": [stage]}
+        event = RuntimeEventRequest.model_validate(body)
+
+        response = await CameraService(db, storage=camera_storage).ingest_event(camera, event)
+
+        stored = await db.get(CrystalInspectionResult, response.inspection_id)
+        assert stored is not None
+        assert stored.stage_results_json[0]["ocr"][0]["text"] == "part-42"
+        assert stored.lineage_json["stages"][0]["model_checksum"] == "a" * 64
+        assert stored.contract_version == "1.0"
+        assert stored.attempt_generation == 1
 
 
 @pytest.mark.asyncio
@@ -273,6 +354,73 @@ async def test_retention_removes_expired_evidence_but_preserves_results(
                 user_id="user", inspection_id=inspection.id
             )
         assert error.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_retention_preserves_evidence_until_delivery_is_acknowledged(
+    camera_database, camera_storage, monkeypatch
+):
+    monkeypatch.setattr(inspections, "ObjectStorage", lambda: camera_storage)
+    old = datetime.now(UTC) - timedelta(days=2)
+    async with camera_database() as db:
+        inspection = CrystalInspection(
+            id="retention-inspection",
+            model_version_id="model-version",
+            station_id="station",
+            image_storage_key="retention-image",
+            image_checksum="a" * 64,
+            original_filename="frame.jpg",
+            image_content_type="image/jpeg",
+            created_by_id="user",
+            created_at=old,
+            execution_status="COMPLETED",
+            decision="PASS",
+        )
+        integration = CrystalIndustrialIntegration(
+            id="retention-integration",
+            name="retention-fixture",
+            protocol="mqtt",
+            endpoint="mqtt://broker.local:1883",
+            node_mappings_json={},
+            handshake_json={},
+            timeout_settings_json={},
+            created_by_id="user",
+        )
+        trigger = CrystalIndustrialTrigger(
+            id="retention-trigger",
+            integration_id=integration.id,
+            inspection_id=inspection.id,
+            sequence_id="retention-sequence",
+        )
+        delivery = CrystalIndustrialDelivery(
+            id="retention-delivery",
+            trigger_id=trigger.id,
+            delivery_key="retention-delivery-key",
+            payload_json={"sequence_id": trigger.sequence_id},
+            status="pending",
+            created_at=old,
+        )
+        db.add(inspection)
+        db.add(integration)
+        await db.flush()
+        db.add(trigger)
+        await db.flush()
+        db.add(delivery)
+        await db.flush()
+        camera_storage.objects[inspection.image_storage_key] = b"evidence"
+        await db.commit()
+
+        assert await inspections.cleanup_expired_evidence(db, user_id="user", retention_days=1) == 0
+        assert inspection.image_storage_key in camera_storage.objects
+        assert inspection.evidence_deleted_at is None
+
+        delivery.status = "acknowledged"
+        delivery.acknowledged_at = datetime.now(UTC)
+        await db.commit()
+
+        assert await inspections.cleanup_expired_evidence(db, user_id="user", retention_days=1) == 1
+        assert inspection.image_storage_key not in camera_storage.objects
+        assert inspection.evidence_deleted_at is not None
 
 
 @pytest.mark.asyncio

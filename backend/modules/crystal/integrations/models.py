@@ -2,12 +2,21 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import uuid4
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.core.db.base import Base
 from backend.modules.crystal.models import WorkspaceScoped
-
 
 TRIGGER_EXPIRY_SECONDS_FLOOR = 1
 TRIGGER_EXPIRY_SECONDS_CEILING = 86_400
@@ -51,7 +60,9 @@ class CrystalIndustrialIntegration(WorkspaceScoped, Base):
     )
     last_tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_report_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    capability_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    capability_json: Mapped[dict] = mapped_column(
+        JSON, nullable=False, default=dict, server_default=text("'{}'::json")
+    )
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_id: Mapped[str] = mapped_column(String(128), nullable=False)
     created_at: Mapped[datetime] = mapped_column(

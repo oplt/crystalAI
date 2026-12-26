@@ -30,7 +30,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.6 /uv /usr/local/bin/uv
 # Install the locked production dependency set and the package.
 COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
-RUN uv sync --frozen --no-dev --no-editable
+RUN uv sync --frozen --no-dev --no-editable --extra cpu
 
 ENV CRYSTAL_RUNTIME_EVENT_BUFFER_DIR=/var/lib/crystal-runtime/spool \
     CRYSTAL_RUNTIME_CACHE_DIR=/var/lib/crystal-runtime/cache \

@@ -231,6 +231,25 @@ async def test_real_runtime_wall_timeout_is_retryable():
 
 
 @pytest.mark.asyncio
+async def test_real_sigkill_is_classified_as_retryable() -> None:
+    client = SubprocessRuntimeClient(
+        command=[
+            sys.executable,
+            "-I",
+            "-c",
+            "import os, signal; os.kill(os.getpid(), signal.SIGKILL)",
+        ],
+        timeout_seconds=2,
+    )
+
+    with pytest.raises(RuntimeContractError) as error:
+        await client.infer(_runtime_request(), image_bytes=PNG_1X1, model_bytes=b"fixture")
+
+    assert error.value.code == "RUNTIME_FAILED"
+    assert error.value.retryable is True
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("code,retryable", [(1, False), (2, False), (-9, True)])
 async def test_runtime_exit_classification_uses_exit_status(monkeypatch, code, retryable):
 
@@ -317,6 +336,37 @@ async def test_subprocess_accepts_legacy_response_without_version_id(monkeypatch
 
     assert response.model_version_id == "version-1"
     assert response.decision.value == "PASS"
+
+
+@pytest.mark.asyncio
+async def test_subprocess_preserves_actual_provider_in_existing_lineage(monkeypatch) -> None:
+    payload = {
+        "contract_version": "1.0",
+        "inspection_id": "inspection-1",
+        "model_id": "version-1",
+        "model_version_id": "version-1",
+        "model_version": "v1",
+        "provider": "onnx-cpu",
+        "detections": [],
+        "inference_time_ms": 1.0,
+        "latency": {"total_ms": 2.0},
+        "rule_evaluation": {"decision": "PASS", "results": []},
+    }
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0, stdout=json.dumps(payload), stderr=""
+        ),
+    )
+    request = _runtime_request()
+    request.runtime["provider"] = "onnx"
+
+    response = await SubprocessRuntimeClient(command=["crystal-runtime"]).infer(
+        request, image_bytes=PNG_1X1, model_bytes=b"fixture"
+    )
+
+    assert response.lineage["provider"] == "onnx-cpu"
 
 
 @pytest.mark.asyncio

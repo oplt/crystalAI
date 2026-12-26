@@ -105,6 +105,7 @@ class IndustrialRuntimeConfigResponse(BaseModel):
     qos: dict[str, int]
     reconnect: dict[str, float | int]
     credentials: dict[str, str] = Field(default_factory=dict)
+    allow_insecure_simulation: bool = False
     ca_pem: str | None = None
     client_cert_pem: str | None = None
     client_key_pem: str | None = None
@@ -130,6 +131,7 @@ class IndustrialPendingDelivery(BaseModel):
 
     id: str
     sequence_id: str
+    product_id: str | None = None
     delivery_key: str
     result_topic: str
     payload_json: dict[str, Any]
@@ -139,7 +141,15 @@ class IndustrialPendingDelivery(BaseModel):
 class IndustrialBrokerAckRequest(BaseModel):
     """Broker-level publish acknowledgement for one durable delivery."""
 
-    broker_message_id: str | None = Field(default=None, min_length=1, max_length=128)
+    broker_message_id: str = Field(min_length=1, max_length=128)
+    qos: Literal[1] = 1
+
+
+class IndustrialDeliveryFailureRequest(BaseModel):
+    """Sanitized result-publish failure reported by the edge connector."""
+
+    error_type: str = Field(min_length=1, max_length=128)
+    attempt_number: int = Field(ge=1, le=1000)
 
 
 class IndustrialDownstreamAckRequest(BaseModel):

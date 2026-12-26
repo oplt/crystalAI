@@ -42,6 +42,29 @@ def _wait_gone(pid: int, timeout: float = 3.0) -> bool:
     return not _pid_alive(pid)
 
 
+def test_training_seed_is_set_before_starting_python(tmp_path: Path, monkeypatch) -> None:
+    captured = {}
+
+    def fake_popen(args, **kwargs):
+        captured["args"] = args
+        captured["kwargs"] = kwargs
+        return SimpleNamespace()
+
+    monkeypatch.setattr(providers.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(providers.settings, "CRYSTAL_TRAINING_WEIGHTS_DIR", "")
+
+    providers._start_training(
+        tmp_path,
+        tmp_path / "data.yaml",
+        tmp_path / "output",
+        tmp_path / "result.json",
+        {"seed": 123},
+        max_memory_bytes=1024,
+    )
+
+    assert captured["kwargs"]["env"]["PYTHONHASHSEED"] == "123"
+
+
 def test_large_log_child_does_not_deadlock(tmp_path: Path) -> None:
     result_path = tmp_path / "result.json"
     output_dir = tmp_path / "output"

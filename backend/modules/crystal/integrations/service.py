@@ -7,6 +7,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
@@ -14,7 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.audit import AuditRepository
 from backend.core.config import settings
-from backend.modules.crystal.inspections.models import CrystalInspection, ExecutionStatus
+from backend.modules.crystal.inspections.models import (
+    CrystalInspection,
+    ExecutionStatus,
+    InspectionDecision,
+)
 from backend.modules.crystal.inspections.service import InspectionService
 from backend.modules.crystal.integrations import delivery as delivery_state
 from backend.modules.crystal.integrations.adapters import (
@@ -30,7 +35,10 @@ from backend.modules.crystal.integrations.models import (
     IndustrialConnectionStatus,
     IndustrialDeliveryStatus,
 )
-from backend.modules.crystal.integrations.repository import IndustrialRepository
+from backend.modules.crystal.integrations.repository import (
+    IndustrialRepository,
+    delivery_key_for,
+)
 from backend.modules.crystal.integrations.schemas import (
     IndustrialBrokerAckRequest,
     IndustrialConnectionReportRequest,
@@ -92,13 +100,14 @@ def _trigger_request_fingerprint(request: _TriggerRequest) -> str:
 
 
 async def _ensure_trigger_delivery(
-    db: AsyncSession,
     repo: IndustrialRepository,
     trigger: CrystalIndustrialTrigger,
     inspection: Any = None,
+    *,
+    reset_pending: bool = True,
 ) -> CrystalIndustrialDelivery:
     payload = delivery_state.build_delivery_payload(trigger, inspection)
-    return await repo.ensure_delivery(trigger, payload)
+    return await repo.ensure_delivery(trigger, payload, reset_pending=reset_pending)
 
 
 async def _resolve_trigger_duplicate(
@@ -108,10 +117,7 @@ async def _resolve_trigger_duplicate(
     *,
     request_fingerprint: str,
 ) -> tuple[CrystalIndustrialTrigger, Any]:
-    if (
-        trigger.request_fingerprint is None
-        or trigger.request_fingerprint != request_fingerprint
-    ):
+    if trigger.request_fingerprint is None or trigger.request_fingerprint != request_fingerprint:
         raise HTTPException(
             status_code=409,
             detail="Sequence ID was already used with a different request payload.",
@@ -121,21 +127,11 @@ async def _resolve_trigger_duplicate(
         if trigger.inspection_id is not None
         else None
     )
-    await _ensure_trigger_delivery(db, repo, trigger, inspection)
+    await _ensure_trigger_delivery(repo, trigger, inspection, reset_pending=False)
     if inspection is not None and inspection.execution_status == ExecutionStatus.QUEUED.value:
         await InspectionService(db).repo.ensure_dispatch_event(inspection.id)
-    expired = delivery_state.trigger_is_expired(trigger)
-    trigger.error_message = (
-        "Trigger replay expired; the recorded inspection was not re-dispatched."
-        if expired
-        else trigger.error_message
-    )
     await db.commit()
-    if (
-        not expired
-        and inspection is not None
-        and inspection.execution_status == ExecutionStatus.QUEUED.value
-    ):
+    if inspection is not None and inspection.execution_status == ExecutionStatus.QUEUED.value:
         await InspectionService(db).dispatch_inspection_outbox(inspection_id=inspection.id)
     return trigger, inspection
 
@@ -161,7 +157,7 @@ async def _persist_unconfigured_trigger(
             status="error",
             error_message="No active deployment is configured for the integration station.",
         )
-        await _ensure_trigger_delivery(db, repo, trigger)
+        await _ensure_trigger_delivery(repo, trigger)
         await db.commit()
     except IntegrityError:
         await db.rollback()
@@ -177,7 +173,7 @@ async def _persist_unconfigured_trigger(
     return trigger, None
 
 
-async def _persist_trigger_inspection(  # noqa: PLR0915
+async def _persist_trigger_inspection(
     db: AsyncSession,
     repo: IndustrialRepository,
     *,
@@ -187,22 +183,24 @@ async def _persist_trigger_inspection(  # noqa: PLR0915
     fingerprint: str,
 ) -> tuple[CrystalIndustrialTrigger, Any]:
     integration = context.integration
+    integration_id = integration.id
     deployment = context.deployment
     version = context.version
     inspection_service = InspectionService(db)
     evidence_key: str | None = None
-    trigger = await repo.create_trigger(
-        integration_id=integration.id,
-        sequence_id=request.sequence_id,
-        product_id=request.product_id,
-        batch_id=request.batch_id,
-        request_fingerprint=fingerprint,
-        issued_at=request.issued_at,
-        expires_at=request.expires_at,
-        payload_json={"filename": request.filename, "content_type": request.content_type},
-        status="received",
-    )
+    trigger: CrystalIndustrialTrigger
     try:
+        trigger = await repo.create_trigger(
+            integration_id=integration.id,
+            sequence_id=request.sequence_id,
+            product_id=request.product_id,
+            batch_id=request.batch_id,
+            request_fingerprint=fingerprint,
+            issued_at=request.issued_at,
+            expires_at=request.expires_at,
+            payload_json={"filename": request.filename, "content_type": request.content_type},
+            status="received",
+        )
         inspection, evidence_key = await inspection_service.create_inspection_in_transaction(
             user_id=user_id,
             model_version_id=version.model_version_id,
@@ -210,7 +208,7 @@ async def _persist_trigger_inspection(  # noqa: PLR0915
             content=request.content,
             content_type=request.content_type,
             rules=version.rules_json,
-            idempotency_key=f"industrial:{integration.id}:{request.sequence_id}",
+            idempotency_key=f"industrial:{integration_id}:{request.sequence_id}",
             station_id=integration.station_id,
             recipe_version_id=version.id,
             deployment_id=deployment.id,
@@ -221,13 +219,13 @@ async def _persist_trigger_inspection(  # noqa: PLR0915
         await inspection_service.repo.ensure_dispatch_event(inspection.id)
         trigger.inspection_id = inspection.id
         trigger.status = "inspection_queued"
-        await _ensure_trigger_delivery(db, repo, trigger, inspection)
+        await _ensure_trigger_delivery(repo, trigger, inspection)
         await db.commit()
     except IntegrityError:
         await db.rollback()
         await inspection_service.discard_uncommitted_upload(evidence_key)
         existing = await repo.find_sequence_trigger(
-            integration_id=integration.id, sequence_id=request.sequence_id
+            integration_id=integration_id, sequence_id=request.sequence_id
         )
         if existing is not None:
             return await _resolve_trigger_duplicate(
@@ -237,7 +235,7 @@ async def _persist_trigger_inspection(  # noqa: PLR0915
     except Exception:
         await db.rollback()
         existing = await repo.find_sequence_trigger(
-            integration_id=integration.id, sequence_id=request.sequence_id
+            integration_id=integration_id, sequence_id=request.sequence_id
         )
         if existing is not None and existing.request_fingerprint == fingerprint:
             stored_inspection = (
@@ -258,8 +256,12 @@ async def _persist_trigger_inspection(  # noqa: PLR0915
         await db.rollback()
         await inspection_service.discard_uncommitted_upload(evidence_key)
         raise
+    if trigger is None:
+        raise RuntimeError("Inspection trigger was not persisted.")
     await db.refresh(trigger)
     await inspection_service.dispatch_inspection_outbox(inspection_id=inspection.id)
+    await db.refresh(trigger)
+    await db.refresh(inspection)
     return trigger, inspection
 
 
@@ -352,6 +354,16 @@ async def create_integration(  # noqa: PLR0913
         certificate_pem=certificate_pem,
         created_by_id=user_id,
     )
+    if protocol == "mqtt":
+        result = MqttAdapter().validate_configuration(
+            endpoint=endpoint,
+            node_mappings=node_mappings,
+            handshake=handshake,
+            credentials=credentials,
+            certificate_pem=certificate_pem,
+        )
+        if not result.configuration_valid:
+            raise HTTPException(status_code=422, detail=result.message)
     try:
         await _repo(db).add_integration(entity)
         await AuditRepository(db).log(
@@ -391,6 +403,19 @@ async def update_integration(
             entity.encrypted_credentials = cipher.encrypt(value) if value else None
         else:
             setattr(entity, key, value)
+    if entity.protocol == "mqtt":
+        credentials = (
+            cipher.decrypt(entity.encrypted_credentials) if entity.encrypted_credentials else {}
+        )
+        result = MqttAdapter().validate_configuration(
+            endpoint=entity.endpoint,
+            node_mappings=entity.node_mappings_json,
+            handshake=entity.handshake_json,
+            credentials=credentials,
+            certificate_pem=entity.certificate_pem,
+        )
+        if not result.configuration_valid:
+            raise HTTPException(status_code=422, detail=result.message)
     await db.flush()
     await AuditRepository(db).log(
         "crystal.integration.updated",
@@ -454,8 +479,25 @@ async def test_integration(
             else IndustrialConnectionStatus.ERROR.value
         )
         entity.last_heartbeat_at = entity.last_heartbeat_at if observed else None
-        entity.last_error = None if result.configuration_valid else result.message
+        entity.last_error = (
+            None
+            if observed or not result.configuration_valid
+            else capability.get("failure_detail") or entity.last_error
+        )
     else:
+        capability = dict(entity.capability_json or {})
+        capability.update(
+            {
+                "protocol": entity.protocol,
+                "live_connection_supported": False,
+                "connected": bool(result.connected),
+                "heartbeat": bool(result.heartbeat),
+                "reported_by": "configuration_test",
+                "detail": result.message,
+                "failure_detail": None if result.configuration_valid else result.message,
+            }
+        )
+        entity.capability_json = capability
         entity.last_heartbeat_at = (
             datetime.now(UTC) if result.connected and result.heartbeat else None
         )
@@ -466,7 +508,9 @@ async def test_integration(
             if result.configuration_valid
             else IndustrialConnectionStatus.ERROR.value
         )
-        entity.last_error = None if result.connected or result.configuration_valid else result.message
+        entity.last_error = (
+            None if result.connected or result.configuration_valid else result.message
+        )
     await db.flush()
     await AuditRepository(db).log(
         "crystal.integration.tested",
@@ -549,9 +593,7 @@ async def trigger_inspection(  # noqa: PLR0913
         integration_id=integration_id, sequence_id=sequence_id
     )
     if existing is not None:
-        return await _resolve_trigger_duplicate(
-            db, repo, existing, request_fingerprint=fingerprint
-        )
+        return await _resolve_trigger_duplicate(db, repo, existing, request_fingerprint=fingerprint)
 
     deployment, version = await _trigger_context(db, integration)
     if deployment is None or version is None:
@@ -592,8 +634,12 @@ async def acknowledge_delivery(
         return delivery
     if delivery.status != IndustrialDeliveryStatus.DELIVERED.value:
         raise HTTPException(status_code=409, detail="Delivery has not been sent.")
+    moment = datetime.now(UTC)
     delivery.status = IndustrialDeliveryStatus.ACKNOWLEDGED.value
-    delivery.acknowledged_at = datetime.now(UTC)
+    delivery.acknowledged_at = moment
+    delivery_state.observe_durable_ack(
+        delivery, ack_type="downstream", protocol=integration.protocol, moment=moment
+    )
     await db.commit()
     await db.refresh(delivery)
     return delivery
@@ -636,16 +682,27 @@ async def record_inspection_result(
     if trigger is None:
         return
     delivery = await repo.get_delivery_for_trigger(trigger.id, for_update=True)
-    payload = delivery_state.build_delivery_payload(trigger)
+    payload = dict(
+        delivery.payload_json
+        if delivery is not None and delivery.payload_json
+        else delivery_state.build_delivery_payload(trigger)
+    )
     if delivery is None:
         delivery = await repo.add_delivery(
             CrystalIndustrialDelivery(
                 trigger_id=trigger.id,
-                delivery_key=f"{trigger.integration_id}:{trigger.sequence_id}",
+                delivery_key=delivery_key_for(trigger.integration_id, trigger.sequence_id),
                 payload_json=payload,
             )
         )
-    decision_value = decision or payload.get("result")
+    payload.setdefault("event_id", delivery_state.build_delivery_payload(trigger)["event_id"])
+    if not payload.get("issued_at"):
+        payload["issued_at"] = datetime.now(UTC).isoformat()
+    decision_value = decision or (
+        InspectionDecision.ERROR.value
+        if status == ExecutionStatus.FAILED.value
+        else payload.get("result")
+    )
     payload.update(
         {
             "sequence_id": trigger.sequence_id,
@@ -653,6 +710,7 @@ async def record_inspection_result(
             "batch_id": trigger.batch_id,
             "inspection_id": inspection_id,
             "status": status,
+            "decision": decision_value,
             "result": decision_value,
             "error": error_message or payload.get("error"),
         }
@@ -695,9 +753,7 @@ async def runtime_integration_config(
     db: AsyncSession, *, station_id: str | None
 ) -> IndustrialRuntimeConfigResponse:
     repo = _repo(db)
-    integration = await _station_integration(
-        db, repo, station_id=station_id, protocol="mqtt"
-    )
+    integration = await _station_integration(db, repo, station_id=station_id, protocol="mqtt")
     credentials: dict[str, str] = {}
     if integration.encrypted_credentials:
         credentials = IntegrationSecretCipher().decrypt(integration.encrypted_credentials)
@@ -710,6 +766,10 @@ async def runtime_integration_config(
     if mappings.get("ack_topic"):
         topics["ack_topic"] = mappings["ack_topic"]
     handshake = integration.handshake_json or {}
+    allowed_hosts = mqtt_allowed_hosts()
+    if not allowed_hosts:
+        configured_host = urlsplit(integration.endpoint).hostname
+        allowed_hosts = {configured_host} if configured_host else set()
     certificate = credentials.pop("client_cert_pem", None)
     client_key = credentials.pop("client_key_pem", None)
     return IndustrialRuntimeConfigResponse(
@@ -723,7 +783,8 @@ async def runtime_integration_config(
         ca_pem=integration.certificate_pem,
         client_cert_pem=certificate,
         client_key_pem=client_key,
-        allowed_hosts=sorted(mqtt_allowed_hosts()),
+        allowed_hosts=sorted(allowed_hosts),
+        allow_insecure_simulation=handshake.get("allow_insecure_simulation") is True,
         max_payload_bytes=settings.INDUSTRIAL_MQTT_MAX_PAYLOAD_BYTES,
         trigger_expiry_seconds=delivery_state.resolve_trigger_expiry_seconds(
             integration.timeout_settings_json or {}
@@ -742,9 +803,7 @@ async def runtime_report_connection(
 ) -> CrystalIndustrialIntegration:
     await authorize_crystal_operator(db, user_id, editor=True)
     repo = _repo(db)
-    integration = await _station_integration(
-        db, repo, station_id=station_id, protocol="mqtt"
-    )
+    integration = await _station_integration(db, repo, station_id=station_id, protocol="mqtt")
     delivery_state.apply_capability_report(
         integration,
         protocol="mqtt",
@@ -772,9 +831,7 @@ async def runtime_pending_deliveries(
     db: AsyncSession, *, station_id: str | None, limit: int = 20
 ) -> list[IndustrialPendingDelivery]:
     repo = _repo(db)
-    integration = await _station_integration(
-        db, repo, station_id=station_id, protocol="mqtt"
-    )
+    integration = await _station_integration(db, repo, station_id=station_id, protocol="mqtt")
     deliveries = await repo.list_pending_deliveries(
         integration.id, limit=max(1, min(limit, RUNTIME_DELIVERY_LIMIT))
     )
@@ -785,17 +842,59 @@ async def runtime_pending_deliveries(
         trigger = await repo.get_trigger(delivery.trigger_id)
         if trigger is None:
             continue
+        payload = dict(delivery.payload_json or {})
+        if payload.get("status") not in {"completed", "failed"}:
+            continue
         items.append(
             IndustrialPendingDelivery(
                 id=delivery.id,
                 sequence_id=trigger.sequence_id,
+                product_id=trigger.product_id,
                 delivery_key=delivery.delivery_key,
                 result_topic=result_topic,
-                payload_json=dict(delivery.payload_json or {}),
+                payload_json=payload,
                 attempt_count=int(delivery.attempt_count or 0),
             )
         )
     return items
+
+
+async def runtime_delivery_failure(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    station_id: str | None,
+    delivery_id: str,
+    error_type: str,
+    attempt_number: int,
+) -> CrystalIndustrialDelivery:
+    await authorize_crystal_operator(db, user_id, editor=True)
+    repo = _repo(db)
+    integration = await _station_integration(db, repo, station_id=station_id, protocol="mqtt")
+    delivery = await repo.get_delivery(delivery_id, for_update=True)
+    if delivery is None:
+        raise HTTPException(status_code=404, detail="Industrial delivery not found.")
+    trigger = await repo.get_trigger(delivery.trigger_id)
+    if trigger is None or trigger.integration_id != integration.id:
+        raise HTTPException(status_code=404, detail="Industrial delivery not found.")
+    if (
+        int(delivery.attempt_count or 0) == attempt_number
+        and delivery.last_error == f"delivery publish failed: {error_type}"
+    ):
+        return delivery
+    if delivery.status != IndustrialDeliveryStatus.PENDING.value:
+        raise HTTPException(status_code=409, detail="Delivery is not pending.")
+    expected_attempt = int(delivery.attempt_count or 0) + 1
+    if attempt_number != expected_attempt:
+        raise HTTPException(status_code=409, detail="Delivery failure attempt is stale.")
+    await delivery_state.mark_delivery_failure(
+        delivery,
+        error_type=error_type,
+        protocol=integration.protocol,
+    )
+    await db.commit()
+    await db.refresh(delivery)
+    return delivery
 
 
 async def runtime_broker_ack(
@@ -808,9 +907,7 @@ async def runtime_broker_ack(
 ) -> CrystalIndustrialDelivery:
     await authorize_crystal_operator(db, user_id, editor=True)
     repo = _repo(db)
-    integration = await _station_integration(
-        db, repo, station_id=station_id, protocol="mqtt"
-    )
+    integration = await _station_integration(db, repo, station_id=station_id, protocol="mqtt")
     delivery = await repo.get_delivery(delivery_id, for_update=True)
     if delivery is None:
         raise HTTPException(status_code=404, detail="Industrial delivery not found.")
@@ -819,8 +916,20 @@ async def runtime_broker_ack(
         raise HTTPException(status_code=404, detail="Industrial delivery not found.")
     if delivery.status == IndustrialDeliveryStatus.ACKNOWLEDGED.value:
         return delivery
+    if delivery.status == IndustrialDeliveryStatus.DELIVERED.value:
+        if delivery.broker_message_id == payload.broker_message_id:
+            return delivery
+        raise HTTPException(
+            status_code=409, detail="Delivery was acknowledged by a different publish."
+        )
+    if delivery.status != IndustrialDeliveryStatus.PENDING.value:
+        raise HTTPException(status_code=409, detail="Delivery is not pending.")
+    if (delivery.payload_json or {}).get("status") not in {"completed", "failed"}:
+        raise HTTPException(status_code=409, detail="Delivery has no terminal inspection result.")
     await delivery_state.record_broker_ack(
-        delivery, broker_message_id=payload.broker_message_id
+        delivery,
+        broker_message_id=payload.broker_message_id,
+        protocol=integration.protocol,
     )
     await db.commit()
     await db.refresh(delivery)
@@ -836,9 +945,7 @@ async def runtime_acknowledge(
 ) -> CrystalIndustrialDelivery:
     await authorize_crystal_operator(db, user_id, editor=True)
     repo = _repo(db)
-    integration = await _station_integration(
-        db, repo, station_id=station_id, protocol="mqtt"
-    )
+    integration = await _station_integration(db, repo, station_id=station_id, protocol="mqtt")
     delivery = await delivery_state.acknowledge_downstream(
         db,
         repo,
@@ -859,9 +966,7 @@ async def runtime_trigger(
     payload: IndustrialRuntimeTriggerRequest,
 ) -> CrystalIndustrialTrigger:
     repo = _repo(db)
-    integration = await _station_integration(
-        db, repo, station_id=station_id, protocol="mqtt"
-    )
+    integration = await _station_integration(db, repo, station_id=station_id, protocol="mqtt")
     content = b""
     if payload.image_base64 is not None:
         try:

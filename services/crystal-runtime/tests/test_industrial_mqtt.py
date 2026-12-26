@@ -10,6 +10,7 @@ import base64
 import json
 import shutil
 import subprocess
+import tempfile
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -51,18 +52,35 @@ pytestmark = pytest.mark.skipif(
 class FakeControlPlane:
     def __init__(self) -> None:
         self.submitted: list[dict[str, Any]] = []
+        self.trigger_outcomes: dict[tuple[str, str], tuple[dict[str, Any], dict[str, Any]]] = {}
         self.broker_acks: list[dict[str, Any]] = []
+        self.delivery_failures: list[dict[str, Any]] = []
         self.downstream_acks: list[dict[str, Any]] = []
         self.connection_reports: list[dict[str, Any]] = []
         self.pending: list[dict[str, Any]] = []
 
     def submit_trigger(self, payload: dict[str, Any]) -> dict[str, Any]:
+        key = (str(payload.get("product_id") or ""), str(payload["sequence_id"]))
+        previous = self.trigger_outcomes.get(key)
+        if previous is not None:
+            original, response = previous
+            if original != payload:
+                error = RuntimeError("sequence fingerprint conflict")
+                error.status_code = 409
+                raise error
+            return response
         self.submitted.append(payload)
-        return {"inspection_id": f"inspection-{len(self.submitted)}", "status": "queued"}
+        response = {"inspection_id": f"inspection-{len(self.submitted)}", "status": "queued"}
+        self.trigger_outcomes[key] = (dict(payload), response)
+        return response
 
     def report_broker_ack(self, delivery_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         self.broker_acks.append({"delivery_id": delivery_id, **payload})
         return {"status": "delivered"}
+
+    def report_delivery_failure(self, delivery_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        self.delivery_failures.append({"delivery_id": delivery_id, **payload})
+        return {"status": "pending"}
 
     def report_downstream_ack(self, payload: dict[str, Any]) -> dict[str, Any]:
         self.downstream_acks.append(payload)
@@ -77,46 +95,77 @@ class FakeControlPlane:
 
 
 class _Broker:
-    def __init__(self, name: str, config_dir: Path, port: int, probe_credentials: tuple[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        name: str,
+        config_dir: Path,
+        port: int,
+        probe_credentials: tuple[str, str] | None = None,
+    ) -> None:
         self.name = name
         self.config_dir = config_dir
         self.port = port
         self.probe_credentials = probe_credentials
         self.container: str | None = None
 
-    def start(self, *, wait: bool = True) -> None:
-        subprocess.run(
+    def start(
+        self, *, wait: bool = True, read_only: bool = True, auto_remove: bool = True
+    ) -> None:
+        volume = f"{self.config_dir}:/mosquitto/config"
+        if read_only:
+            volume += ":ro"
+        command = [DOCKER, "run", "-d"]
+        if auto_remove:
+            command.append("--rm")
+        command.extend(
             [
-                DOCKER,
-                "run",
-                "-d",
-                "--rm",
                 "--name",
                 self.name,
                 "-p",
                 f"127.0.0.1:{self.port}:1883",
                 "-v",
-                f"{self.config_dir}:/mosquitto/config:ro",
+                volume,
                 BROKER_IMAGE,
-            ],
-            check=True,
-            capture_output=True,
-            timeout=120,
+            ]
         )
+        subprocess.run(command, check=True, capture_output=True, timeout=120)
         self.container = self.name
         if wait:
             self.wait_ready()
 
     def wait_ready(self, timeout: float = 60.0) -> None:
-        command = [DOCKER, "exec", self.name, "mosquitto_pub", "-h", "127.0.0.1", "-t", "ready", "-m", "1"]
+        command = [
+            DOCKER,
+            "exec",
+            self.name,
+            "mosquitto_pub",
+            "-h",
+            "127.0.0.1",
+            "-t",
+            "ready",
+            "-m",
+            "1",
+        ]
         if self.probe_credentials is not None:
             username, password = self.probe_credentials
             command.extend(["-u", username, "-P", password])
         deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            result = subprocess.run(
+                command,
+                capture_output=True,
+                timeout=5,
+            )
             if result.returncode == 0:
                 return
             time.sleep(0.2)
-        raise RuntimeError("Disposable MQTT broker did not become ready")
+        logs = subprocess.run(
+            [DOCKER, "logs", self.name], capture_output=True, text=True, timeout=5
+        )
+        raise RuntimeError(
+            "Disposable MQTT broker did not become ready: "
+            f"{logs.stdout}\n{logs.stderr}"
+        )
 
     def stop(self) -> None:
         subprocess.run([DOCKER, "rm", "-f", self.name], capture_output=True, timeout=60)
@@ -139,7 +188,6 @@ class _Broker:
                 self.name,
                 "mosquitto_passwd",
                 "-b",
-                "-c",
                 "/mosquitto/config/passwd",
                 username,
                 password,
@@ -159,7 +207,6 @@ def _anonymous_config(directory: Path) -> None:
 
 
 def _auth_config(directory: Path) -> None:
-    directory.joinpath("passwd").write_text("", encoding="utf-8")
     (directory / "mosquitto.conf").write_text(
         "listener 1883\nallow_anonymous false\npassword_file /mosquitto/config/passwd\n",
         encoding="utf-8",
@@ -168,9 +215,7 @@ def _auth_config(directory: Path) -> None:
 
 @pytest.fixture(scope="module")
 def broker(tmp_path_factory: pytest.TempPathFactory) -> _Broker:
-    subprocess.run(
-        [DOCKER, "pull", BROKER_IMAGE], check=True, capture_output=True, timeout=600
-    )
+    subprocess.run([DOCKER, "pull", BROKER_IMAGE], check=True, capture_output=True, timeout=600)
     directory = tmp_path_factory.mktemp("mosquitto")
     _anonymous_config(directory)
     instance = _Broker(f"crystal-mqtt-{uuid4().hex[:10]}", directory, 11883)
@@ -180,23 +225,61 @@ def broker(tmp_path_factory: pytest.TempPathFactory) -> _Broker:
 
 
 @pytest.fixture(scope="module")
-def auth_broker(tmp_path_factory: pytest.TempPathFactory) -> _Broker:
-    subprocess.run(
-        [DOCKER, "pull", BROKER_IMAGE], check=True, capture_output=True, timeout=600
-    )
-    directory = tmp_path_factory.mktemp("mosquitto-auth")
+def auth_broker() -> _Broker:
+    subprocess.run([DOCKER, "pull", BROKER_IMAGE], check=True, capture_output=True, timeout=600)
+    directory = Path(tempfile.mkdtemp(prefix="crystal-mqtt-auth-", dir="/tmp"))
+    directory.chmod(0o755)
     _auth_config(directory)
+    subprocess.run(
+        [
+            DOCKER,
+            "run",
+            "--rm",
+            "--entrypoint",
+            "mosquitto_passwd",
+            "-v",
+            f"{directory}:/mosquitto/config",
+            BROKER_IMAGE,
+            "-c",
+            "-b",
+            "/mosquitto/config/passwd",
+            "mqtt-user",
+            "right-pass",
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    subprocess.run(
+        [
+            DOCKER,
+            "run",
+            "--rm",
+            "--entrypoint",
+            "chmod",
+            "-v",
+            f"{directory}:/mosquitto/config",
+            BROKER_IMAGE,
+            "644",
+            "/mosquitto/config/passwd",
+        ],
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
     instance = _Broker(
         f"crystal-mqtt-auth-{uuid4().hex[:10]}",
         directory,
         11884,
         probe_credentials=("mqtt-user", "right-pass"),
     )
-    instance.start(wait=False)
-    instance.set_credentials("mqtt-user", "right-pass")
-    instance.wait_ready()
-    yield instance
-    instance.stop()
+    instance.start(wait=False, auto_remove=False)
+    try:
+        instance.wait_ready(timeout=10.0)
+        yield instance
+    finally:
+        instance.stop()
+        shutil.rmtree(directory)
 
 
 def _publisher(broker: _Broker, *, username: str | None = None, password: str | None = None):
@@ -222,6 +305,7 @@ def _config(broker: _Broker, ledger_dir: Path, **overrides: Any):
             "ack_topic": "factory/ack",
         },
         "allowed_hosts": {"127.0.0.1"},
+        "allow_insecure_simulation": True,
         "ledger_dir": str(ledger_dir),
         "reconnect": {
             "max_attempts": 3,
@@ -259,9 +343,7 @@ def _wait_for(predicate, timeout: float = 15.0) -> None:
     raise AssertionError("Timed out waiting for the MQTT connector")
 
 
-def test_connector_connects_and_reports_capability(
-    broker: _Broker, tmp_path: Path
-) -> None:
+def test_connector_connects_and_reports_capability(broker: _Broker, tmp_path: Path) -> None:
     control = FakeControlPlane()
     connector = IndustrialMqttConnector(
         config=_config(broker, tmp_path / "ledger-a"),
@@ -297,32 +379,29 @@ def test_wrong_credentials_never_report_connected(auth_broker: _Broker, tmp_path
     assert control.connection_reports[-1]["detail"]
 
 
-def test_duplicate_and_out_of_order_triggers_submit_once(
-    broker: _Broker, tmp_path: Path
-) -> None:
+def test_duplicate_and_out_of_order_triggers_submit_once(broker: _Broker, tmp_path: Path) -> None:
     control = FakeControlPlane()
     ledger = tmp_path / "ledger-c"
-    connector = IndustrialMqttConnector(
-        config=_config(broker, ledger), control_plane=control
-    )
+    connector = IndustrialMqttConnector(config=_config(broker, ledger), control_plane=control)
     connector.connect(timeout_seconds=10.0)
     publisher = _publisher(broker)
     try:
         payload = _trigger_payload("20", "product-a")
         publisher.publish("factory/trigger", json.dumps(payload), qos=1)
         publisher.publish("factory/trigger", json.dumps(payload), qos=1)
-        publisher.publish(
-            "factory/trigger", json.dumps(_trigger_payload("19", "product-a")), qos=1
-        )
+        publisher.publish("factory/trigger", json.dumps(_trigger_payload("19", "product-a")), qos=1)
         _wait_for(lambda: len(control.submitted) == 1)
         assert control.submitted[0]["sequence_id"] == "20"
     finally:
         publisher.disconnect()
         publisher.loop_stop()
         connector.disconnect()
-    assert connector.handshake.observe_trigger(
-        contracts.IndustrialTriggerMessage.model_validate(payload)
-    ) == contracts.TriggerDisposition.DUPLICATE
+    assert (
+        connector.handshake.observe_trigger(
+            contracts.IndustrialTriggerMessage.model_validate(payload)
+        )
+        == contracts.TriggerDisposition.DUPLICATE
+    )
 
 
 def test_retained_expired_trigger_and_restart_do_not_actuate(
@@ -337,9 +416,7 @@ def test_retained_expired_trigger_and_restart_do_not_actuate(
 
     control = FakeControlPlane()
     ledger = tmp_path / "ledger-d"
-    connector = IndustrialMqttConnector(
-        config=_config(broker, ledger), control_plane=control
-    )
+    connector = IndustrialMqttConnector(config=_config(broker, ledger), control_plane=control)
     connector.connect(timeout_seconds=10.0)
     try:
         deadline = time.monotonic() + 5.0
@@ -406,7 +483,17 @@ def test_publish_result_records_broker_ack_before_downstream_ack(
             {
                 "id": "delivery-40",
                 "sequence_id": "40",
-                "payload": {"sequence_id": "40", "status": "completed", "result": "PASS"},
+                "product_id": "product-a",
+                "result_topic": "factory/result",
+                "payload_json": {
+                    "sequence_id": "40",
+                    "product_id": "product-a",
+                    "status": "completed",
+                    "decision": "PASS",
+                    "result": "PASS",
+                    "event_id": contracts.result_event_id_for("integration", "40"),
+                    "issued_at": datetime.now(UTC).isoformat(),
+                },
             }
         )
         assert connector.deliver_pending() == 1
@@ -424,9 +511,7 @@ def test_publish_result_records_broker_ack_before_downstream_ack(
         connector.disconnect()
 
 
-def test_disconnect_before_publish_leaves_result_pending(
-    broker: _Broker, tmp_path: Path
-) -> None:
+def test_disconnect_before_publish_leaves_result_pending(broker: _Broker, tmp_path: Path) -> None:
     control = FakeControlPlane()
     handshake = IndustrialHandshake(integration_id="integration")
     connector = IndustrialMqttConnector(
@@ -454,7 +539,16 @@ def test_disconnect_before_publish_leaves_result_pending(
         {
             "id": "delivery-50",
             "sequence_id": "50",
-            "payload": {"sequence_id": "50", "status": "completed"},
+            "product_id": "product-a",
+            "result_topic": "factory/result",
+            "payload_json": {
+                "sequence_id": "50",
+                "product_id": "product-a",
+                "status": "completed",
+                "decision": "PASS",
+                "event_id": contracts.result_event_id_for("integration", "50"),
+                "issued_at": datetime.now(UTC).isoformat(),
+            },
         }
     )
     broker.pause()
@@ -477,9 +571,7 @@ def test_oversized_result_payload_is_never_published(broker: _Broker, tmp_path: 
     control = FakeControlPlane()
     handshake = IndustrialHandshake(integration_id="integration")
     config = _config(broker, tmp_path / "ledger-g", max_payload_bytes=64)
-    connector = IndustrialMqttConnector(
-        config=config, control_plane=control, handshake=handshake
-    )
+    connector = IndustrialMqttConnector(config=config, control_plane=control, handshake=handshake)
     connector.connect(timeout_seconds=10.0)
     try:
         handshake.observe_trigger(
@@ -490,7 +582,17 @@ def test_oversized_result_payload_is_never_published(broker: _Broker, tmp_path: 
             {
                 "id": "delivery-60",
                 "sequence_id": "60",
-                "payload": {"sequence_id": "60", "blob": "x" * 512},
+                "product_id": "product-a",
+                "result_topic": "factory/result",
+                "payload_json": {
+                    "sequence_id": "60",
+                    "product_id": "product-a",
+                    "status": "completed",
+                    "decision": "PASS",
+                    "event_id": contracts.result_event_id_for("integration", "60"),
+                    "issued_at": datetime.now(UTC).isoformat(),
+                    "blob": "x" * 512,
+                },
             }
         )
         assert connector.deliver_pending() == 0
@@ -533,7 +635,16 @@ def test_downstream_ack_requires_matching_published_sequence(
             {
                 "id": "delivery-70",
                 "sequence_id": "70",
-                "payload": {"sequence_id": "70", "status": "completed"},
+                "product_id": "product-a",
+                "result_topic": "factory/result",
+                "payload_json": {
+                    "sequence_id": "70",
+                    "product_id": "product-a",
+                    "status": "completed",
+                    "decision": "PASS",
+                    "event_id": contracts.result_event_id_for("integration", "70"),
+                    "issued_at": datetime.now(UTC).isoformat(),
+                },
             }
         )
         assert connector.deliver_pending() == 1

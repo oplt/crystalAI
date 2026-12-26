@@ -34,6 +34,7 @@ from crystal_runtime.config import (
 )
 from crystal_runtime.contracts import (
     DropPolicy,
+    RuntimeEngineCapability,
     RuntimeRegistrationRequest,
     SourceType,
 )
@@ -575,6 +576,20 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
             max_frames=args.max_frames,
             provider_factory=_recipe_provider_factory(config, api_client),
         )
+        pipeline.health.engine_capabilities = {
+            name: RuntimeEngineCapability(
+                name=capability.name,
+                available=capability.available,
+                version=capability.version,
+                reason=capability.reason,
+            )
+            for name, capability in capabilities.engines.items()
+        }
+        pipeline.health.engine_capabilities["measurement"] = RuntimeEngineCapability(
+            name="measurement",
+            available=True,
+            version="builtin",
+        )
         pipeline.start()
         try:
             pipeline.wait()
@@ -627,20 +642,14 @@ def _industrial_main(args: argparse.Namespace) -> int:
     )
     control_plane = IndustrialHTTPControlPlane(api_client)
     raw_config = control_plane.get_industrial_config()
-    raw_config.setdefault(
-        "max_payload_bytes", config.industrial_max_payload_bytes
-    )
+    raw_config.setdefault("max_payload_bytes", config.industrial_max_payload_bytes)
     raw_config.setdefault("ledger_dir", str(config.industrial_ledger_dir))
     raw_config.setdefault("poll_interval_seconds", config.industrial_poll_interval_seconds)
     raw_config.setdefault("heartbeat_interval_seconds", config.heartbeat_interval_seconds)
     raw_config.setdefault("reconnect", {})
     raw_config.setdefault("qos", {})
-    connector_config = industrial_contracts.IndustrialConnectorConfig.model_validate(
-        raw_config
-    )
-    connector = IndustrialMqttConnector(
-        config=connector_config, control_plane=control_plane
-    )
+    connector_config = industrial_contracts.IndustrialConnectorConfig.model_validate(raw_config)
+    connector = IndustrialMqttConnector(config=connector_config, control_plane=control_plane)
     connector.start()
     try:
         while True:

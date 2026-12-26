@@ -129,7 +129,8 @@ def test_endpoint_policy_restricts_schemes_userinfo_and_hosts() -> None:
     endpoint.validate_allowed_hosts({"broker.local"})
     with pytest.raises(contracts.IndustrialContractError):
         endpoint.validate_allowed_hosts({"other.local"})
-    contracts.IndustrialEndpoint(url="mqtt://127.0.0.1:1884").validate_allowed_hosts(set())
+    with pytest.raises(contracts.IndustrialContractError):
+        contracts.IndustrialEndpoint(url="mqtt://127.0.0.1:1884").validate_allowed_hosts(set())
 
 
 def test_payload_size_limit_is_enforced_before_use() -> None:
@@ -150,6 +151,7 @@ def test_connector_config_aggregates_policy() -> None:
             "ack_topic": "factory/ack",
         },
         allowed_hosts={"127.0.0.1"},
+        allow_insecure_simulation=True,
     )
     assert config.qos.publish_qos == 1
     assert config.max_payload_bytes > 0
@@ -161,3 +163,14 @@ def test_connector_config_aggregates_policy() -> None:
             endpoint="mqtt://127.0.0.1:1883",
             topics={"trigger_topic": "factory/trigger"},
         )
+    with pytest.raises(contracts.IndustrialContractError, match="simulation-only"):
+        contracts.IndustrialConnectorConfig(
+            integration_id="integration",
+            endpoint="mqtt://127.0.0.1:1883",
+            topics={
+                "trigger_topic": "factory/trigger",
+                "result_topic": "factory/result",
+                "heartbeat_topic": "factory/heartbeat",
+            },
+            allowed_hosts={"127.0.0.1"},
+        ).validate_endpoint_policy()

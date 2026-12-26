@@ -6,10 +6,23 @@ import math
 import time
 from collections import deque
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from threading import Condition
 
 from crystal_runtime.contracts import DropPolicy, ImageFrame
 from crystal_runtime.exceptions import TriggerTimeoutError
+
+
+def _oldest_age_seconds(items: deque[ImageFrame], now: datetime | None) -> float:
+    if not items:
+        return 0.0
+    acquired_at = items[0].acquired_at
+    if acquired_at.tzinfo is None:
+        acquired_at = acquired_at.replace(tzinfo=UTC)
+    current = now or datetime.now(UTC)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=UTC)
+    return max(0.0, (current - acquired_at).total_seconds())
 
 
 @dataclass(frozen=True)
@@ -76,6 +89,10 @@ class BoundedFrameBuffer:
     @property
     def empty(self) -> bool:
         return self.qsize == 0
+
+    def oldest_age_seconds(self, *, now: datetime | None = None) -> float:
+        with self._condition:
+            return _oldest_age_seconds(self._items, now)
 
     def __len__(self) -> int:
         return self.qsize
@@ -197,6 +214,10 @@ class TriggerFrameBuffer:
     def timeout_count(self) -> int:
         with self._condition:
             return self._timeout_count
+
+    def oldest_age_seconds(self, *, now: datetime | None = None) -> float:
+        with self._condition:
+            return _oldest_age_seconds(self._items, now)
 
     def put(
         self,
