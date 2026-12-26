@@ -17,12 +17,16 @@ const CrystalCameraInspectionPage = lazy(() => import("../features/crystal/pages
 const CrystalModelsPage = lazy(() => import("../features/crystal/pages/CrystalModelsPage"));
 const CrystalInspectionPage = lazy(() => import("../features/crystal/pages/CrystalInspectionPage"));
 const CrystalHistoryPage = lazy(() => import("../features/crystal/pages/CrystalHistoryPage"));
+const CrystalAnalyticsPage = lazy(() => import("../features/crystal/pages/CrystalAnalyticsPage"));
+const CrystalRoboticsPage = lazy(() => import("../features/crystal/pages/CrystalRoboticsPage"));
 const CrystalStationsPage = lazy(() => import("../features/crystal/pages/CrystalStationsPage"));
 const CrystalRecipesPage = lazy(() => import("../features/crystal/pages/CrystalRecipesPage"));
 const CrystalDeploymentsPage = lazy(() => import("../features/crystal/pages/CrystalDeploymentsPage"));
 const CrystalDatasetsPage = lazy(() => import("../features/crystal/pages/CrystalDatasetsPage"));
 const CrystalTrainingPage = lazy(() => import("../features/crystal/pages/CrystalTrainingPage"));
-const CrystalIndustrialIntegrationsPage = lazy(() => import("../features/crystal/pages/CrystalIndustrialIntegrationsPage"));
+const CrystalIndustrialIntegrationsPage = lazy(
+    () => import("../features/crystal/pages/CrystalIndustrialIntegrationsPage"),
+);
 const IntegrationsPage = lazy(() => import("../features/integrations/IntegrationsPage"));
 const ProfilePage = lazy(() => import("../features/identity/ProfilePage"));
 const ObservabilityPage = lazy(() => import("../features/observability/ObservabilityPage"));
@@ -49,6 +53,8 @@ const MANAGED_ROUTES: ManagedRoute[] = [
     { path: ROUTES.crystalInspectionNew, Component: CrystalInspectionPage },
     { path: ROUTES.crystalInspection, Component: CrystalInspectionPage },
     { path: ROUTES.crystalHistory, Component: CrystalHistoryPage },
+    { path: ROUTES.crystalAnalytics, Component: CrystalAnalyticsPage },
+    { path: ROUTES.crystalRobotics, Component: CrystalRoboticsPage },
     { path: ROUTES.crystalStations, Component: CrystalStationsPage },
     { path: ROUTES.crystalRecipes, Component: CrystalRecipesPage },
     { path: ROUTES.crystalDeployments, Component: CrystalDeploymentsPage },

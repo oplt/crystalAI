@@ -59,6 +59,12 @@ export type ApiPaths = {
   "/api/v1/auth/verify-email": {
     post: {"operationId":"verify_email_api_v1_auth_verify_email_post","tags":["auth"]};
   };
+  "/api/v1/crystal/analytics/summary": {
+    get: {"operationId":"get_analytics_summary_api_v1_crystal_analytics_summary_get","tags":["crystal","crystal-analytics"]};
+  };
+  "/api/v1/crystal/analytics/tracking-summary": {
+    get: {"operationId":"get_tracking_analytics_api_v1_crystal_analytics_tracking_summary_get","tags":["crystal","crystal-analytics"]};
+  };
   "/api/v1/crystal/calibrations": {
     get: {"operationId":"list_calibrations_api_v1_crystal_calibrations_get","tags":["crystal"]};
     post: {"operationId":"create_calibration_api_v1_crystal_calibrations_post","tags":["crystal"]};
@@ -95,6 +101,24 @@ export type ApiPaths = {
   };
   "/api/v1/crystal/cameras/runtime/heartbeat": {
     post: {"operationId":"runtime_heartbeat_api_v1_crystal_cameras_runtime_heartbeat_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/runtime/industrial/ack": {
+    post: {"operationId":"runtime_industrial_ack_api_v1_crystal_cameras_runtime_industrial_ack_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/runtime/industrial/config": {
+    get: {"operationId":"runtime_industrial_config_api_v1_crystal_cameras_runtime_industrial_config_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/runtime/industrial/connection": {
+    post: {"operationId":"runtime_industrial_connection_api_v1_crystal_cameras_runtime_industrial_connection_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/runtime/industrial/deliveries": {
+    get: {"operationId":"runtime_industrial_deliveries_api_v1_crystal_cameras_runtime_industrial_deliveries_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/runtime/industrial/deliveries/{delivery_id}/broker-ack": {
+    post: {"operationId":"runtime_industrial_broker_ack_api_v1_crystal_cameras_runtime_industrial_deliveries__delivery_id__broker_ack_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/runtime/industrial/trigger": {
+    post: {"operationId":"runtime_industrial_trigger_api_v1_crystal_cameras_runtime_industrial_trigger_post","tags":["crystal"]};
   };
   "/api/v1/crystal/cameras/runtime/recipe": {
     get: {"operationId":"runtime_recipe_api_v1_crystal_cameras_runtime_recipe_get","tags":["crystal"]};
@@ -226,6 +250,36 @@ export type ApiPaths = {
     get: {"operationId":"list_versions_api_v1_crystal_recipes__recipe_id__versions_get","tags":["crystal"]};
     post: {"operationId":"create_version_api_v1_crystal_recipes__recipe_id__versions_post","tags":["crystal"]};
   };
+  "/api/v1/crystal/robotics/configurations": {
+    get: {"operationId":"list_configurations_api_v1_crystal_robotics_configurations_get","tags":["crystal"]};
+    post: {"operationId":"create_configuration_api_v1_crystal_robotics_configurations_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/robotics/configurations/{configuration_id}": {
+    get: {"operationId":"get_configuration_api_v1_crystal_robotics_configurations__configuration_id__get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/robotics/jobs": {
+    get: {"operationId":"list_jobs_api_v1_crystal_robotics_jobs_get","tags":["crystal"]};
+    post: {"operationId":"create_job_api_v1_crystal_robotics_jobs_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/robotics/jobs/{job_id}": {
+    get: {"operationId":"get_job_api_v1_crystal_robotics_jobs__job_id__get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/robotics/jobs/{job_id}/cancel": {
+    post: {"operationId":"cancel_job_api_v1_crystal_robotics_jobs__job_id__cancel_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/robotics/jobs/{job_id}/claim": {
+    post: {"operationId":"claim_job_api_v1_crystal_robotics_jobs__job_id__claim_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/robotics/jobs/{job_id}/result": {
+    get: {"operationId":"get_job_result_api_v1_crystal_robotics_jobs__job_id__result_get","tags":["crystal"]};
+    post: {"operationId":"submit_result_api_v1_crystal_robotics_jobs__job_id__result_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/robotics/jobs/{job_id}/transition": {
+    post: {"operationId":"transition_job_api_v1_crystal_robotics_jobs__job_id__transition_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/robotics/results/{result_id}": {
+    get: {"operationId":"get_result_api_v1_crystal_robotics_results__result_id__get","tags":["crystal"]};
+  };
   "/api/v1/crystal/stations": {
     get: {"operationId":"list_stations_api_v1_crystal_stations_get","tags":["crystal"]};
     post: {"operationId":"create_station_api_v1_crystal_stations_post","tags":["crystal"]};
@@ -250,6 +304,30 @@ export type ApiPaths = {
   };
   "/api/v1/crystal/training/jobs/{job_id}/export": {
     get: {"operationId":"export_job_api_v1_crystal_training_jobs__job_id__export_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/training/jobs/{job_id}/import": {
+    post: {"operationId":"import_external_training_api_v1_crystal_training_jobs__job_id__import_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/training/jobs/{job_id}/import-complete": {
+    post: {"operationId":"import_external_training_api_v1_crystal_training_jobs__job_id__import_complete_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/training/jobs/{job_id}/package": {
+    get: {"operationId":"download_training_package_api_v1_crystal_training_jobs__job_id__package_get","tags":["crystal"]};
+  };
+  "/api/v1/dev/services": {
+    get: {"operationId":"list_dev_services_api_v1_dev_services_get","tags":["dev"]};
+  };
+  "/api/v1/dev/services/{service}/start": {
+    post: {"operationId":"start_dev_service_api_v1_dev_services__service__start_post","tags":["dev"]};
+  };
+  "/api/v1/dev/services/{service}/stop": {
+    post: {"operationId":"stop_dev_service_api_v1_dev_services__service__stop_post","tags":["dev"]};
+  };
+  "/api/v1/dev/workers": {
+    get: {"operationId":"list_dev_workers_api_v1_dev_workers_get","tags":["dev"]};
+  };
+  "/api/v1/dev/workers/{profile}/{action}": {
+    post: {"operationId":"manage_dev_worker_api_v1_dev_workers__profile___action__post","tags":["dev"]};
   };
   "/api/v1/integrations/api-keys": {
     get: {"operationId":"list_api_keys_api_v1_integrations_api_keys_get","tags":["integrations"]};
@@ -422,6 +500,23 @@ export type AdminUserStatusUpdate = {
     "is_active": boolean;
   };
 
+export type AnomalySignature = {
+    "input_name": string;
+    "input_shape": Array<unknown>;
+    "mean"?: Array<unknown>;
+    "output_name": string;
+    "output_shape"?: Array<unknown>;
+    "preprocessing"?: string;
+    "std"?: Array<unknown>;
+    "task"?: string | null;
+  };
+
+export type AnomalyStage = {
+    "artifacts": Array<StageArtifactReference>;
+    "provider": string;
+    "signature": AnomalySignature;
+  };
+
 export type ApiKeyCreateRequest = {
     "expires_at"?: string | null;
     "name": string;
@@ -513,6 +608,24 @@ export type Body_create_inspection_api_v1_crystal_inspections_post = {
     "station_id"?: string | null;
   };
 
+export type Body_import_external_training_api_v1_crystal_training_jobs__job_id__import_complete_post = {
+    "dataset_checksum": string;
+    "evaluation": string;
+    "file": string;
+    "model_id"?: string | null;
+    "model_name"?: string | null;
+    "version"?: string | null;
+  };
+
+export type Body_import_external_training_api_v1_crystal_training_jobs__job_id__import_post = {
+    "dataset_checksum": string;
+    "evaluation": string;
+    "file": string;
+    "model_id"?: string | null;
+    "model_name"?: string | null;
+    "version"?: string | null;
+  };
+
 export type Body_test_version_api_v1_crystal_recipe_versions__version_id__test_post = {
     "file": string;
   };
@@ -579,6 +692,16 @@ export type CalibrationRead = {
     "version": string;
   };
 
+export type CalibrationReference = {
+    "calibration_checksum"?: string | null;
+    "calibration_version_id": string;
+    "camera_id"?: string | null;
+    "checksum"?: string | null;
+    "id"?: string | null;
+    "lens_id"?: string | null;
+    "station_id"?: string | null;
+  };
+
 export type CalibrationUncertainty = {
     "angular_deg": number;
     "coverage_probability": number;
@@ -601,6 +724,16 @@ export type CameraHealthResponse = {
     "metrics": Record<string, unknown>;
     "stale": boolean;
     "status": string;
+  };
+
+export type CameraIntrinsicsSnapshot = {
+    "cx_px": number;
+    "cy_px": number;
+    "distortion_coefficients"?: Array<number>;
+    "fx_px": number;
+    "fy_px": number;
+    "image_height_px": number;
+    "image_width_px": number;
   };
 
 export type CameraResponse = {
@@ -723,6 +856,7 @@ export type CrystalModelVersionResponse = {
     "id": string;
     "metadata_json": Record<string, unknown>;
     "model_id": string;
+    "provenance_json"?: Record<string, unknown>;
     "status": string;
     "storage_key": string;
     "updated_at": string;
@@ -732,7 +866,10 @@ export type CrystalModelVersionResponse = {
 
 export type CrystalModuleResponse = {
     "available": boolean;
+    "eligible_for_production"?: boolean;
     "key": "stations" | "cameras" | "recipes" | "inspections" | "datasets" | "training" | "analytics";
+    "reason"?: string | null;
+    "state"?: "available" | "degraded" | "disabled" | "unvalidated";
   };
 
 export type CrystalOverviewResponse = {
@@ -853,6 +990,25 @@ export type DeploymentResponse = {
     "status": string;
   };
 
+export type DevServiceList = {
+    "services": Array<DevServiceStatus>;
+  };
+
+export type DevServiceStatus = {
+    "service": string;
+    "status": "stopped" | "starting" | "healthy" | "stopping" | "error";
+  };
+
+export type DevWorkerList = {
+    "workers": Array<DevWorkerStatus>;
+  };
+
+export type DevWorkerStatus = {
+    "profile": string;
+    "queue_depth": number;
+    "status": "stopped" | "starting" | "healthy" | "error";
+  };
+
 export type DiscoveredTool = {
     "approved"?: boolean;
     "description": string;
@@ -876,9 +1032,23 @@ export type HTTPValidationError = {
     "detail"?: Array<ValidationError>;
   };
 
+export type IndustrialBrokerAckRequest = {
+    "broker_message_id"?: string | null;
+  };
+
+export type IndustrialConnectionReportRequest = {
+    "connected"?: boolean;
+    "detail"?: string | null;
+    "error_type"?: string | null;
+    "heartbeat"?: boolean;
+    "protocol"?: string;
+  };
+
 export type IndustrialDeliveryResponse = {
     "acknowledged_at": string | null;
     "attempt_count": number;
+    "broker_acked_at"?: string | null;
+    "broker_message_id"?: string | null;
     "created_at": string;
     "delivered_at": string | null;
     "delivery_key": string;
@@ -888,6 +1058,11 @@ export type IndustrialDeliveryResponse = {
     "payload_json": Record<string, unknown>;
     "status": string;
     "trigger_id": string;
+  };
+
+export type IndustrialDownstreamAckRequest = {
+    "product_id"?: string | null;
+    "sequence_id": string;
   };
 
 export type IndustrialIntegrationCreate = {
@@ -903,6 +1078,7 @@ export type IndustrialIntegrationCreate = {
   };
 
 export type IndustrialIntegrationResponse = {
+    "capability_json"?: Record<string, unknown>;
     "created_at": string;
     "created_by_id": string;
     "endpoint": string;
@@ -910,6 +1086,7 @@ export type IndustrialIntegrationResponse = {
     "id": string;
     "last_error": string | null;
     "last_heartbeat_at": string | null;
+    "last_report_at": string | null;
     "last_tested_at": string | null;
     "name": string;
     "node_mappings_json": Record<string, string>;
@@ -931,10 +1108,50 @@ export type IndustrialIntegrationUpdate = {
     "timeout_settings"?: Record<string, unknown> | null;
   };
 
+export type IndustrialPendingDelivery = {
+    "attempt_count"?: number;
+    "delivery_key": string;
+    "id": string;
+    "payload_json": Record<string, unknown>;
+    "result_topic": string;
+    "sequence_id": string;
+  };
+
+export type IndustrialRuntimeConfigResponse = {
+    "allowed_hosts"?: Array<string>;
+    "ca_pem"?: string | null;
+    "client_cert_pem"?: string | null;
+    "client_key_pem"?: string | null;
+    "credentials"?: Record<string, string>;
+    "endpoint": string;
+    "heartbeat_interval_seconds": number;
+    "integration_id": string;
+    "max_payload_bytes": number;
+    "poll_interval_seconds": number;
+    "qos": Record<string, number>;
+    "reconnect": Record<string, number | number>;
+    "station_id"?: string | null;
+    "topics": Record<string, string>;
+    "trigger_expiry_seconds": number;
+  };
+
+export type IndustrialRuntimeTriggerRequest = {
+    "batch_id"?: string | null;
+    "content_type"?: string | null;
+    "expires_at"?: string | null;
+    "filename"?: string | null;
+    "image_base64"?: string | null;
+    "issued_at"?: string | null;
+    "product_id"?: string | null;
+    "schema_version"?: string;
+    "sequence_id": string;
+  };
+
 export type IndustrialTriggerResponse = {
     "batch_id": string | null;
     "created_at": string;
     "error_message": string | null;
+    "expires_at"?: string | null;
     "id": string;
     "inspection_id": string | null;
     "integration_id": string;
@@ -943,7 +1160,38 @@ export type IndustrialTriggerResponse = {
     "status": string;
   };
 
+export type InspectionAnalyticsResponse = {
+    "accepted_count": number;
+    "average_inference_ms"?: number | null;
+    "bucket": "hour" | "day";
+    "counts": InspectionDispositionCounts;
+    "excluded_error_count": number;
+    "excluded_review_count": number;
+    "first_pass_yield_supported"?: boolean;
+    "metric_formula"?: string;
+    "metric_name"?: string;
+    "operational_yield"?: number | null;
+    "operational_yield_pct"?: number | null;
+    "recent_attention"?: Array<InspectionStatusResponse>;
+    "rejected_count": number;
+    "series"?: Array<YieldBucket>;
+    "station_id"?: string | null;
+    "timezone": string;
+    "window_end": string;
+    "window_start": string;
+  };
+
 export type InspectionDecision = "PASS" | "FAIL" | "REVIEW" | "ERROR";
+
+export type InspectionDispositionCounts = {
+    "completed": number;
+    "error": number;
+    "failed": number;
+    "passed": number;
+    "pending": number;
+    "review": number;
+    "total": number;
+  };
 
 export type InspectionEvidence = {
     "checksum": string;
@@ -958,19 +1206,39 @@ export type InspectionHistoryResponse = {
     "total": number;
   };
 
+export type InspectionLineageContract = {
+    "attempt_generation"?: number | null;
+    "contract_version"?: string | null;
+    "model_checksum"?: string | null;
+    "model_id"?: string | null;
+    "model_version"?: string | null;
+    "model_version_id"?: string | null;
+    "recipe_checksum"?: string | null;
+    "recipe_version_id"?: string | null;
+    "stages"?: Array<StageResultContract>;
+    "transforms"?: Array<StageTransformContract>;
+  };
+
 export type InspectionResultResponse = {
+    "artifacts"?: Array<StageArtifactReferenceContract>;
+    "attempt_generation"?: number | null;
     "calibration_checksum"?: string | null;
     "calibration_version_id"?: string | null;
+    "calibrations"?: Array<StageCalibrationReferenceContract>;
+    "contract_version"?: string | null;
     "decision": InspectionDecision;
     "detections"?: Array<RuntimeDetection>;
     "end_to_end_latency_ms"?: number | null;
     "inference_latency_ms"?: number | null;
     "inspection_id": string;
-    "lineage"?: Record<string, unknown>;
+    "lineage"?: InspectionLineageContract;
     "model_checksum"?: string | null;
     "model_version_id"?: string | null;
+    "recipe_checksum"?: string | null;
+    "recipe_version_id"?: string | null;
     "rule_results"?: Array<RuleResultContract>;
-    "stage_results"?: Array<Record<string, unknown>>;
+    "stage_results"?: Array<StageResultContract>;
+    "transforms"?: Array<StageTransformContract>;
   };
 
 export type InspectionRuleSchema = {
@@ -1012,6 +1280,17 @@ export type InspectionStatusResponse = {
     "station_id"?: string | null;
     "status": string;
     "updated_at"?: string | null;
+  };
+
+export type MeasurementOutputContract = {
+    "method"?: string;
+    "value"?: number;
+  };
+
+export type MeasurementStage = {
+    "calibration": CalibrationReference;
+    "provider": string;
+    "request": Record<string, unknown>;
   };
 
 export type MetricsResponse = {
@@ -1079,6 +1358,16 @@ export type ObservabilityToolLink = {
     "allowed": boolean;
     "configured": boolean;
     "url": string | null;
+  };
+
+export type OCROutputContract = {
+    "confidence"?: number;
+    "text"?: string;
+  };
+
+export type OCRStage = {
+    "options"?: Record<string, unknown>;
+    "provider": string;
   };
 
 export type OrganizationActiveUpdate = {
@@ -1203,7 +1492,7 @@ export type RecipeVersionCreate = {
     "preprocessing"?: Record<string, unknown>;
     "regions_of_interest"?: Array<Record<string, unknown>>;
     "rules"?: Array<InspectionRuleSchema>;
-    "stages"?: Array<Record<string, unknown>>;
+    "stages"?: Array<AnomalyStage | SegmentationStage | MeasurementStage | OCRStage>;
     "timeout_settings"?: Record<string, unknown>;
     "version": string;
   };
@@ -1236,6 +1525,192 @@ export type ResetPasswordRequest = {
     "token": string;
   };
 
+export type RoboticsCalibrationProvenanceRead = {
+    "approved_at": string;
+    "calibration_checksum": string;
+    "calibration_id": string;
+    "camera_id": string;
+    "snapshot_checksum": string;
+    "station_id": string;
+    "status": string;
+  };
+
+export type RoboticsCalibrationSnapshotRead = {
+    "depth_sigma_m": number;
+    "intrinsics": CameraIntrinsicsSnapshot;
+    "pixel_sigma_px": number;
+    "provenance": RoboticsCalibrationProvenanceRead;
+    "world_T_camera": RoboticsTransform;
+  };
+
+export type RoboticsConfigurationCreate = {
+    "calibration_version_id": string;
+    "camera_id": string;
+    "depth_sigma_m": number;
+    "max_observation_age_seconds"?: number;
+    "name": string;
+    "pixel_sigma_px": number;
+    "station_id": string;
+    "world_T_camera": RoboticsTransform;
+  };
+
+export type RoboticsConfigurationRead = {
+    "calibration_checksum": string;
+    "calibration_snapshot": RoboticsCalibrationSnapshotRead;
+    "calibration_snapshot_checksum": string;
+    "calibration_version_id": string;
+    "camera_id": string;
+    "configuration_checksum": string;
+    "created_at": string;
+    "created_by_id": string;
+    "depth_sigma_m": number;
+    "id": string;
+    "intrinsics": CameraIntrinsicsSnapshot;
+    "max_observation_age_seconds": number;
+    "name": string;
+    "pixel_sigma_px": number;
+    "station_id": string;
+    "updated_at": string;
+    "world_T_camera": RoboticsTransform;
+  };
+
+export type RoboticsJobCreate = {
+    "bbox_xyxy_px"?: Array<unknown> | null;
+    "benchmark_id"?: string | null;
+    "configuration_id": string;
+    "depth_encoding"?: "32FC1_m" | "16UC1_mm" | null;
+    "depth_sha256"?: string | null;
+    "image_height_px"?: number | null;
+    "image_width_px"?: number | null;
+    "keypoints"?: Array<RoboticsKeypoint>;
+    "object_label"?: string | null;
+    "observed_at"?: string | null;
+    "rgb_sha256"?: string | null;
+    "simulation_frame_id": string;
+    "simulation_scene_id"?: string | null;
+    "simulation_seed"?: number;
+    "task": "object_localization" | "pose_benchmark" | "simulation_pick";
+    "timeout_seconds"?: number;
+  };
+
+export type RoboticsJobRead = {
+    "completed_at"?: string | null;
+    "configuration_checksum": string;
+    "configuration_id": string;
+    "created_at": string;
+    "created_by_id": string;
+    "evidence"?: Array<RoboticsPickEvidence>;
+    "id": string;
+    "input": RoboticsJobCreate;
+    "result_id"?: string | null;
+    "status": "queued" | "claimed" | "observing" | "estimating_pose" | "planning" | "executing" | "verifying" | "cancel_requested" | "cancelled" | "succeeded" | "completed" | "failed";
+  };
+
+export type RoboticsJobResultSubmit = {
+    "result": RoboticsLocalizationResult | RoboticsPoseBenchmarkResult | RoboticsSimulationPickResult;
+  };
+
+export type RoboticsJobTransition = {
+    "evidence": RoboticsPickEvidence;
+    "result"?: RoboticsSimulationPickResult | null;
+    "status": "observing" | "estimating_pose" | "planning" | "executing" | "verifying" | "cancelled" | "succeeded" | "failed";
+  };
+
+export type RoboticsKeypoint = {
+    "index": number;
+    "u_px": number;
+    "v_px": number;
+  };
+
+export type RoboticsLocalizationResult = {
+    "calibration_checksum": string;
+    "calibration_snapshot_checksum": string;
+    "calibration_version_id": string;
+    "camera_frame": string;
+    "covariance_world_m2": Array<Array<number>>;
+    "depth_sample_m": number;
+    "object_label": string;
+    "observed_at": string;
+    "point_camera_m": Array<unknown>;
+    "point_world_m": Array<unknown>;
+    "result_type": string;
+    "transform_direction": string;
+    "translation_unit": string;
+    "world_frame": string;
+  };
+
+export type RoboticsPickEvidence = {
+    "calibration_snapshot_checksum"?: string | null;
+    "controller_status"?: "succeeded" | "aborted" | "cancelled" | "rejected" | null;
+    "duration_ms"?: number | null;
+    "error_code"?: "occluded_target" | "stale_frame" | "pose_uncertain" | "out_of_workspace" | "unreachable" | "plan_failed" | "execution_failed" | "grasp_failed" | "timeout" | "cancelled" | "simulation_unavailable" | null;
+    "execution_time_ms"?: number | null;
+    "following_error_m"?: number | null;
+    "frame_id"?: string | null;
+    "grasp_verified"?: boolean | null;
+    "gripper_closed"?: boolean | null;
+    "object_attached"?: boolean | null;
+    "observed_at"?: string | null;
+    "occurred_at": string;
+    "planner_id"?: string | null;
+    "planning_time_ms"?: number | null;
+    "pose_covariance_camera"?: Array<Array<number>> | null;
+    "pose_world_object"?: RoboticsTransform | null;
+    "reachable"?: boolean | null;
+    "reprojection_rmse_px"?: number | null;
+    "scene_id"?: string | null;
+    "seed"?: number | null;
+    "stage": "observing" | "estimating_pose" | "planning" | "executing" | "verifying" | "succeeded" | "failed" | "cancel_requested" | "cancelled";
+    "summary": string;
+    "target_label"?: string | null;
+    "target_visible"?: boolean | null;
+    "trajectory_checksum"?: string | null;
+  };
+
+export type RoboticsPoseBenchmarkResult = {
+    "benchmark_id": string;
+    "calibration_checksum": string;
+    "calibration_snapshot_checksum": string;
+    "calibration_version_id": string;
+    "camera_T_object": RoboticsTransform;
+    "covariance_order": string;
+    "object_model_id": string;
+    "observed_at": string;
+    "pose_covariance_camera": Array<Array<number>>;
+    "quaternion_order": string;
+    "quaternion_xyzw": Array<unknown>;
+    "reprojection_rmse_px": number;
+    "result_type": string;
+    "world_T_object": RoboticsTransform;
+  };
+
+export type RoboticsResultRead = {
+    "created_at": string;
+    "id": string;
+    "job_id": string;
+    "result": RoboticsLocalizationResult | RoboticsPoseBenchmarkResult | RoboticsSimulationPickResult;
+  };
+
+export type RoboticsSimulationPickResult = {
+    "completed_at": string;
+    "duration_ms": number;
+    "evidence": Array<RoboticsPickEvidence>;
+    "grasp_verified": boolean;
+    "result_type": string;
+    "scene_id": string;
+    "seed": number;
+    "stack_version": string;
+    "started_at": string;
+    "target_label": string;
+  };
+
+export type RoboticsTransform = {
+    "child_frame": string;
+    "matrix": Array<Array<number>>;
+    "parent_frame": string;
+    "translation_unit": string;
+  };
+
 export type RuleEvaluationContract = {
     "decision": InspectionDecision;
     "results"?: Array<RuleResultContract>;
@@ -1262,6 +1737,7 @@ export type RuntimeDetection = {
     "measurements"?: Record<string, number>;
     "text"?: string | null;
     "text_confidence"?: number | null;
+    "track_id"?: string | null;
   };
 
 export type RuntimeEventRequest = {
@@ -1289,14 +1765,18 @@ export type RuntimeEventResult = {
     "image_width": number;
     "inference_latency_ms"?: number | null;
     "latency"?: Record<string, unknown> | null;
-    "lineage"?: Record<string, unknown>;
+    "lineage"?: InspectionLineageContract;
     "model_id": string;
     "model_version": string;
     "rule_evaluation"?: RuleEvaluationContract | null;
-    "stage_results"?: Array<Record<string, unknown>>;
+    "stage_results"?: Array<StageResultContract>;
+    "tracking_events"?: Array<RuntimeTrackingEvent>;
+    "tracking_session_id"?: string | null;
   };
 
 export type RuntimeHealthMetrics = {
+    "applied_deployment_generation"?: string | null;
+    "desired_deployment_generation"?: string | null;
     "fps": number;
     "frames_acquired": number;
     "frames_dropped": number;
@@ -1316,8 +1796,10 @@ export type RuntimeHeartbeatRequest = {
 export type RuntimeRecipeResponse = {
     "camera_id": string;
     "checksum": string;
+    "deployment_generation"?: string | null;
     "deployment_id": string;
     "evidence_retention": Record<string, unknown>;
+    "model_checksum"?: string | null;
     "model_id": string;
     "model_metadata"?: Record<string, unknown>;
     "model_version": string;
@@ -1331,6 +1813,7 @@ export type RuntimeRecipeResponse = {
     "stages"?: Array<Record<string, unknown>>;
     "station_id": string;
     "timeout_settings": Record<string, unknown>;
+    "tracking_zones"?: Array<Record<string, unknown>>;
   };
 
 export type RuntimeRegisterRequest = {
@@ -1343,6 +1826,40 @@ export type RuntimeRegisterRequest = {
 export type RuntimeRegisterResponse = {
     "camera_id": string;
     "token": string;
+  };
+
+export type RuntimeTrackingEvent = {
+    "camera_id": string;
+    "direction"?: "negative_to_positive" | "positive_to_negative" | null;
+    "dwell_seconds"?: number | null;
+    "event_id": string;
+    "event_type": "line_crossing" | "zone_enter" | "zone_exit" | "dwell";
+    "occurred_at": string;
+    "session_id": string;
+    "track_id": string;
+    "x": number;
+    "y": number;
+    "zone_id": string;
+    "zone_name"?: string;
+  };
+
+export type SegmentationSignature = {
+    "input_name": string;
+    "input_shape": Array<unknown>;
+    "mask_layout"?: "NCHW" | "NHWC";
+    "mask_threshold"?: number;
+    "mean"?: Array<unknown>;
+    "output_name": string;
+    "output_shape": Array<unknown>;
+    "preprocessing"?: string;
+    "std"?: Array<unknown>;
+    "task"?: string | null;
+  };
+
+export type SegmentationStage = {
+    "artifacts": Array<StageArtifactReference>;
+    "provider": string;
+    "signature": SegmentationSignature;
   };
 
 export type ServerConfigurationView = {
@@ -1415,6 +1932,54 @@ export type SignUpRequest = {
     "password": string;
   };
 
+export type StageArtifactReference = {
+    "checksum": string;
+    "key"?: string;
+    "model_version"?: string | null;
+    "model_version_id": string;
+    "task"?: "anomaly" | "segmentation" | null;
+  };
+
+export type StageArtifactReferenceContract = {
+    "checksum": string;
+    "key"?: string | null;
+    "model_version"?: string | null;
+    "model_version_id": string;
+    "status"?: string | null;
+    "task"?: string | null;
+    "test_only"?: boolean | null;
+  };
+
+export type StageCalibrationReferenceContract = {
+    "calibration_checksum": string;
+    "calibration_version_id": string;
+    "camera_id"?: string | null;
+    "lens_id"?: string | null;
+    "station_id"?: string | null;
+    "status"?: string | null;
+    "version"?: string | null;
+  };
+
+export type StageResultContract = {
+    "artifacts"?: Array<StageArtifactReferenceContract>;
+    "calibration_checksum"?: string | null;
+    "calibration_version_id"?: string | null;
+    "calibrations"?: Array<StageCalibrationReferenceContract>;
+    "detections"?: Array<RuntimeDetection>;
+    "measurements"?: Array<MeasurementOutputContract>;
+    "model_checksum"?: string | null;
+    "model_version"?: string | null;
+    "model_version_id"?: string | null;
+    "ocr"?: Array<OCROutputContract>;
+    "provider": "anomaly" | "segmentation" | "measurement" | "ocr";
+    "transforms"?: Array<StageTransformContract>;
+  };
+
+export type StageTransformContract = {
+    "kind"?: string;
+    "reversible"?: boolean;
+  };
+
 export type StationCreate = {
     "config"?: Record<string, unknown>;
     "description"?: string | null;
@@ -1462,10 +2027,52 @@ export type ToolView = {
     "version"?: number;
   };
 
+export type TrackingAnalyticsResponse = {
+    "camera_id"?: string | null;
+    "counts"?: Array<TrackingEventCount>;
+    "recent_events"?: Array<TrackingEventItem>;
+    "station_id"?: string | null;
+    "total_events": number;
+    "window_end": string;
+    "window_start": string;
+  };
+
+export type TrackingEventCount = {
+    "count": number;
+    "event_type": "line_crossing" | "zone_enter" | "zone_exit" | "dwell";
+    "zone_id": string;
+    "zone_name": string;
+  };
+
+export type TrackingEventItem = {
+    "camera_id": string;
+    "direction": string | null;
+    "dwell_seconds": number | null;
+    "event_key": string;
+    "event_type": "line_crossing" | "zone_enter" | "zone_exit" | "dwell";
+    "id": string;
+    "occurred_at": string;
+    "session_id": string;
+    "station_id": string;
+    "track_id": string;
+    "x": number;
+    "y": number;
+    "zone_id": string;
+    "zone_name": string;
+  };
+
+export type TrainingConfig = {
+    "base_model"?: "yolo11n.pt" | "yolo11s.pt" | "yolo11m.pt" | "yolo11l.pt" | "yolo11x.pt" | null;
+    "device"?: string | null;
+    "quality_gates"?: TrainingQualityGates | null;
+  };
+
 export type TrainingJobCreate = {
+    "base_model"?: "yolo11n.pt" | "yolo11s.pt" | "yolo11m.pt" | "yolo11l.pt" | "yolo11x.pt";
     "batch_size"?: number;
-    "config"?: Record<string, unknown>;
+    "config"?: TrainingConfig;
     "dataset_version_id": string;
+    "device"?: string;
     "epochs"?: number;
     "idempotency_key"?: string | null;
     "image_size"?: number;
@@ -1474,6 +2081,7 @@ export type TrainingJobCreate = {
     "model_id"?: string | null;
     "name": string;
     "provider"?: string;
+    "quality_gates"?: TrainingQualityGates | null;
     "seed"?: number;
     "timeout_seconds"?: number;
   };
@@ -1508,6 +2116,13 @@ export type TrainingJobResponse = {
     "status": string;
     "timeout_seconds"?: number;
     "total_epochs": number;
+  };
+
+export type TrainingQualityGates = {
+    "map50"?: number | null;
+    "map50_95"?: number | null;
+    "precision"?: number | null;
+    "recall"?: number | null;
   };
 
 export type UserDirectoryResponse = {
@@ -1583,4 +2198,16 @@ export type WebhookTestResponse = {
     "error"?: string | null;
     "response_preview"?: string | null;
     "status_code"?: number | null;
+  };
+
+export type YieldBucket = {
+    "bucket_end": string;
+    "bucket_start": string;
+    "error": number;
+    "failed": number;
+    "operational_yield"?: number | null;
+    "operational_yield_pct"?: number | null;
+    "passed": number;
+    "pending": number;
+    "review": number;
   };

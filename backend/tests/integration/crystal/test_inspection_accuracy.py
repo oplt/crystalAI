@@ -9,8 +9,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import httpx
 import pytest
 import pytest_asyncio
+from backend.core.db.dependencies import get_db
+from backend.modules.crystal.dependencies import get_crystal_principal
+from backend.modules.crystal.inspections import router as inspection_router
 from backend.modules.crystal.inspections.models import (
     CrystalInspection,
     CrystalInspectionResult,
@@ -22,12 +26,14 @@ from backend.modules.crystal.inspections.runtime import (
     RuntimeInferenceResponse,
     SubprocessRuntimeClient,
 )
+from backend.modules.crystal.inspections.schemas import StageLineageError
 from backend.modules.crystal.inspections.service import InspectionService
 from backend.modules.crystal.model_registry import service as models
 from backend.modules.crystal.model_registry.models import CrystalModel, CrystalModelVersion
 from backend.modules.crystal.models import CrystalWorkspaceMember
 from backend.modules.identity.models import User
-from fastapi import HTTPException
+from backend.modules.identity.public import Principal
+from fastapi import FastAPI, HTTPException
 from sqlalchemy import MetaData, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -71,7 +77,14 @@ async def database():
         await engine.dispose()
 
 
-async def seed(sessions, artifact="rgb_probe.onnx", image=None, status="approved", max_attempts=3):
+async def seed(
+    sessions,
+    artifact="rgb_probe.onnx",
+    image=None,
+    status="approved",
+    max_attempts=3,
+    training_provenance=None,
+):
     model = (FIXTURES / artifact).read_bytes() if artifact != "corrupt" else b"not an ONNX file"
     image = (FIXTURES / "input.png").read_bytes() if image is None else image
     checksum = hashlib.sha256(model).hexdigest()
@@ -87,6 +100,7 @@ async def seed(sessions, artifact="rgb_probe.onnx", image=None, status="approved
                 storage_key="artifact",
                 checksum=checksum,
                 metadata_json=metadata,
+                provenance_json=training_provenance or {},
                 status=status,
                 created_by_id="user",
             )
@@ -116,10 +130,30 @@ async def seed(sessions, artifact="rgb_probe.onnx", image=None, status="approved
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("artifact,expected", [("rgb_probe.onnx", "FAIL"), ("empty.onnx", "PASS")])
+@pytest.mark.parametrize("with_training_provenance", [False, True])
 async def test_real_model_lifecycle_and_reference_decision(
-    database, monkeypatch, artifact, expected
+    database, monkeypatch, artifact, expected, with_training_provenance
 ):
-    storage = await seed(database, artifact=artifact, status="uploaded")
+    provenance = (
+        {
+            "job_id": "training-job",
+            "provider": "local",
+            "dataset_version_checksum": "a" * 64,
+            "seed": 42,
+            "dependency_versions": {"ultralytics": "8.0"},
+            "held_out_evaluation": {
+                "map50": 0.8,
+                "map50_95": 0.7,
+                "precision": 0.85,
+                "recall": 0.75,
+            },
+        }
+        if with_training_provenance
+        else None
+    )
+    storage = await seed(
+        database, artifact=artifact, status="uploaded", training_provenance=provenance
+    )
     monkeypatch.setattr(
         models, "_load_artifact", AsyncMock(return_value=(FIXTURES / artifact).read_bytes())
     )
@@ -133,6 +167,23 @@ async def test_real_model_lifecycle_and_reference_decision(
         ).execute_inspection("inspection")
         assert outcome.inspection.execution_status == ExecutionStatus.COMPLETED
         assert outcome.inspection.decision == expected
+        app = FastAPI()
+        app.include_router(inspection_router.router, prefix="/api/v1/crystal")
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[get_crystal_principal] = lambda: Principal(
+            id="user",
+            email="user@example.test",
+            full_name="User",
+            is_active=True,
+            is_verified=True,
+            is_admin=False,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            api_result = await client.get("/api/v1/crystal/inspections/inspection/result")
+        assert api_result.status_code == 200
+        assert api_result.json()["decision"] == expected
     async with database() as db:
         row = await db.get(CrystalInspection, "inspection")
         result = await db.get(CrystalInspectionResult, "inspection")
@@ -148,37 +199,143 @@ async def test_real_model_lifecycle_and_reference_decision(
 @pytest.mark.asyncio
 async def test_advanced_result_persists_explicit_stage_lineage(database):
     await seed(database)
+    calibrations = [
+        {
+            "calibration_version_id": "calibration-v3",
+            "calibration_checksum": "calibration-checksum",
+            "version": "3",
+        },
+        {
+            "calibration_version_id": "calibration-v4",
+            "calibration_checksum": "calibration-checksum-4",
+            "version": "4",
+        },
+    ]
     stage_results = [
         {
             "provider": "measurement",
-            "model_version_id": "measurement-model-v2",
-            "model_version": "v2",
-            "model_checksum": "measurement-model-checksum",
-            "calibration_version_id": "calibration-v3",
-            "calibration_checksum": "calibration-checksum",
-        }
+            "model_version_id": "version",
+            "model_version": "fixture-v1",
+            "model_checksum": None,
+            "calibration_version_id": calibrations[0]["calibration_version_id"],
+            "calibration_checksum": calibrations[0]["calibration_checksum"],
+            "measurements": [{"method": "edge", "value": 1.0}],
+        },
+        {
+            "provider": "measurement",
+            "model_version_id": "version",
+            "model_version": "fixture-v1",
+            "model_checksum": None,
+            "calibration_version_id": calibrations[1]["calibration_version_id"],
+            "calibration_checksum": calibrations[1]["calibration_checksum"],
+            "measurements": [{"method": "width", "value": 2.0}],
+        },
     ]
+    # The primary model checksum is server-owned and is filled from the persisted
+    # inspection when the admitted manifest is built.
     async with database() as db:
         inspection = await db.get(CrystalInspection, "inspection")
+        for stage in stage_results:
+            stage["model_checksum"] = inspection.model_checksum
+        manifest = {
+            "contract_version": "1.0",
+            "recipe_version_id": "recipe-1",
+            "recipe_checksum": "recipe-checksum",
+            "model_id": "model",
+            "model_version": "fixture-v1",
+            "model_version_id": "version",
+            "model_checksum": inspection.model_checksum,
+            "attempt_generation": inspection.attempt_count,
+            "transforms": [],
+            "stages": [
+                {
+                    "provider": "measurement",
+                    "calibration": calibration,
+                    "request": {"name": "edge" if index == 0 else "width"},
+                }
+                for index, calibration in enumerate(calibrations)
+            ],
+        }
         result = await InspectionRepository(db).save_result(
             inspection=inspection,
             decision="PASS",
             detections_json=[],
             rule_results_json=[],
             stage_results_json=stage_results,
-            lineage_json={"stages": stage_results},
+            lineage_json={},
+            stage_manifest=manifest,
         )
         await db.commit()
         assert result is not None
         assert result.model_version_id == "version"
         assert result.model_checksum == inspection.model_checksum
-        assert result.calibration_version_id == "calibration-v3"
-        assert result.calibration_checksum == "calibration-checksum"
+        assert result.calibration_version_id is None
+        assert result.calibration_checksum is None
+        assert len(result.calibrations_json) == 2
 
     async with database() as db:
         stored = await db.get(CrystalInspectionResult, "inspection")
-        assert stored.stage_results_json == stage_results
-        assert stored.lineage_json == {"stages": stage_results}
+        assert len(stored.stage_results_json) == 2
+        assert len(stored.lineage_json["stages"]) == 2
+        assert stored.lineage_json["recipe_checksum"] == "recipe-checksum"
+        assert [item["calibration_version_id"] for item in stored.calibrations_json] == [
+            "calibration-v3",
+            "calibration-v4",
+        ]
+
+
+@pytest.mark.asyncio
+async def test_invalid_stage_lineage_never_persists_pass(database):
+    await seed(database)
+    async with database() as db:
+        inspection = await db.get(CrystalInspection, "inspection")
+        manifest = {
+            "contract_version": "1.0",
+            "recipe_version_id": "recipe-1",
+            "recipe_checksum": "recipe-checksum",
+            "model_version": "fixture-v1",
+            "model_version_id": "version",
+            "model_checksum": inspection.model_checksum,
+            "attempt_generation": inspection.attempt_count,
+            "transforms": [],
+            "stages": [
+                {
+                    "provider": "measurement",
+                    "calibration": {
+                        "calibration_version_id": "calibration-v3",
+                        "calibration_checksum": "c" * 64,
+                    },
+                    "request": {"name": "edge"},
+                }
+            ],
+        }
+        with pytest.raises(StageLineageError, match="calibration lineage"):
+            await InspectionRepository(db).save_result(
+                inspection=inspection,
+                decision="PASS",
+                detections_json=[],
+                rule_results_json=[],
+                stage_results_json=[
+                    {
+                        "provider": "measurement",
+                        "model_version_id": "version",
+                        "model_version": "fixture-v1",
+                        "model_checksum": inspection.model_checksum,
+                        "calibration_version_id": "calibration-v3",
+                        "calibration_checksum": "d" * 64,
+                        "measurements": [{"method": "edge", "value": 1.0}],
+                    }
+                ],
+                lineage_json={},
+                stage_manifest=manifest,
+            )
+        await db.rollback()
+
+    async with database() as db:
+        inspection = await db.get(CrystalInspection, "inspection")
+        result = await db.get(CrystalInspectionResult, "inspection")
+        assert result is None
+        assert inspection.decision is None
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,21 @@
+/simulation/picking_worker:
+  ros__parameters:
+    api_base_url: "http://127.0.0.1:8000/api/v1"
+    rgb_topic: "/simulation/camera/rgb"
+    depth_topic: "/simulation/camera/depth"
+    camera_info_topic: "/simulation/camera/camera_info"
+    detections_topic: "/simulation/camera/detections"
+    world_name: "panda_table"
+    target_entity_name: "pick_target"
+    planning_group: "panda_arm"
+    end_effector_link: "panda_hand_tcp"
+    planner_id: "RRTConnectkConfigDefault"
+    move_group_action: "/simulation/move_action"
+    execute_trajectory_action: "/simulation/execute_trajectory"
+    gripper_action: "/simulation/panda_hand_controller/gripper_cmd"
+    apply_planning_scene_service: "/simulation/apply_planning_scene"
+    set_entity_pose_service: "/simulation/world/panda_table/set_pose"
+    gripper_closed_position_m: 0.0
+    gripper_max_effort_n: 20.0
+    object_T_tool_translation_m: [0.04, 0.025, 0.10]
+    object_T_tool_quaternion_xyzw: [0.0, 1.0, 0.0, 0.0]

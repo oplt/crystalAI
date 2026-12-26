@@ -13,3 +13,15 @@ Status: revised for approval with `docs/superpowers/specs/2026-12-26-advanced-vi
 Build order: `calibration` → `measurement`, `ocr`, `anomaly-segmentation` → `results-recipes`.
 
 Module specifications are `SPEC-<module-id>.md` in this directory. Production recipe enablement remains blocked until the relevant module’s gold tests and approved artifacts/calibration pass.
+
+## Operational Release Gate — approved 2026-12-26
+
+| Module id | Responsibility | Depends on |
+|---|---|---|
+| `operational-observability` | Low-cardinality queue, capture, latency, provider, reconnect, delivery and outbox signals with focused tests | — |
+| `operational-fault-recovery` | Disposable fault injection and recovery evidence, including retention and ACK safety | `operational-observability` |
+| `operational-release-validation` | Required CI, fresh/upgrade migrations, runtime image and simulator evidence | `operational-fault-recovery` |
+| `operational-commissioning` | Commissioning runbook, station-specific thresholds, release checklist, complete trace and blockers | `operational-observability`, `operational-release-validation` |
+
+Build order: `operational-observability` → `operational-fault-recovery` → `operational-release-validation` → `operational-commissioning`.
+The umbrella specification is `SPEC-operational-release-gate.md`; the simulator baseline is the approved initial profile.

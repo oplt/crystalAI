@@ -14,6 +14,8 @@ export const ROUTES = {
     crystalInspectionNew: "/crystal/inspections/new",
     crystalInspection: "/crystal/inspections/:inspectionId",
     crystalHistory: "/crystal/history",
+    crystalAnalytics: "/crystal/analytics",
+    crystalRobotics: "/crystal/robotics",
     crystalStations: "/crystal/stations",
     crystalRecipes: "/crystal/recipes",
     crystalDeployments: "/crystal/deployments",
@@ -33,4 +35,3 @@ export const ROUTES = {
     adminIntegrations: "/admin/integrations",
     appRedirect: "/app",
 } as const;
-

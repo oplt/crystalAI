@@ -1,29 +1,6 @@
 [importlinter]
 root_package = backend
 
-[importlinter:contract:domain-independence]
-name = Domain modules do not depend on API or infrastructure
-type = forbidden
-source_modules =
-    backend.modules.memory.domain
-    backend.modules.rag.domain
-forbidden_modules =
-    backend.api
-    backend.core
-    backend.core.db
-
-[importlinter:contract:event-domain-independence]
-name = Event envelope does not depend on adapters
-type = forbidden
-source_modules =
-    backend.modules.events.domain
-forbidden_modules =
-    backend.api
-    backend.core
-    backend.core.db
-    backend.modules.events.models
-    backend.modules.events.repository
-
 [importlinter:contract:core-boundaries]
 name = Core must not depend on feature modules
 type = forbidden

@@ -145,99 +145,91 @@ export default function CrystalModelsPage() {
                         </Button>
                     }
                 />
-                        <QueryBoundary
-                            isLoading={modelsQuery.isLoading}
-                            isError={modelsQuery.isError}
-                            error={modelsQuery.error}
-                            errorTitle={modelsError.title}
-                            errorDescription={modelsError.description}
-                            onRetry={() => void modelsQuery.refetch()}
-                            loadingFallback={<LoadingState label="Loading models and versions" />}
-                        >
-                            <Stack gap="lg">
-                                <SectionCard
-                                    title="Register a model"
-                                    description="Create a logical model entry."
-                                >
-                                    <Stack gap="md">
-                                        <CreateModelForm
-                                            name={name}
-                                            taskType={taskType}
-                                            description={description}
-                                            onNameChange={setName}
-                                            onTaskTypeChange={setTaskType}
-                                            onDescriptionChange={setDescription}
-                                            onSubmit={createModel}
-                                            pending={createMutation.isPending}
-                                            error={
-                                                createError ??
-                                                mutationMessage(
-                                                    createMutation.error,
-                                                    "Could not register model",
-                                                    "The model could not be created.",
-                                                )
-                                            }
-                                        />
-                                    </Stack>
-                                </SectionCard>
-                                <SectionCard
-                                    title="Registered models"
-                                    description="Select a model to manage its versions."
-                                >
-                                    <FieldGroup>
-                                        <Field>
-                                            <FieldLabel htmlFor="crystal-registered-model">Registered model</FieldLabel>
-                                            <NativeSelect
-                                                id="crystal-registered-model"
-                                                value={activeModelId}
-                                                onChange={(event) => setSelectedModelId(event.target.value)}
-                                            >
-                                                {!modelsQuery.models.length ? (
-                                                    <option value="">No models registered</option>
-                                                ) : null}
-                                                {modelsQuery.models.map((model) => (
-                                                    <option key={model.id} value={model.id}>
-                                                        {model.name}
-                                                    </option>
-                                                ))}
-                                            </NativeSelect>
-                                        </Field>
-                                    </FieldGroup>
-                                </SectionCard>
-                                {selectedModel ? (
-                                    <ModelVersionPanel
-                                        model={selectedModel}
-                                        file={file}
-                                        onFileChange={setFile}
-                                        versionTag={versionTag}
-                                        onVersionTagChange={setVersionTag}
-                                        metadata={metadata}
-                                        onMetadataChange={setMetadata}
-                                        onUpload={uploadVersion}
-                                        onAction={(action, versionId) =>
-                                            lifecycleMutation.mutate({ action, versionId })
-                                        }
-                                        pending={versionPending}
-                                        error={
-                                            versionError ??
-                                            mutationMessage(
-                                                uploadMutation.error ?? lifecycleMutation.error,
-                                                "Model version request failed",
-                                                "The model version request failed.",
-                                            )
-                                        }
-                                    />
-                                ) : (
-                                    <SectionCard title="Model versions">
-                                        <EmptyState
-                                            icon={<Box aria-hidden="true" />}
-                                            title="No model selected"
-                                            description="Register a model or select an existing model to manage versions."
-                                        />
-                                    </SectionCard>
-                                )}
+                <QueryBoundary
+                    isLoading={modelsQuery.isLoading}
+                    isError={modelsQuery.isError}
+                    error={modelsQuery.error}
+                    errorTitle={modelsError.title}
+                    errorDescription={modelsError.description}
+                    onRetry={() => void modelsQuery.refetch()}
+                    loadingFallback={<LoadingState label="Loading models and versions" />}
+                >
+                    <Stack gap="lg">
+                        <SectionCard title="Register a model" description="Create a logical model entry.">
+                            <Stack gap="md">
+                                <CreateModelForm
+                                    name={name}
+                                    taskType={taskType}
+                                    description={description}
+                                    onNameChange={setName}
+                                    onTaskTypeChange={setTaskType}
+                                    onDescriptionChange={setDescription}
+                                    onSubmit={createModel}
+                                    pending={createMutation.isPending}
+                                    error={
+                                        createError ??
+                                        mutationMessage(
+                                            createMutation.error,
+                                            "Could not register model",
+                                            "The model could not be created.",
+                                        )
+                                    }
+                                />
                             </Stack>
-                        </QueryBoundary>
+                        </SectionCard>
+                        <SectionCard title="Registered models" description="Select a model to manage its versions.">
+                            <FieldGroup>
+                                <Field>
+                                    <FieldLabel htmlFor="crystal-registered-model">Registered model</FieldLabel>
+                                    <NativeSelect
+                                        id="crystal-registered-model"
+                                        value={activeModelId}
+                                        onChange={(event) => setSelectedModelId(event.target.value)}
+                                    >
+                                        {!modelsQuery.models.length ? (
+                                            <option value="">No models registered</option>
+                                        ) : null}
+                                        {modelsQuery.models.map((model) => (
+                                            <option key={model.id} value={model.id}>
+                                                {model.name}
+                                            </option>
+                                        ))}
+                                    </NativeSelect>
+                                </Field>
+                            </FieldGroup>
+                        </SectionCard>
+                        {selectedModel ? (
+                            <ModelVersionPanel
+                                model={selectedModel}
+                                file={file}
+                                onFileChange={setFile}
+                                versionTag={versionTag}
+                                onVersionTagChange={setVersionTag}
+                                metadata={metadata}
+                                onMetadataChange={setMetadata}
+                                onUpload={uploadVersion}
+                                onAction={(action, versionId) => lifecycleMutation.mutate({ action, versionId })}
+                                pending={versionPending}
+                                error={
+                                    versionError ??
+                                    mutationMessage(
+                                        uploadMutation.error ?? lifecycleMutation.error,
+                                        "Model version request failed",
+                                        "The model version request failed.",
+                                    )
+                                }
+                            />
+                        ) : (
+                            <SectionCard title="Model versions">
+                                <EmptyState
+                                    icon={<Box aria-hidden="true" />}
+                                    title="No model selected"
+                                    description="Register a model or select an existing model to manage versions."
+                                />
+                            </SectionCard>
+                        )}
+                    </Stack>
+                </QueryBoundary>
             </Stack>
         </PageShell>
     );

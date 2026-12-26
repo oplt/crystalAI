@@ -1,6 +1,14 @@
+"""Protocol adapters for industrial integrations.
+
+The backend owns configuration policy, permissions and audit. MQTT transport
+itself is owned by the factory-local runtime connector, so the MQTT adapter
+validates configuration and endpoint policy only; observed connectivity states
+arrive from connector reports and are applied by the delivery module.
+"""
+
 from dataclasses import dataclass
 from typing import Protocol
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -14,6 +22,9 @@ from backend.core.safe_http import (
 
 HTTP_OK = 200
 HTTP_MULTIPLE_CHOICES = 300
+MQTT_TOPIC_KEYS = ("trigger_topic", "result_topic", "heartbeat_topic")
+MQTT_OPTIONAL_TOPIC_KEYS = ("ack_topic",)
+ALLOWED_MQTT_QOS = {0, 1}
 
 
 @dataclass(frozen=True)
@@ -36,6 +47,57 @@ class IndustrialAdapter(Protocol):
     ) -> ConnectionTestResult: ...
 
 
+def mqtt_allowed_hosts() -> set[str]:
+    return {
+        host.strip()
+        for host in settings.INDUSTRIAL_MQTT_ALLOWED_HOSTS.split(",")
+        if host.strip()
+    }
+
+
+def _mqtt_endpoint_policy(endpoint: str) -> str | None:
+    parsed = urlsplit(endpoint)
+    if parsed.scheme not in {"mqtt", "mqtts"} or not parsed.hostname:
+        return "MQTT endpoint must use mqtt or mqtts."
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        return "MQTT endpoint must not embed credentials, query or fragment."
+    if parsed.path not in {"", "/"}:
+        return "MQTT endpoint must not include a path."
+    allowed = mqtt_allowed_hosts()
+    if settings.is_production and parsed.hostname.lower() not in allowed:
+        return "MQTT broker host is not in the allowed endpoint allowlist."
+    return None
+
+
+def _mqtt_topic_policy(node_mappings: dict) -> str | None:
+    for key in MQTT_TOPIC_KEYS:
+        topic = node_mappings.get(key)
+        if not topic:
+            return f"Missing MQTT mapping: {key}"
+        if len(topic) > 256 or "#" in topic or "+" in topic or topic.startswith("$"):
+            return f"MQTT mapping {key} must be a bounded literal topic."
+    for key in MQTT_OPTIONAL_TOPIC_KEYS:
+        topic = node_mappings.get(key)
+        if topic and ("#" in topic or "+" in topic):
+            return f"MQTT mapping {key} must be a bounded literal topic."
+    return None
+
+
+def _mqtt_qos_policy(handshake: dict) -> str | None:
+    settings_map = handshake or {}
+    values: list[object] = []
+    qos = settings_map.get("qos")
+    if isinstance(qos, dict):
+        values.extend(qos.values())
+    for key in ("publish_qos", "subscribe_qos"):
+        if key in settings_map:
+            values.append(settings_map[key])
+    for value in values:
+        if value not in ALLOWED_MQTT_QOS:
+            return "MQTT QoS policy allows at-least-once QoS 0 or 1 only."
+    return None
+
+
 class OpcUaAdapter:
     """Configuration checks only; no authenticated OPC UA session is implemented."""
 
@@ -52,7 +114,7 @@ class OpcUaAdapter:
         certificate_pem: str | None,
     ) -> ConnectionTestResult:
         _ = handshake, credentials
-        parsed = urlparse(endpoint)
+        parsed = urlsplit(endpoint)
         if parsed.scheme != "opc.tcp" or not parsed.hostname:
             return ConnectionTestResult(False, "OPC UA endpoint must use opc.tcp.")
         required = {"trigger", "ready", "busy", "result", "ack"}
@@ -71,7 +133,7 @@ class OpcUaAdapter:
 
 
 class MqttAdapter:
-    """Configuration checks only; no authenticated MQTT session is implemented."""
+    """Configuration and endpoint policy checks; transport lives in the runtime."""
 
     def test_connection(self, **kwargs) -> ConnectionTestResult:
         return self.validate_configuration(**kwargs)
@@ -85,22 +147,25 @@ class MqttAdapter:
         credentials: dict,
         certificate_pem: str | None,
     ) -> ConnectionTestResult:
-        _ = handshake, credentials
-        parsed = urlparse(endpoint)
-        if parsed.scheme not in {"mqtt", "mqtts"} or not parsed.hostname:
-            return ConnectionTestResult(False, "MQTT endpoint must use mqtt or mqtts.")
+        _ = credentials
+        if (policy_error := _mqtt_endpoint_policy(endpoint)) is not None:
+            return ConnectionTestResult(False, policy_error)
+        if (topic_error := _mqtt_topic_policy(node_mappings)) is not None:
+            return ConnectionTestResult(False, topic_error)
+        if (qos_error := _mqtt_qos_policy(handshake)) is not None:
+            return ConnectionTestResult(False, qos_error)
         if (
-            parsed.scheme == "mqtts"
+            urlsplit(endpoint).scheme == "mqtts"
             and certificate_pem is not None
             and "BEGIN CERTIFICATE" not in certificate_pem
         ):
             return ConnectionTestResult(False, "Certificate PEM is invalid.")
-        for key in ("trigger_topic", "result_topic", "heartbeat_topic"):
-            if not node_mappings.get(key):
-                return ConnectionTestResult(False, f"Missing MQTT mapping: {key}")
         return ConnectionTestResult(
             connected=False,
-            message="Configuration validated; live MQTT connection is not implemented.",
+            message=(
+                "Configuration validated; live MQTT connectivity is owned by the "
+                "factory-local runtime connector and is reported from broker observations."
+            ),
             configuration_valid=True,
         )
 
@@ -116,7 +181,7 @@ class WebhookAdapter:
         certificate_pem: str | None,
     ) -> ConnectionTestResult:
         _ = node_mappings, handshake, credentials, certificate_pem
-        parsed = urlparse(endpoint)
+        parsed = urlsplit(endpoint)
         if parsed.scheme != "https" or not parsed.hostname:
             return ConnectionTestResult(False, "Webhook endpoint must use HTTPS.")
         try:

@@ -70,6 +70,7 @@ class CrystalModelVersion(WorkspaceScoped, Base):
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
     checksum: Mapped[str] = mapped_column(String(128), nullable=False)
     metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    provenance_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     status: Mapped[str] = mapped_column(
         String(32), nullable=False, default=ModelVersionStatus.UPLOADED.value
     )

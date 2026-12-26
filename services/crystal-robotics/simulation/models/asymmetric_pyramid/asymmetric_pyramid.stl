@@ -1,0 +1,44 @@
+solid crystal_asymmetric_pyramid
+  facet normal 0 0 -1
+    outer loop
+      vertex 0 0 0
+      vertex 0 0.05 0
+      vertex 0.08 0 0
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex 0.08 0 0
+      vertex 0 0.05 0
+      vertex 0.08 0.05 0
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex 0 0 0
+      vertex 0.08 0 0
+      vertex 0.01 0.015 0.06
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex 0.08 0 0
+      vertex 0.08 0.05 0
+      vertex 0.01 0.015 0.06
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex 0.08 0.05 0
+      vertex 0 0.05 0
+      vertex 0.01 0.015 0.06
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex 0 0.05 0
+      vertex 0 0 0
+      vertex 0.01 0.015 0.06
+    endloop
+  endfacet
+endsolid crystal_asymmetric_pyramid

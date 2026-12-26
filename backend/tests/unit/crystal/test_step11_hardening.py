@@ -8,10 +8,13 @@ from fastapi import HTTPException
 
 
 def test_rtsp_source_rejects_public_ip_and_embedded_credentials() -> None:
-    assert _camera_source_config(
-        "rtsp",
-        {"url": "rtsp://camera.local:8554/live"},
-    ) == {"url": "rtsp://camera.local:8554/live"}
+    # Live registration remains fail-closed until control-plane policy delivery exists.
+    with pytest.raises(HTTPException) as error:
+        _camera_source_config(
+            "rtsp",
+            {"url": "rtsp://camera.local:8554/live"},
+        )
+    assert error.value.status_code == 501
 
     with pytest.raises(HTTPException):
         _camera_source_config(

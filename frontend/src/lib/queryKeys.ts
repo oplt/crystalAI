@@ -49,6 +49,10 @@ export const queryKeys = {
         model: (projectId: string | undefined, modelId: string) =>
             ["crystal", "model", projectId ?? "all", modelId] as const,
         inspectionsAll: ["crystal", "inspections"] as const,
+        analyticsAll: ["crystal", "analytics"] as const,
+        analyticsSummary: (params: Record<string, unknown>) => ["crystal", "analytics", params] as const,
+        trackingAnalyticsSummary: (params: Record<string, unknown>) =>
+            ["crystal", "tracking-analytics", params] as const,
         inspections: (projectId?: string) => ["crystal", "inspections", projectId ?? "all"] as const,
         inspectionHistoryAll: ["crystal", "inspection-history"] as const,
         inspection: (projectId: string | undefined, inspectionId: string) =>
@@ -80,6 +84,8 @@ export const queryKeys = {
     observability: {
         links: ["observability", "links"] as const,
         status: ["observability", "status"] as const,
+        developmentServices: ["observability", "development-services"] as const,
+        developmentWorkers: ["observability", "development-workers"] as const,
     },
 } as const;
 

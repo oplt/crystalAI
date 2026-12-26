@@ -1,3 +1,10 @@
+"""Smoke-test retained canonical entry points.
+
+The former RAG benchmark and evaluation modules were removed with the RAG
+product slice. They are intentionally not restored; the retained application,
+worker, and deterministic benchmark entry points remain covered here.
+"""
+
 import importlib
 
 import pytest
@@ -6,13 +13,11 @@ import pytest
 @pytest.mark.parametrize(
     "module_name",
     (
-        "backend.tests.benchmarks.rag.chunking_experiments",
-        "backend.tests.evaluations.rag.end_to_end_eval",
-        "backend.tests.benchmarks.rag.live_benchmark",
-        "backend.tests.benchmarks.rag.pgvector_benchmark",
-        "backend.tests.evaluations.rag.run_end_to_end",
-        "backend.tests.benchmarks.rag.run_pgvector_load",
+        "backend.api.main",
+        "backend.workers.run_worker",
+        "backend.workers.tasks",
+        "backend.tests.benchmarks.test_quality_benchmarks",
     ),
 )
-def test_rag_cli_and_benchmark_modules_import_from_canonical_paths(module_name: str) -> None:
+def test_retained_entrypoint_modules_import_from_canonical_paths(module_name: str) -> None:
     importlib.import_module(module_name)

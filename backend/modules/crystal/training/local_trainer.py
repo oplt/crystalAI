@@ -3,12 +3,171 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import platform
 import random
 import sys
 import time
 from pathlib import Path
+from typing import Any
+
+
+def extract_held_out_metrics(test_metrics: Any) -> dict[str, float]:
+    """Read the detection DetMetrics returned by YOLO.val(split='test')."""
+    box = getattr(test_metrics, "box", None)
+    values = {
+        "map50": getattr(box, "map50", None),
+        "map50_95": getattr(box, "map", None),
+        "precision": getattr(box, "mp", None),
+        "recall": getattr(box, "mr", None),
+    }
+    measured = {}
+    for key, value in values.items():
+        if value is None or isinstance(value, (str, bytes, bool)):
+            raise RuntimeError("Held-out Ultralytics metrics are incomplete or nonfinite.")
+        try:
+            measured[key] = float(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise RuntimeError("Held-out Ultralytics metrics are incomplete or nonfinite.") from exc
+        if not math.isfinite(measured[key]) or not 0.0 <= measured[key] <= 1.0:
+            raise RuntimeError("Held-out Ultralytics metrics are incomplete or nonfinite.")
+    return measured
+
+
+def _validate_requested_device(device: str, torch_module: Any) -> None:
+    if device == "cpu":
+        return
+    if not device.startswith("cuda:"):
+        raise RuntimeError(f"Unsupported training device requested: {device}")
+    try:
+        device_index = int(device.split(":", 1)[1])
+    except ValueError as exc:
+        raise RuntimeError(f"Invalid CUDA device identifier: {device}") from exc
+    if not torch_module.cuda.is_available():
+        raise RuntimeError(
+            f"Requested CUDA device '{device}' is unavailable: no GPU detected on this host."
+        )
+    device_count = int(torch_module.cuda.device_count())
+    if device_index < 0 or device_index >= device_count:
+        raise RuntimeError(
+            f"Requested CUDA device '{device}' is unavailable (detected {device_count} GPU(s))."
+        )
+
+
+def _resolve_base_model_path(base_model: str) -> Path:
+    if not base_model or Path(base_model).name != base_model or ".." in base_model:
+        raise RuntimeError(f"Unapproved base model name: {base_model!r}")
+    weights_dir = (os.environ.get("CRYSTAL_TRAINING_WEIGHTS_DIR") or "").strip()
+    if weights_dir:
+        candidate = (Path(weights_dir).resolve() / base_model).resolve()
+        if Path(weights_dir).resolve() not in candidate.parents:
+            raise RuntimeError("Base model path escapes CRYSTAL_TRAINING_WEIGHTS_DIR.")
+    else:
+        candidate = Path(base_model).resolve()
+    if not candidate.is_file() or candidate.stat().st_size <= 0:
+        raise RuntimeError(
+            f"Preinstalled base weight '{base_model}' is unavailable; "
+            "implicit internet downloads are disabled."
+        )
+    return candidate
+
+
+def _verify_path_within(path: Path, directory: Path, *, label: str) -> Path:
+    root = directory.resolve()
+    resolved = path.resolve()
+    if root not in resolved.parents:
+        raise RuntimeError(f"{label} escapes the job output directory.")
+    if not resolved.is_file() or resolved.stat().st_size <= 0:
+        raise RuntimeError(f"{label} is missing or empty.")
+    return resolved
+
+
+def _train_and_export(
+    data_yaml: Path, output_dir: Path, config: dict, yolo: Any
+) -> tuple[Path, Any, Any]:
+    seed = int(config["seed"])
+    random.seed(seed)
+    os.environ["PYTHONHASHSEED"] = str(seed)
+    os.environ["YOLO_OFFLINE"] = "true"
+    os.environ["ULTRALYTICS_OFFLINE"] = "true"
+    os.environ["ULTRALYTICS_AUTOUPDATE"] = "false"
+    epochs = int(config["epochs"])
+    batch_size = int(config["batch_size"])
+    image_size = int(config["image_size"])
+    device = str(config.get("device", "cpu"))
+    base_model_path = _resolve_base_model_path(str(config.get("base_model", "yolo11n.pt")))
+    project = output_dir / "runs"
+    project.mkdir(parents=True, exist_ok=True)
+    model = yolo(str(base_model_path))
+    model.train(
+        data=str(data_yaml),
+        epochs=epochs,
+        batch=batch_size,
+        imgsz=image_size,
+        lr0=float(config["learning_rate"]),
+        seed=seed,
+        project=str(project),
+        name="train",
+        exist_ok=True,
+        plots=False,
+        workers=1,
+        device=device,
+    )
+    best = next((project / "train").glob("weights/best.pt"), None)
+    if best is None:
+        raise RuntimeError("Training did not produce a best checkpoint.")
+    best = _verify_path_within(best, output_dir, label="Best checkpoint")
+    best_model = yolo(str(best))
+    pytorch_metrics = best_model.val(
+        data=str(data_yaml),
+        split="test",
+        imgsz=image_size,
+        batch=batch_size,
+        plots=False,
+        workers=1,
+        device=device,
+    )
+    exported_path = Path(best_model.export(format="onnx", imgsz=image_size, simplify=True))
+    exported_path = _verify_path_within(exported_path, output_dir, label="ONNX export")
+    onnx_model = yolo(str(exported_path), task="detect")
+    onnx_metrics = onnx_model.val(
+        data=str(data_yaml),
+        split="test",
+        imgsz=image_size,
+        batch=batch_size,
+        plots=False,
+        workers=1,
+        device="cpu",
+    )
+    return exported_path, pytorch_metrics, onnx_metrics
+
+
+def _held_out_metrics(pytorch_metrics: Any, onnx_metrics: Any) -> dict[str, Any]:
+    pytorch_measured = extract_held_out_metrics(pytorch_metrics)
+    onnx_measured = extract_held_out_metrics(onnx_metrics)
+    # Gate promotion on the exported ONNX artifact, while retaining checkpoint metrics.
+    return {
+        "test": onnx_measured,
+        "onnx_test": onnx_measured,
+        "pytorch_test": pytorch_measured,
+        "measured_at": time.time(),
+    }
+
+
+def _dependency_versions(torch_module: Any, ultralytics_module: Any) -> dict[str, str]:
+    versions = {
+        "python": platform.python_version(),
+        "ultralytics": str(getattr(ultralytics_module, "__version__", "unknown")),
+        "torch": str(getattr(torch_module, "__version__", "unknown")),
+    }
+    for name in ("onnx", "onnxruntime"):
+        try:
+            mod = __import__(name)
+            versions[name] = str(getattr(mod, "__version__", "unknown"))
+        except Exception:
+            versions[name] = "unavailable"
+    return versions
 
 
 def main() -> int:
@@ -16,94 +175,37 @@ def main() -> int:
     output_dir = Path(sys.argv[2])
     result_path = Path(sys.argv[3])
     config = json.loads(sys.argv[4])
-
     try:
         import torch  # noqa: PLC0415
         import ultralytics  # noqa: PLC0415
         from ultralytics import YOLO  # noqa: PLC0415
     except Exception as exc:
         result_path.write_text(json.dumps({"error": "Training framework unavailable."}))
-        sys.stderr.write(type(exc).__name__)
+        sys.stderr.write(f"Training framework unavailable: {type(exc).__name__}\n")
         return 2
-
+    try:
+        device = str(config.get("device", "cpu"))
+        _validate_requested_device(device, torch)
+    except Exception as exc:
+        message = str(exc)
+        result_path.write_text(json.dumps({"error": message}))
+        sys.stderr.write(f"{message}\n")
+        return 3
     try:
         seed = int(config["seed"])
-        random.seed(seed)
-        os.environ["PYTHONHASHSEED"] = str(seed)
         torch.manual_seed(seed)
-
-        model = YOLO(config.get("base_model", "yolo11n.pt"))
-        epochs = int(config["epochs"])
-        batch_size = int(config["batch_size"])
-        image_size = int(config["image_size"])
-        learning_rate = float(config["learning_rate"])
-
-        project = output_dir / "runs"
-        project.mkdir(parents=True, exist_ok=True)
-        model.train(
-            data=str(data_yaml),
-            epochs=epochs,
-            batch=batch_size,
-            imgsz=image_size,
-            lr0=learning_rate,
-            seed=seed,
-            project=str(project),
-            name="train",
-            exist_ok=True,
-            plots=False,
-            workers=1,
-            device=config.get("device", "cpu"),
+        if hasattr(torch, "set_num_threads"):
+            torch.set_num_threads(max(1, int(os.environ.get("TORCH_NUM_THREADS", "1"))))
+        exported_path, pytorch_metrics, onnx_metrics = _train_and_export(
+            data_yaml, output_dir, config, YOLO
         )
-
-        best = next((project / "train").glob("weights/best.pt"), None)
-        if best is None:
-            raise RuntimeError("Training did not produce a best checkpoint.")
-
-        best_model = YOLO(str(best))
-        exported = best_model.export(format="onnx", imgsz=image_size, simplify=True)
-        exported_path = Path(exported)
-        if not exported_path.exists():
-            raise RuntimeError("ONNX export did not produce an artifact.")
-
-        test_metrics = best_model.val(
-            data=str(data_yaml),
-            split="test",
-            imgsz=image_size,
-            batch=batch_size,
-            plots=False,
-            workers=1,
-            device=config.get("device", "cpu"),
-        )
-
-        def scalar(name: str):
-            value = getattr(test_metrics, name, None)
-            return float(value) if value is not None else None
-
-        metrics = {
-            "test": {
-                "map50": scalar("map50"),
-                "map50_95": scalar("map"),
-                "precision": scalar("mp"),
-                "recall": scalar("mr"),
-            },
-            "measured_at": time.time(),
+        payload = {
+            "onnx_path": str(exported_path),
+            "metrics": _held_out_metrics(pytorch_metrics, onnx_metrics),
+            "dependencies": _dependency_versions(torch, ultralytics),
+            "seed": seed,
         }
-        dependencies = {
-            "python": platform.python_version(),
-            "ultralytics": getattr(ultralytics, "__version__", "unknown"),
-            "torch": getattr(torch, "__version__", "unknown"),
-        }
-        result_path.write_text(
-            json.dumps(
-                {
-                    "onnx_path": str(exported_path),
-                    "metrics": metrics,
-                    "dependencies": dependencies,
-                    "seed": seed,
-                },
-                sort_keys=True,
-            )
-        )
+        result_path.write_text(json.dumps(payload, sort_keys=True))
         return 0
     except Exception:
         result_path.write_text(json.dumps({"error": "Training subprocess failed."}))

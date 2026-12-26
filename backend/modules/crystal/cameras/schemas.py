@@ -18,8 +18,10 @@ from pydantic import (
 from backend.modules.crystal.cameras.models import CameraSourceType, CameraStatus
 from backend.modules.crystal.inspections.models import InspectionDecision
 from backend.modules.crystal.inspections.schemas import (
+    InspectionLineageContract,
     RuleEvaluationContract,
     RuntimeDetection,
+    StageResultContract,
 )
 
 MAX_SOURCE_CONFIG_BYTES = 16 * 1024
@@ -106,6 +108,8 @@ class RuntimeHealthMetrics(BaseModel):
     status: str = Field(min_length=1, max_length=32)
     last_error: str | None = Field(default=None, max_length=500)
     last_frame_at: datetime | None = None
+    desired_deployment_generation: str | None = Field(default=None, max_length=128)
+    applied_deployment_generation: str | None = Field(default=None, max_length=128)
 
 
 class RuntimeHeartbeatRequest(BaseModel):
@@ -113,6 +117,35 @@ class RuntimeHeartbeatRequest(BaseModel):
 
     status: str = Field(min_length=1, max_length=32)
     metrics: RuntimeHealthMetrics
+
+
+class RuntimeTrackingEvent(BaseModel):
+    """One typed and idempotent runtime zone event."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str = Field(min_length=1, max_length=64)
+    event_type: Literal["line_crossing", "zone_enter", "zone_exit", "dwell"]
+    zone_id: str = Field(min_length=1, max_length=128)
+    zone_name: str = Field(default="", max_length=128)
+    track_id: str = Field(min_length=1, max_length=384)
+    camera_id: str = Field(min_length=1, max_length=128)
+    session_id: str = Field(min_length=1, max_length=128)
+    occurred_at: datetime
+    x: float = Field(ge=0)
+    y: float = Field(ge=0)
+    direction: Literal["negative_to_positive", "positive_to_negative"] | None = None
+    dwell_seconds: float | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _validate_type_details(self) -> RuntimeTrackingEvent:
+        if self.event_type == "line_crossing" and self.direction is None:
+            raise ValueError("A line crossing requires a direction.")
+        if self.event_type != "line_crossing" and self.direction is not None:
+            raise ValueError("Only line crossings may include a direction.")
+        if (self.event_type == "dwell") != (self.dwell_seconds is not None):
+            raise ValueError("Only dwell events may include dwell_seconds.")
+        return self
 
 
 class CameraHealthResponse(BaseModel):
@@ -136,6 +169,8 @@ class RuntimeRecipeResponse(BaseModel):
     recipe_version: str
     model_version: str
     checksum: str
+    deployment_generation: str | None = Field(default=None, max_length=128)
+    model_checksum: str | None = None
     rules: list[dict[str, Any]]
     preprocessing: dict[str, Any]
     regions_of_interest: list[dict[str, Any]]
@@ -143,6 +178,7 @@ class RuntimeRecipeResponse(BaseModel):
     evidence_retention: dict[str, Any]
     stages: list[dict[str, Any]] = Field(default_factory=list)
     model_metadata: dict[str, Any] = Field(default_factory=dict)
+    tracking_zones: list[dict[str, Any]] = Field(default_factory=list, max_length=128)
 
 
 class RuntimeEventResult(BaseModel):
@@ -169,8 +205,10 @@ class RuntimeEventResult(BaseModel):
     )
     latency: dict[str, Any] | None = None
     rule_evaluation: RuleEvaluationContract | None = None
-    stage_results: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
-    lineage: dict[str, Any] = Field(default_factory=dict)
+    stage_results: list[StageResultContract] = Field(default_factory=list, max_length=20)
+    lineage: InspectionLineageContract = Field(default_factory=InspectionLineageContract)
+    tracking_session_id: str | None = Field(default=None, min_length=1, max_length=128)
+    tracking_events: list[RuntimeTrackingEvent] = Field(default_factory=list, max_length=100)
     error_message: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="before")
@@ -225,6 +263,20 @@ class RuntimeEventResult(BaseModel):
             break
         if evaluation.decision != expected:
             raise ValueError("Rule evaluation decision is inconsistent with its results.")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_tracking_events(self) -> RuntimeEventResult:
+        if self.tracking_events and self.tracking_session_id is None:
+            raise ValueError("Tracking events require a tracking session identity.")
+        event_ids = [item.event_id for item in self.tracking_events]
+        if len(event_ids) != len(set(event_ids)):
+            raise ValueError("Tracking event IDs must be unique within a frame.")
+        for event in self.tracking_events:
+            if event.session_id != self.tracking_session_id:
+                raise ValueError("Tracking event session does not match the result session.")
+            if event.x > self.image_width or event.y > self.image_height:
+                raise ValueError("Tracking event coordinates exceed the original image bounds.")
         return self
 
 

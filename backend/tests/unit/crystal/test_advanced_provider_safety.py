@@ -1,47 +1,62 @@
-"""Unavailable vision adapters must never enter production recipes or deployments."""
-
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
+"""Typed safety contracts for advanced Crystal recipe stages."""
 
 import pytest
-from backend.modules.crystal.recipes import service
 from backend.modules.crystal.recipes.schemas import RecipeVersionCreate
-from fastapi import HTTPException
 from pydantic import ValidationError
 
-PROVIDERS = ["anomaly", "segmentation", "measurement", "ocr"]
+
+def test_recipe_api_schema_rejects_unknown_provider():
+    with pytest.raises(ValidationError):
+        RecipeVersionCreate(
+            version="1",
+            model_version_id="model",
+            stages=[{"provider": "unknown"}],
+        )
 
 
-@pytest.mark.parametrize("provider", PROVIDERS)
-def test_recipe_api_schema_rejects_placeholder(provider):
-    with pytest.raises(ValidationError, match="not available"):
-        RecipeVersionCreate(version="1", model_version_id="model", stages=[{"provider": provider}])
+def test_recipe_api_schema_rejects_artifact_task_conflict():
+    with pytest.raises(ValidationError):
+        RecipeVersionCreate(
+            version="1",
+            model_version_id="model",
+            stages=[
+                {
+                    "provider": "anomaly",
+                    "artifacts": [
+                        {
+                            "model_version_id": "artifact",
+                            "checksum": "0" * 64,
+                            "task": "segmentation",
+                        }
+                    ],
+                    "signature": {
+                        "input_name": "images",
+                        "output_name": "score",
+                        "input_shape": [1, 3, 8, 8],
+                        "output_shape": [1, 1],
+                        "task": "anomaly",
+                    },
+                }
+            ],
+        )
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("provider", PROVIDERS)
-@pytest.mark.parametrize("operation", ["activate", "rollback", "publish"])
-async def test_stored_placeholder_recipe_cannot_be_enabled(provider, operation, monkeypatch):
-    version = SimpleNamespace(
-        status="published", stages_json=[{"provider": provider}], recipe_id="recipe"
+def test_measurement_and_ocr_do_not_require_detection_artifacts():
+    measurement = RecipeVersionCreate(
+        version="1",
+        model_version_id="model",
+        stages=[
+            {
+                "provider": "measurement",
+                "calibration": {"calibration_version_id": "calibration"},
+                "request": {"name": "edge"},
+            }
+        ],
     )
-    deployment = SimpleNamespace(
-        status="active", station_id="station", previous_recipe_version_id="previous"
+    ocr = RecipeVersionCreate(
+        version="1",
+        model_version_id="model",
+        stages=[{"provider": "ocr", "options": {"engine": "fixture"}}],
     )
-    db = AsyncMock()
-    db.scalar.side_effect = [deployment, version] if operation == "rollback" else [version]
-    monkeypatch.setattr(service, "authorize_crystal_operator", AsyncMock())
-    monkeypatch.setattr(service, "_lock_station", AsyncMock())
-    monkeypatch.setattr(service, "get_recipe", AsyncMock())
-    with pytest.raises(HTTPException, match="not available") as error:
-        if operation == "activate":
-            await service.activate_deployment(
-                db, user_id="user", station_id="station", recipe_version_id="version"
-            )
-        elif operation == "rollback":
-            await service.rollback_deployment(db, user_id="user", deployment_id="deployment")
-        else:
-            await service.publish_version(db, user_id="user", version_id="version")
-    assert error.value.status_code == 409
-    db.flush.assert_not_awaited()
-    db.commit.assert_not_awaited()
+    assert measurement.stages[0].provider == "measurement"
+    assert ocr.stages[0].provider == "ocr"

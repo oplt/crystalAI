@@ -6,6 +6,8 @@ const links = [
     { to: ROUTES.crystal, label: "Overview", match: "/crystal" },
     { to: ROUTES.crystalInspectionNew, label: "New inspection", match: "/crystal/inspections/new" },
     { to: ROUTES.crystalHistory, label: "History", match: "/crystal/history" },
+    { to: ROUTES.crystalAnalytics, label: "Analytics", match: "/crystal/analytics" },
+    { to: ROUTES.crystalRobotics, label: "Robotics", match: "/crystal/robotics" },
     { to: ROUTES.crystalModels, label: "Models", match: "/crystal/models" },
     { to: ROUTES.crystalStations, label: "Stations", match: "/crystal/stations" },
     { to: ROUTES.crystalCameras, label: "Cameras", match: "/crystal/cameras" },

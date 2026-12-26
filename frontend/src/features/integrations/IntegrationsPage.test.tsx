@@ -59,7 +59,6 @@ describe("IntegrationsPage", () => {
         expect(screen.getByText("MCP activity")).toBeVisible();
     });
 
-
     it("keeps integration sections available", async () => {
         renderPage();
         expect(screen.getByText("MCP connections panel")).toBeVisible();

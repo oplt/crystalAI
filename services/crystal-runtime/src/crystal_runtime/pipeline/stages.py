@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from crystal_runtime.calibration import CalibrationSnapshot
+from crystal_runtime.config import RuntimeConfig
 from crystal_runtime.contracts import (
     BoundingBox,
     Detection,
@@ -45,9 +46,20 @@ class StagePipelineResult(PipelineResult):
 class StageExecutor:
     """Execute each manifest stage with its real provider and resolved inputs."""
 
-    def __init__(self, resolver: Any = None, *, allow_test_artifacts: bool = False) -> None:
+    def __init__(
+        self,
+        resolver: Any = None,
+        *,
+        allow_test_artifacts: bool = False,
+        config: RuntimeConfig | None = None,
+    ) -> None:
         self._resolver = resolver
         self._allow_test_artifacts = allow_test_artifacts
+        self._config = config or RuntimeConfig()
+
+    def configure_runtime(self, config: RuntimeConfig) -> None:
+        """Use the parent pipeline's execution policy for every advanced stage."""
+        self._config = config
 
     def _calibration(self, stage: StageManifest) -> CalibrationSnapshot:
         value = stage.calibration
@@ -86,6 +98,7 @@ class StageExecutor:
                     artifact=reference,
                     signature=signature,
                     allow_test_artifacts=self._allow_test_artifacts,
+                    config=self._config,
                 )
                 output = provider.predict(image)
                 detections = [output.to_detection(image)]
@@ -96,6 +109,7 @@ class StageExecutor:
                     artifact=reference,
                     signature=signature,
                     allow_test_artifacts=self._allow_test_artifacts,
+                    config=self._config,
                 )
                 output = provider.predict(image)
                 detections = output.to_detections(image)
@@ -108,6 +122,8 @@ class StageExecutor:
             model_version_id=artifact.model_version_id,
             model_version=artifact.model_version,
             model_checksum=artifact.checksum,
+            inference_time_ms=output.inference_time_ms,
+            runtime=output.runtime,
         )
 
     def _execute_measurement_stage(
@@ -159,12 +175,14 @@ class StageExecutor:
         stages: list[StageRunResult] = []
         detections: list[Detection] = []
         for stage in manifest.stages:
+            stage_started = time.perf_counter()
             if stage.provider in {"anomaly", "segmentation"}:
                 result = self._execute_onnx_stage(image, stage, manifest)
             elif stage.provider == "measurement":
                 result = self._execute_measurement_stage(image, stage, manifest)
             else:
                 result = self._execute_ocr_stage(image, stage, manifest)
+            result.stage_time_ms = round((time.perf_counter() - stage_started) * 1000.0, 3)
             stages.append(result)
             detections.extend(result.detections)
         return StageExecutionResult(stages=stages, detections=detections)
@@ -199,6 +217,10 @@ class StageExecutor:
             latency=LatencyMetrics(inference_ms=elapsed_ms, total_ms=elapsed_ms),
             stage_results=stage_results,
             lineage={"stages": stage_results},
+            runtime={
+                "execution_profile": self._config.execution_profile,
+                "stage_runtime": [stage.runtime for stage in execution.stages if stage.runtime],
+            },
         )
 
     def close(self) -> None:

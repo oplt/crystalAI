@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="asymmetric_pyramid">
+    <static>false</static>
+    <link name="object">
+      <inertial>
+        <mass>0.08</mass>
+        <inertia><ixx>0.00005</ixx><iyy>0.00006</iyy><izz>0.00008</izz></inertia>
+      </inertial>
+      <collision name="collision">
+        <geometry><mesh><uri>model://asymmetric_pyramid/asymmetric_pyramid.stl</uri></mesh></geometry>
+        <surface><friction><ode><mu>0.8</mu><mu2>0.8</mu2></ode></friction></surface>
+      </collision>
+      <visual name="visual">
+        <geometry><mesh><uri>model://asymmetric_pyramid/asymmetric_pyramid.stl</uri></mesh></geometry>
+        <material><ambient>0.1 0.35 0.8 1</ambient><diffuse>0.15 0.45 0.95 1</diffuse></material>
+      </visual>
+    </link>
+  </model>
+</sdf>

@@ -93,17 +93,28 @@ async def test_training_submission_rejects_missing_run_before_creating_job(monke
 async def test_queued_job_rechecks_snapshot_before_launching_provider(monkeypatch):
     value = manifest()
     value["items"][1]["sequence_key"] = value["items"][0]["sequence_key"]
-    version = SimpleNamespace(manifest_json=value)
-    claimed = SimpleNamespace(dataset_version_id="dataset", dataset_checksum=checksum(value))
-    monkeypatch.setattr(
-        service, "workspace_get", AsyncMock(side_effect=[SimpleNamespace(status="queued"), version])
+    version = SimpleNamespace(status="published", manifest_json=value)
+    claimed = SimpleNamespace(
+        id="job",
+        dataset_version_id="dataset",
+        dataset_checksum=checksum(value),
+        lease_owner="worker-a",
+        attempt_count=1,
     )
+    current = SimpleNamespace(
+        status="failed", error_message="Dataset leakage detected across partitions."
+    )
+    finalize_failure = AsyncMock(return_value="failed")
+    monkeypatch.setattr(service, "workspace_get", AsyncMock(side_effect=[version, current]))
     monkeypatch.setattr(service, "claim_job", AsyncMock(return_value=claimed))
+    monkeypatch.setattr(service.training_repository, "finalize_failure", finalize_failure)
     monkeypatch.setattr(
         service, "get_training_provider", lambda _name: pytest.fail("Unsafe launch")
     )
     db = SimpleNamespace(commit=AsyncMock())
     result = await service.execute_job(db, job_id="job")
-    assert result.status == "failed"
-    assert "leakage" in result.error_message
+    assert result is current
+    assert "leakage" in finalize_failure.call_args.kwargs["error_message"]
+    assert finalize_failure.call_args.kwargs["lease_owner"] == "worker-a"
+    assert finalize_failure.call_args.kwargs["attempt_count"] == 1
     db.commit.assert_awaited_once()

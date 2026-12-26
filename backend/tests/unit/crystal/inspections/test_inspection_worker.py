@@ -1,24 +1,23 @@
 """Dedicated queue and retry-dispatch contracts for Crystal inspections."""
 
+import asyncio
 import inspect
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-from backend.workers import async_dispatch
+from backend.core.config import settings
+from backend.workers import async_dispatch, tasks
+from backend.workers.celery_app import celery_app
+from backend.workers.crystal import batch_inference
+from backend.workers.run_worker import worker_profiles
 
 
 def test_queue_inspection_uses_dedicated_queue(monkeypatch) -> None:
-    from backend.workers.crystal import batch_inference
-
     task = object()
     dispatch = AsyncMock()
-    monkeypatch.setattr(batch_inference, "resolve_celery_task", lambda name: task)
+    monkeypatch.setattr(batch_inference, "resolve_celery_task", lambda _name: task)
     monkeypatch.setattr(batch_inference, "dispatch_background_job", dispatch)
-    monkeypatch.setattr(
-        batch_inference.settings, "CELERY_CRYSTAL_INFERENCE_QUEUE", "crystal-test"
-    )
-
-    import asyncio
+    monkeypatch.setattr(batch_inference.settings, "CELERY_CRYSTAL_INFERENCE_QUEUE", "crystal-test")
 
     asyncio.run(batch_inference.queue_inspection(inspection_id="inspection-1", countdown=2.5))
 
@@ -31,8 +30,6 @@ def test_queue_inspection_uses_dedicated_queue(monkeypatch) -> None:
 
 
 def test_sync_execution_requeues_retry_with_service_delay(monkeypatch) -> None:
-    from backend.workers.crystal import batch_inference
-
     def finish_without_running(coro):
         coro.close()
         return SimpleNamespace(retry_delay_seconds=2.0)
@@ -76,6 +73,7 @@ def test_eager_dispatch_honors_countdown(monkeypatch) -> None:
 
     class Slots:
         def acquire(self, blocking=False) -> bool:
+            del blocking
             return True
 
         def release(self) -> None:
@@ -104,23 +102,31 @@ def test_eager_dispatch_honors_countdown(monkeypatch) -> None:
 
 
 def test_crystal_worker_profile_consumes_inspection_queue() -> None:
-    from backend.core.config import settings
-    from backend.workers.run_worker import worker_profiles
-
-    assert worker_profiles()["crystal-inference"] == (
-        settings.CELERY_CRYSTAL_INFERENCE_QUEUE,
-    )
+    assert worker_profiles()["crystal-inference"] == (settings.CELERY_CRYSTAL_INFERENCE_QUEUE,)
 
 
 def test_queue_inspection_is_async() -> None:
-    from backend.workers.crystal import batch_inference
-
     assert inspect.iscoroutinefunction(batch_inference.queue_inspection)
 
 
-def test_crystal_recovery_task_is_registered_and_scheduled() -> None:
-    from backend.workers import tasks
-    from backend.workers.celery_app import celery_app
+def test_queue_inspection_signals_crystal_worker(monkeypatch) -> None:
+    task = object()
+    dispatch = AsyncMock()
+    signal = AsyncMock()
+    monkeypatch.setattr(batch_inference, "resolve_celery_task", lambda _name: task)
+    monkeypatch.setattr(batch_inference, "dispatch_background_job", dispatch)
+    monkeypatch.setattr(batch_inference.settings, "CELERY_TASK_ALWAYS_EAGER", False)
+    monkeypatch.setattr(
+        "backend.workers.dev_worker_supervisor.signal_worker_start",
+        signal,
+    )
 
+    asyncio.run(batch_inference.queue_inspection(inspection_id="inspection-1"))
+
+    dispatch.assert_awaited_once()
+    signal.assert_awaited_once_with("crystal-inference")
+
+
+def test_crystal_recovery_task_is_registered_and_scheduled() -> None:
     assert hasattr(tasks, "recover_crystal_inspections_task")
     assert "recover-crystal-inspections" in celery_app.conf.beat_schedule

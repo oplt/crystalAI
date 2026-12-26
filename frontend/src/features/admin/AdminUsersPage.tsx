@@ -87,9 +87,7 @@ export default function AdminUsersPage() {
                         isUpdating={statusMutation.isPending || permissionsMutation.isPending}
                         currentUserId={currentUser?.id}
                         onStatusChange={(id, is_active) => statusMutation.mutate({ id, is_active })}
-                        onPermissionsChange={(id, permissions) =>
-                            permissionsMutation.mutate({ id, permissions })
-                        }
+                        onPermissionsChange={(id, permissions) => permissionsMutation.mutate({ id, permissions })}
                     />
                 </QueryBoundary>
                 <PaginationControls

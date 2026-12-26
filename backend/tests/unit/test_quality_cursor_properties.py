@@ -1,9 +1,9 @@
 """Round-trip invariants for the public cursor encoding helpers."""
 
 import pytest
-from hypothesis import given, strategies as st
-
 from backend.core.pagination import decode_cursor, encode_cursor
+from hypothesis import given
+from hypothesis import strategies as st
 
 
 @given(st.text(max_size=128))

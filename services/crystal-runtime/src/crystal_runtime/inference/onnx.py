@@ -1,6 +1,7 @@
 """CPU-based ONNX Runtime object detection provider."""
 
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -9,6 +10,8 @@ import onnxruntime as ort
 from crystal_runtime.config import ModelMetadata, RuntimeConfig
 from crystal_runtime.contracts import InferenceResult, PreprocessedTensor
 from crystal_runtime.exceptions import InferenceError, UnsupportedModelFormatError
+from crystal_runtime.inference.gpu_resources import GpuSessionLease
+from crystal_runtime.inference.onnx_session import create_onnx_session
 
 
 def _static_dimension(value: object) -> int | None:
@@ -30,6 +33,8 @@ class OnnxObjectDetectionProvider:
         self._metadata = metadata or ModelMetadata()
         self._config = config or RuntimeConfig()
         self._session = None
+        self._session_lease: GpuSessionLease | None = None
+        self._runtime_metadata: dict = {}
         self._model_path: Path | None = None
         self._input_name: str | None = None
         self._output_names: list[str] = []
@@ -43,6 +48,10 @@ class OnnxObjectDetectionProvider:
 
     @property
     def name(self) -> str:
+        if self._config.execution_profile == "gpu":
+            if self._config.gpu_cpu_fallback_policy == "allow_cpu":
+                return "onnx-gpu-cpu-fallback"
+            return "onnx-gpu"
         return "onnx-cpu"
 
     @property
@@ -69,16 +78,12 @@ class OnnxObjectDetectionProvider:
         session_options = ort.SessionOptions()
         session_options.intra_op_num_threads = self._config.onnx_intra_op_threads
         session_options.inter_op_num_threads = self._config.onnx_inter_op_threads
-        try:
-            session = ort.InferenceSession(
-                str(path),
-                sess_options=session_options,
-                providers=["CPUExecutionProvider"],
-            )
-        except Exception as exc:
-            raise InferenceError(f"Failed to load ONNX model '{path}': {exc}") from exc
-
+        session, runtime_metadata, lease = create_onnx_session(
+            str(path), self._config, session_options
+        )
         self._session = session
+        self._session_lease = lease
+        self._runtime_metadata = runtime_metadata
         self._model_path = path
         try:
             self._validate_model_io()
@@ -189,13 +194,17 @@ class OnnxObjectDetectionProvider:
             raise InferenceError("ONNX model is not loaded.")
         tensor = self._as_nchw(image)
         started = time.perf_counter()
+        admission = self._session_lease.inference() if self._session_lease else nullcontext()
         try:
-            raw_list = self._session.run(
-                self._output_names,
-                {self._input_name: tensor},
-            )
+            with admission:
+                raw_list = self._session.run(
+                    self._output_names,
+                    {self._input_name: tensor},
+                )
         except Exception as exc:
-            raise InferenceError(f"ONNX inference failed: {exc}") from exc
+            raise InferenceError(
+                f"ONNX inference failed on {self._runtime_metadata.get('device', 'cpu')}: {exc}"
+            ) from exc
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         raw_outputs = dict(zip(self._output_names, raw_list, strict=True))
         return InferenceResult(
@@ -204,7 +213,7 @@ class OnnxObjectDetectionProvider:
             model_id=self._metadata.model_id,
             model_version=self._metadata.model_version,
             inference_time_ms=round(elapsed_ms, 3),
-            metadata={"execution_provider": "CPUExecutionProvider"},
+            metadata=self._runtime_metadata.copy(),
         )
 
     def infer(self, preprocessed: PreprocessedTensor | np.ndarray) -> InferenceResult:
@@ -217,8 +226,12 @@ class OnnxObjectDetectionProvider:
     def close(self) -> None:
         """Release the ONNX session reference."""
         self._session = None
+        if self._session_lease is not None:
+            self._session_lease.close()
+            self._session_lease = None
         self._input_name = None
         self._output_names = []
+        self._runtime_metadata = {}
 
 
 ONNXInferenceProvider = OnnxObjectDetectionProvider

@@ -18,6 +18,23 @@ function matchesPrefixes(pathname: string, item: NavigationItem): boolean {
     return prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
+function resolveParent(
+    item: NavigationItem,
+    children: ResolvedNavigationItem[],
+    pathname: string,
+    translate: (key: string) => string,
+): ResolvedNavigationItem | undefined {
+    if (!children.length) return undefined;
+    return {
+        id: item.id,
+        label: translate(item.labelKey),
+        icon: item.icon,
+        path: item.path ?? children[0].path,
+        active: (item.path ? matchesPrefixes(pathname, item) : false) || children.some((child) => child.active),
+        children,
+    };
+}
+
 function resolveItem(
     item: NavigationItem,
     context: AvailabilityContext,
@@ -30,17 +47,7 @@ function resolveItem(
         .map((child) => resolveItem(child, context, pathname, translate))
         .filter((child): child is ResolvedNavigationItem => child !== undefined);
 
-    if (item.children) {
-        if (!children.length) return undefined;
-        return {
-            id: item.id,
-            label: translate(item.labelKey),
-            icon: item.icon,
-            path: item.path ?? children[0].path,
-            active: (item.path ? matchesPrefixes(pathname, item) : false) || children.some((child) => child.active),
-            children,
-        };
-    }
+    if (item.children) return resolveParent(item, children, pathname, translate);
 
     if (!isItemAvailable(item, context) || !item.path) return undefined;
     return {

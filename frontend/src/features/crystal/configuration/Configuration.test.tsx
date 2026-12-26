@@ -147,19 +147,83 @@ describe("unavailable operations and pagination", () => {
         expect(screen.getByRole("button", { name: "Activate deployment" })).toBeDisabled();
     });
 
-    it("keeps training disabled without fetching training data", () => {
+    it("keeps training disabled without fetching training data when capability is disabled", async () => {
+        vi.spyOn(crystalApi, "overview").mockResolvedValue({
+            modules: [
+                {
+                    key: "training",
+                    available: false,
+                    state: "disabled",
+                    eligible_for_production: false,
+                    reason: "Training is disabled by operator policy.",
+                },
+            ],
+        });
         const list = vi.spyOn(crystalApi, "listTrainingJobs");
         mount(<CrystalTrainingPage />);
+        expect(await screen.findByText("Training is disabled by operator policy.")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Start training" })).toBeDisabled();
-        expect(screen.getByText(/phase 0.3/)).toBeInTheDocument();
         expect(list).not.toHaveBeenCalled();
     });
 
-    it("never offers PLC tests even for a legacy connected row", async () => {
+    it("renders training jobs and allows cancelling an active job when enabled", async () => {
+        vi.spyOn(crystalApi, "overview").mockResolvedValue({
+            modules: [
+                {
+                    key: "training",
+                    available: true,
+                    state: "available",
+                    eligible_for_production: false,
+                    reason: "Isolated trainer configured.",
+                },
+            ],
+        });
+        vi.spyOn(crystalApi, "listTrainingJobs").mockResolvedValue([
+            {
+                id: "job-1",
+                dataset_version_id: "dv-1",
+                model_id: null,
+                model_version_id: null,
+                name: "Nightly detector",
+                provider: "local",
+                status: "running",
+                config_json: {},
+                progress: 0.4,
+                current_epoch: 2,
+                total_epochs: 5,
+                metrics_json: {},
+                logs_json: [],
+                export_storage_key: null,
+                export_checksum: null,
+                portable_export_json: {},
+                error_message: null,
+                cancel_requested: false,
+                created_by_id: "user",
+                created_at: "2026-12-26T00:00:00Z",
+                started_at: "2026-12-26T00:00:01Z",
+                completed_at: null,
+                dataset_checksum: "a".repeat(64),
+                dataset_snapshot_json: {},
+                evaluation_json: {},
+                dependency_versions_json: {},
+                seed: 42,
+                timeout_seconds: 1800,
+                max_items: 10000,
+            },
+        ]);
+        const cancel = vi.spyOn(crystalApi, "cancelTrainingJob").mockResolvedValue({} as never);
+        mount(<CrystalTrainingPage />);
+        expect(await screen.findByText("Nightly detector")).toBeInTheDocument();
+        expect(screen.getByText("Not production eligible")).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "Cancel job" }));
+        await waitFor(() => expect(cancel).toHaveBeenCalledWith("job-1"));
+    });
+
+    it("distinguishes CONFIG_VALID, connected, and acknowledged PLC states without offering PLC tests", async () => {
         vi.spyOn(crystalApi, "listIndustrialIntegrations").mockResolvedValue([
             {
-                id: "plc",
-                name: "PLC",
+                id: "plc-1",
+                name: "PLC Unack",
                 protocol: "opcua",
                 status: "connected",
                 endpoint: "opc.tcp://unreachable:4840",
@@ -170,6 +234,43 @@ describe("unavailable operations and pagination", () => {
                 last_error: null,
                 last_tested_at: null,
                 last_heartbeat_at: null,
+                last_report_at: null,
+                created_by_id: "user",
+                created_at: "",
+                updated_at: "",
+            },
+            {
+                id: "plc-2",
+                name: "PLC Config",
+                protocol: "opcua",
+                status: "CONFIG_VALID",
+                endpoint: "opc.tcp://config-only:4840",
+                station_id: null,
+                node_mappings_json: {},
+                handshake_json: {},
+                timeout_settings_json: {},
+                last_error: null,
+                last_tested_at: null,
+                last_heartbeat_at: null,
+                last_report_at: null,
+                created_by_id: "user",
+                created_at: "",
+                updated_at: "",
+            },
+            {
+                id: "plc-3",
+                name: "PLC Acked",
+                protocol: "opcua",
+                status: "acknowledged",
+                endpoint: "opc.tcp://sim:4840",
+                station_id: null,
+                node_mappings_json: {},
+                handshake_json: {},
+                timeout_settings_json: {},
+                last_error: null,
+                last_tested_at: null,
+                last_heartbeat_at: null,
+                last_report_at: null,
                 created_by_id: "user",
                 created_at: "",
                 updated_at: "",
@@ -177,7 +278,9 @@ describe("unavailable operations and pagination", () => {
         ]);
         const testConnection = vi.spyOn(crystalApi, "testIndustrialIntegration");
         mount(<CrystalIndustrialIntegrationsPage />);
-        await screen.findByText(/PLC — opcua — Live connection unavailable/);
+        expect(await screen.findByText("Connected (unacknowledged)")).toBeInTheDocument();
+        expect(screen.getByText("CONFIG_VALID")).toBeInTheDocument();
+        expect(screen.getByText("Application acknowledged")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Connect PLC" })).toBeDisabled();
         expect(screen.queryByRole("button", { name: /Test webhook/ })).not.toBeInTheDocument();
         expect(testConnection).not.toHaveBeenCalled();

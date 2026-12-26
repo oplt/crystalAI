@@ -59,6 +59,7 @@ async def create_version(  # noqa: PLR0913
     checksum: str,
     metadata_json: dict,
     created_by_id: str,
+    provenance_json: dict | None = None,
 ) -> CrystalModelVersion:
     entity = CrystalModelVersion(
         model_id=model_id,
@@ -67,6 +68,7 @@ async def create_version(  # noqa: PLR0913
         storage_key=storage_key,
         checksum=checksum,
         metadata_json=metadata_json,
+        provenance_json=provenance_json or {},
         created_by_id=created_by_id,
     )
     db.add(entity)

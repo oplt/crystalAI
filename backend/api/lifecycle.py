@@ -46,6 +46,7 @@ async def lifespan(_app: FastAPI):
             resources.push_async_callback(engine.dispose)
             resources.push_async_callback(redis_client.aclose)
             from backend.core.observability.service import close_observability_http_client  # noqa: PLC0415
+
             resources.push_async_callback(close_observability_http_client)
             resources.push_async_callback(asyncio.to_thread, shutdown_background_runtime)
 

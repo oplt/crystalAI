@@ -1,18 +1,29 @@
 """Persistence operations for Crystal inspections and their results."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.modules.crystal.inspections.models import (
     CrystalInspection,
+    CrystalInspectionDispatchOutbox,
     CrystalInspectionResult,
     ExecutionStatus,
     InspectionDecision,
 )
+from backend.modules.crystal.inspections.schemas import validate_stage_lineage
 from backend.modules.crystal.models import CRYSTAL_WORKSPACE_ID
 from backend.modules.crystal.repository import workspace_get, workspace_select
+
+
+def _aggregate_artifacts(stage_results: list[dict]) -> list[dict]:
+    artifacts: list[dict] = []
+    for stage in stage_results:
+        for artifact in stage.get("artifacts") or []:
+            if artifact not in artifacts:
+                artifacts.append(artifact)
+    return artifacts
 
 
 async def create_inspection(  # noqa: PLR0913
@@ -177,6 +188,68 @@ class InspectionRepository:
     async def get_by_idempotency_key(self, idempotency_key: str) -> CrystalInspection | None:
         return await get_by_idempotency_key(self.db, idempotency_key)
 
+    async def ensure_dispatch_event(self, inspection_id: str) -> CrystalInspectionDispatchOutbox:
+        event = await self.db.scalar(
+            workspace_select(CrystalInspectionDispatchOutbox).where(
+                CrystalInspectionDispatchOutbox.inspection_id == inspection_id
+            )
+        )
+        if event is None:
+            event = CrystalInspectionDispatchOutbox(inspection_id=inspection_id)
+            self.db.add(event)
+            await self.db.flush()
+        return event
+
+    async def requeue_dispatch_event(self, inspection_id: str) -> CrystalInspectionDispatchOutbox:
+        event = await self.ensure_dispatch_event(inspection_id)
+        if event.status != "pending":
+            event.status = "pending"
+            event.available_at = datetime.now(UTC)
+            event.published_at = None
+            event.last_error = None
+            await self.db.flush()
+        return event
+
+    async def claim_dispatch_events(
+        self, *, limit: int = 100, inspection_id: str | None = None
+    ) -> list[CrystalInspectionDispatchOutbox]:
+        if limit < 1:
+            raise ValueError("Dispatch outbox limit must be positive.")
+        statement = workspace_select(CrystalInspectionDispatchOutbox).where(
+            CrystalInspectionDispatchOutbox.status == "pending",
+            CrystalInspectionDispatchOutbox.available_at <= datetime.now(UTC),
+        )
+        if inspection_id is not None:
+            statement = statement.where(
+                CrystalInspectionDispatchOutbox.inspection_id == inspection_id
+            )
+        statement = (
+            statement.order_by(
+                CrystalInspectionDispatchOutbox.available_at.asc(),
+                CrystalInspectionDispatchOutbox.created_at.asc(),
+                CrystalInspectionDispatchOutbox.event_id.asc(),
+            )
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+        return list((await self.db.execute(statement)).scalars().all())
+
+    async def mark_dispatch_published(self, event: CrystalInspectionDispatchOutbox) -> None:
+        event.status = "published"
+        event.attempts = (event.attempts or 0) + 1
+        event.published_at = datetime.now(UTC)
+        event.last_error = None
+        await self.db.flush()
+
+    async def defer_dispatch(
+        self, event: CrystalInspectionDispatchOutbox, *, error_type: str
+    ) -> None:
+        attempts = (event.attempts or 0) + 1
+        event.attempts = attempts
+        event.available_at = datetime.now(UTC) + timedelta(seconds=min(2**attempts, 300))
+        event.last_error = error_type[:128]
+        await self.db.flush()
+
     async def claim(self, inspection_id: str) -> CrystalInspection | None:
         """Atomically claim one queued inspection for execution."""
         stmt = (
@@ -320,6 +393,7 @@ class InspectionRepository:
         end_to_end_latency_ms: float | None = None,
         stage_results_json: list | None = None,
         lineage_json: dict | None = None,
+        stage_manifest: dict | None = None,
     ) -> CrystalInspectionResult | None:
         if inspection is None:
             if inspection_id is None:
@@ -335,27 +409,49 @@ class InspectionRepository:
             if result is not None:
                 return result
             return None
+        attempt_generation = getattr(inspection, "attempt_count", None)
+        stage_results, lineage, calibrations = validate_stage_lineage(
+            stage_results=stage_results_json if stage_results_json is not None else [],
+            lineage=lineage_json if lineage_json is not None else {},
+            manifest=stage_manifest,
+            attempt_generation=attempt_generation,
+            allow_empty=decision == InspectionDecision.ERROR.value,
+        )
         if result is None:
             result = CrystalInspectionResult(inspection_id=inspection_id)
             self.db.add(result)
         result.decision = decision
         result.detections_json = detections_json
         result.rule_results_json = rule_results_json
-        stage_results = stage_results_json or []
-        calibration_lineages = {
-            (stage.get("calibration_version_id"), stage.get("calibration_checksum"))
-            for stage in stage_results
-            if stage.get("calibration_version_id") is not None
-        }
         calibration_id, calibration_checksum = (
-            next(iter(calibration_lineages)) if len(calibration_lineages) == 1 else (None, None)
+            (calibrations[0]["calibration_version_id"], calibrations[0]["calibration_checksum"])
+            if len(calibrations) == 1
+            else (None, None)
         )
+        artifacts = _aggregate_artifacts(stage_results)
         result.model_version_id = inspection.model_version_id
         result.model_checksum = inspection.model_checksum
         result.calibration_version_id = calibration_id
         result.calibration_checksum = calibration_checksum
+        result.recipe_version_id = lineage.get("recipe_version_id") or getattr(
+            inspection, "recipe_version_id", None
+        )
+        result.recipe_checksum = lineage.get("recipe_checksum") or (stage_manifest or {}).get(
+            "recipe_checksum"
+        )
+        result.contract_version = lineage.get("contract_version") or (stage_manifest or {}).get(
+            "contract_version"
+        )
+        result.attempt_generation = lineage.get("attempt_generation")
+        if result.attempt_generation is None:
+            result.attempt_generation = attempt_generation
+        result.transforms_json = (
+            lineage.get("transforms") or (stage_manifest or {}).get("transforms") or []
+        )
+        result.calibrations_json = calibrations
+        result.artifacts_json = artifacts
         result.stage_results_json = stage_results
-        result.lineage_json = lineage_json or {}
+        result.lineage_json = lineage
         result.inference_latency_ms = inference_latency_ms
         result.end_to_end_latency_ms = end_to_end_latency_ms
         result.updated_at = datetime.now(UTC)

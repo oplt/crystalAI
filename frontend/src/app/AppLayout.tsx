@@ -21,7 +21,6 @@ import { getActiveSectionTab, useSectionTabs } from "./navigation/sections";
 
 const SIDEBAR_KEY = "crystalai.sidebar.collapsed";
 
-// eslint-disable-next-line complexity
 function ShellPageTitle({ pathname, title }: { pathname: string; title: string }) {
     if (
         matchPath({ path: ROUTES.dashboard, end: true }, pathname) ||
@@ -65,6 +64,7 @@ const BREADCRUMB_LABELS: Record<string, string> = {
     models: "Models",
     inspections: "Inspections",
     history: "History",
+    analytics: "Analytics",
     new: "New inspection",
     profile: "Profile",
     admin: "Administration",
@@ -74,11 +74,7 @@ const BREADCRUMB_LABELS: Record<string, string> = {
     observability: "Observability",
     notifications: "Notifications",
 };
-const BREADCRUMB_LINK_PREFIXES = new Set([
-    "/dashboard",
-    "/crystal",
-    "/profile",
-]);
+const BREADCRUMB_LINK_PREFIXES = new Set(["/dashboard", "/crystal", "/profile"]);
 
 function breadcrumbLabel(segment: string): string {
     return BREADCRUMB_LABELS[segment] ?? segment.replaceAll("-", " ");
@@ -133,7 +129,6 @@ function useShellChrome(pathname: string, search: string) {
     const title = sectionTab?.label ?? navigation.activeLabel ?? t("navigation.workspace");
     return { navigation, commands, title };
 }
-// eslint-disable-next-line complexity
 export function AppLayout() {
     const location = useLocation();
     const navigate = useNavigate();
@@ -162,51 +157,51 @@ export function AppLayout() {
         signOut,
     };
     return (
-                <div
-                    className="min-h-screen bg-background text-foreground [--shell-sidebar-width:var(--sidebar-width)] data-[collapsed=true]:[--shell-sidebar-width:var(--sidebar-collapsed-width)]"
-                    data-collapsed={collapsed}
-                >
-                    <SkipToContentLink />
-                    <aside className="fixed inset-y-0 left-0 z-(--z-sidebar) hidden w-(--shell-sidebar-width) flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-(--motion-normal) ease-ui md:flex">
-                        <WorkspaceSidebar {...sidebarProps} collapsed={collapsed} />
-                    </aside>
-                    <div className="min-w-0 transition-[padding-inline-start] duration-(--motion-normal) ease-ui md:ps-(--shell-sidebar-width)">
-                        <header className="sticky top-0 z-(--z-sticky) flex min-h-(--header-height) min-w-0 flex-wrap items-center gap-1 border-b border-border bg-background/90 px-2 py-1 backdrop-blur sm:gap-3 sm:px-6">
-                            {isMobile && <MobileNavigation {...sidebarProps} />}
-                            <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                className="hidden md:block"
-                                aria-label={t(collapsed ? "navigation.expandSidebar" : "navigation.collapseSidebar")}
-                                onClick={() => setCollapsed((value) => !value)}
-                            >
-                                {collapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}
-                            </Button>
-                            <div className="min-w-0 flex-1">
-                                <BreadcrumbTrail
-                                    crumbs={crumbs}
-                                    workspaceLabel={t("navigation.workspace")}
-                                    ariaLabel={t("navigation.breadcrumb")}
-                                />
-                                <ShellPageTitle pathname={location.pathname} title={title} />
-                            </div>
-                            <PageSearch pages={commands} />
-                            <LanguageSelector compact />
-                            <ThemeSelector />
-                        </header>
-                        <main
-                            id="main-content"
-                            tabIndex={-1}
-                            className={layoutContentClass(
-                                layoutVariantForPath(location.pathname, applicationConfiguration.layoutVariants),
-                            )}
-                        >
-                            <RouteErrorBoundary key={location.pathname}>
-                                <Outlet />
-                            </RouteErrorBoundary>
-                        </main>
+        <div
+            className="min-h-screen bg-background text-foreground [--shell-sidebar-width:var(--sidebar-width)] data-[collapsed=true]:[--shell-sidebar-width:var(--sidebar-collapsed-width)]"
+            data-collapsed={collapsed}
+        >
+            <SkipToContentLink />
+            <aside className="fixed inset-y-0 left-0 z-(--z-sidebar) hidden w-(--shell-sidebar-width) flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-(--motion-normal) ease-ui md:flex">
+                <WorkspaceSidebar {...sidebarProps} collapsed={collapsed} />
+            </aside>
+            <div className="min-w-0 transition-[padding-inline-start] duration-(--motion-normal) ease-ui md:ps-(--shell-sidebar-width)">
+                <header className="sticky top-0 z-(--z-sticky) flex min-h-(--header-height) min-w-0 flex-wrap items-center gap-1 border-b border-border bg-background/90 px-2 py-1 backdrop-blur sm:gap-3 sm:px-6">
+                    {isMobile && <MobileNavigation {...sidebarProps} />}
+                    <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="hidden md:block"
+                        aria-label={t(collapsed ? "navigation.expandSidebar" : "navigation.collapseSidebar")}
+                        onClick={() => setCollapsed((value) => !value)}
+                    >
+                        {collapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}
+                    </Button>
+                    <div className="min-w-0 flex-1">
+                        <BreadcrumbTrail
+                            crumbs={crumbs}
+                            workspaceLabel={t("navigation.workspace")}
+                            ariaLabel={t("navigation.breadcrumb")}
+                        />
+                        <ShellPageTitle pathname={location.pathname} title={title} />
                     </div>
-                </div>
+                    <PageSearch pages={commands} />
+                    <LanguageSelector compact />
+                    <ThemeSelector />
+                </header>
+                <main
+                    id="main-content"
+                    tabIndex={-1}
+                    className={layoutContentClass(
+                        layoutVariantForPath(location.pathname, applicationConfiguration.layoutVariants),
+                    )}
+                >
+                    <RouteErrorBoundary key={location.pathname}>
+                        <Outlet />
+                    </RouteErrorBoundary>
+                </main>
+            </div>
+        </div>
     );
 }
 function MobileNavigation(props: Omit<React.ComponentProps<typeof WorkspaceSidebar>, "collapsed" | "close">) {

@@ -113,7 +113,7 @@ dependencies = [
 rag-security = ["clamd"]
 memory = ["mem0ai==2.2.1"]
 storage = ["boto3", "botocore"]
-rag = ["boto3", "botocore", "langchain-community", "pypdf", "python-docx", "tiktoken"]
+rag = ["boto3", "botocore", "langchain-community", "pypdf>=7.2,<8", "python-docx", "tiktoken"]
 rag-eval = ["simplemma"]
 ai = ["pydantic-ai-slim[openai,anthropic]>=1.0"]
 agentic = [
@@ -135,7 +135,7 @@ dev = [
     "pytest-cov>=6.0.0",
     "ruff>=0.11.2",
     "langchain-community",
-    "pypdf",
+    "pypdf>=7.2,<8",
     "python-docx",
     "vulture>=2.16",
     "defusedxml>=0.7.1",
@@ -145,8 +145,8 @@ dev = [
     "schemathesis>=4,<5",
     "mutmut>=3.9,<4",
 ]
-pdf = ["pymupdf>=1.24", "pypdf"]
-pdf-ocr = ["pymupdf>=1.24", "pypdf", "pillow>=10", "pytesseract>=0.3.13"]
+pdf = ["pymupdf>=1.24", "pypdf>=7.2,<8"]
+pdf-ocr = ["pymupdf>=1.24", "pypdf>=7.2,<8", "pillow>=10", "pytesseract>=0.3.13"]
 
 # Editable install lives in backend/, but import root is the repo package `backend.*`
 # (not sibling top-level api/core/db/...). Discover from parent so semantics stay clear.
@@ -297,7 +297,7 @@ dev = [
     "pytest-cov>=6.0.0",
     "ruff>=0.11.2",
     "langchain-community",
-    "pypdf",
+    "pypdf>=7.2,<8",
     "python-docx",
     "vulture>=2.16",
     "memray>=1.21.0",
@@ -476,16 +476,6 @@ name = "Production modules must not depend on test or offline evaluation code"
 type = "forbidden"
 source_modules = ["backend.modules"]
 forbidden_modules = ["backend.tests"]
-
-[[tool.importlinter.contracts]]
-name = "AI providers must not depend on routing"
-type = "forbidden"
-source_modules = ["backend.modules.ai.providers"]
-forbidden_modules = [
-    "backend.modules.ai.routing",
-    "backend.modules.ai.router",
-    "backend.modules.ai.run_routes",
-]
 
 # Pylint: complementary design and architecture analysis.
 

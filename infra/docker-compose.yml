@@ -334,12 +334,49 @@ services:
       args:
         UV_EXTRAS: "--extra storage"
         INSTALL_CRYSTAL_RUNTIME: "true"
+        INSTALL_OCR: "true"
+        OCR_LANGUAGES: ${CRYSTAL_OCR_LANGUAGES:-eng}
     command: ["python", "-m", "backend.workers.run_worker", "--profile", "crystal-inference"]
   worker-ai-batch:
     <<: *celery-worker
+    build:
+      context: ..
+      dockerfile: services/crystal-training/Dockerfile
+      target: worker-ai-batch
+      args:
+        UV_EXTRAS: "--extra storage"
+        PREINSTALL_WEIGHTS: ${CRYSTAL_TRAINING_PREINSTALL_WEIGHTS:-yolo11n.pt}
+    environment:
+      <<: [*db-budget-environment, *storage-environment, *crystal-environment]
+      APP_ENV: ${APP_ENV:-dev}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crystal}:${POSTGRES_PASSWORD:-123456}@postgres:5432/${POSTGRES_DB:-crystal}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me-32-characters}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
+      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      LOG_TO_FILE: ${LOG_TO_FILE:-false}
+      LOG_TO_CONSOLE: ${LOG_TO_CONSOLE:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      AI_ENABLED: ${AI_ENABLED:-false}
+      AI_COMPATIBLE_BASE_URL: ${AI_COMPATIBLE_BASE_URL:-}
+      # Interpreter boundary: Celery worker runs in /app/backend/.venv (no torch)
+      # and executes training jobs as isolated subprocesses using CRYSTAL_TRAINING_PYTHON.
+      CRYSTAL_TRAINING_PYTHON: ${CRYSTAL_TRAINING_PYTHON:-/opt/crystal-training/.venv/bin/python}
+      CRYSTAL_TRAINING_WEIGHTS_DIR: ${CRYSTAL_TRAINING_WEIGHTS_DIR:-/opt/crystal-training/weights}
+      CRYSTAL_TRAINING_MAX_INPUT_BYTES: ${CRYSTAL_TRAINING_MAX_INPUT_BYTES:-536870912}
+      CRYSTAL_TRAINING_MAX_OUTPUT_BYTES: ${CRYSTAL_TRAINING_MAX_OUTPUT_BYTES:-1073741824}
+      CRYSTAL_TRAINING_MAX_MEMORY_BYTES: ${CRYSTAL_TRAINING_MAX_MEMORY_BYTES:-6442450944}
+      CRYSTAL_TRAINING_MAX_LOG_BYTES: ${CRYSTAL_TRAINING_MAX_LOG_BYTES:-262144}
+      CRYSTAL_TRAINING_CPU_CONCURRENCY: ${CRYSTAL_TRAINING_CPU_CONCURRENCY:-1}
+      CRYSTAL_TRAINING_GPU_CONCURRENCY: ${CRYSTAL_TRAINING_GPU_CONCURRENCY:-1}
+      YOLO_OFFLINE: "true"
+      ULTRALYTICS_OFFLINE: "true"
+      ULTRALYTICS_AUTOUPDATE: "false"
     cpus: ${CRYSTAL_TRAINING_CPU_LIMIT:-2}
     mem_limit: ${CRYSTAL_TRAINING_MEMORY_LIMIT:-8g}
-    command: ["python", "-m", "backend.workers.run_worker", "--profile", "ai-batch"]
+    command: ["/app/backend/.venv/bin/python", "-m", "backend.workers.run_worker", "--profile", "ai-batch"]
   worker-all:
     <<: *celery-worker
     profiles: ["worker-all"]
@@ -349,6 +386,8 @@ services:
       args:
         UV_EXTRAS: "--extra storage"
         INSTALL_CRYSTAL_RUNTIME: "true"
+        INSTALL_OCR: "true"
+        OCR_LANGUAGES: ${CRYSTAL_OCR_LANGUAGES:-eng}
     command: ["python", "-m", "backend.workers.run_worker"]
   beat:
     <<: *celery-worker

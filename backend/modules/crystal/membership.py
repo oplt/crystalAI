@@ -9,9 +9,14 @@ from backend.modules.crystal.repository import workspace_select
 async def membership_roles(db: AsyncSession, user_ids: list[str]) -> dict[str, str]:
     if not user_ids:
         return {}
-    rows = (await db.scalars(workspace_select(CrystalWorkspaceMember).where(
-        CrystalWorkspaceMember.user_id.in_(user_ids), CrystalWorkspaceMember.active.is_(True)
-    ))).all()
+    rows = (
+        await db.scalars(
+            workspace_select(CrystalWorkspaceMember).where(
+                CrystalWorkspaceMember.user_id.in_(user_ids),
+                CrystalWorkspaceMember.active.is_(True),
+            )
+        )
+    ).all()
     return {row.user_id: row.role for row in rows}
 
 

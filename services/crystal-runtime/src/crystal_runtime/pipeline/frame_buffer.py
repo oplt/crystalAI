@@ -160,6 +160,13 @@ class BoundedFrameBuffer:
             self._closed = True
             self._condition.notify_all()
 
+    def reset(self) -> None:
+        """Discard queued work and reopen a buffer for a new recipe generation."""
+        with self._condition:
+            self._items.clear()
+            self._closed = False
+            self._condition.notify_all()
+
 
 class TriggerFrameBuffer:
     """A separate bounded trigger queue that never applies a drop policy."""
@@ -254,6 +261,13 @@ class TriggerFrameBuffer:
     def close(self) -> None:
         with self._condition:
             self._closed = True
+            self._condition.notify_all()
+
+    def reset(self) -> None:
+        """Discard queued work and reopen a buffer for a new recipe generation."""
+        with self._condition:
+            self._items.clear()
+            self._closed = False
             self._condition.notify_all()
 
 

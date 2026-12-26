@@ -263,6 +263,7 @@ async def create_version(  # noqa: PLR0913, C901, PLR0912
         )
     items = await list_items(db, user_id=user_id, dataset_id=dataset_id)
     classes = await list_classes(db, user_id=user_id, dataset_id=dataset_id)
+    classes = sorted(classes, key=lambda item: item.class_id)
     if not items:
         raise HTTPException(status_code=400, detail="At least one dataset item is required.")
     if not classes:
@@ -376,3 +377,25 @@ async def publish_version(
     await db.commit()
     await db.refresh(entity)
     return entity
+
+
+def build_import_snapshot(
+    result: object,
+    *,
+    seed: int = 42,
+) -> tuple[dict, str]:
+    """Validate and hash a task-distinct dataset import result into an immutable snapshot."""
+    from backend.modules.crystal.datasets.importers.contracts import (  # noqa: PLC0415
+        DatasetImportResult,
+    )
+    from backend.modules.crystal.training.dataset_validation import (  # noqa: PLC0415
+        validate_training_snapshot,
+    )
+
+    if not isinstance(result, DatasetImportResult):
+        raise ValueError("Expected a DatasetImportResult instance.")
+    manifest = result.to_manifest(seed=seed)
+    encoded = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    checksum = hashlib.sha256(encoded).hexdigest()
+    validate_training_snapshot(manifest, checksum)
+    return manifest, checksum

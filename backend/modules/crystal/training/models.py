@@ -106,6 +106,7 @@ class CrystalTrainingOutbox(WorkspaceScoped, Base):
         String(36), ForeignKey("crystal_training_jobs.id", ondelete="CASCADE"), nullable=False
     )
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     available_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)

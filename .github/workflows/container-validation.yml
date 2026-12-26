@@ -22,8 +22,149 @@ jobs:
         with:
           persist-credentials: false
       - name: Validate Compose configuration
+        # Disposable interpolation values only; production still requires real secrets.
+        env:
+          MINIO_ROOT_USER: ci-minio
+          MINIO_ROOT_PASSWORD: ci-only-ephemeral-minio-password
         run: docker compose --project-directory . -f infra/docker-compose.yml config --quiet
+      - name: Verify runtime command under enabled Compose worker profile
+        env:
+          MINIO_ROOT_USER: ci-minio
+          MINIO_ROOT_PASSWORD: ci-only-ephemeral-minio-password
+        run: |
+          set -euo pipefail
+          docker compose --project-directory . -f infra/docker-compose.yml \
+            --profile worker config --format json > /tmp/compose-worker.json
+          python3 - <<'PY'
+          import json
+          config = json.load(open("/tmp/compose-worker.json"))
+          service = config["services"]["worker-crystal-inference"]
+          args = service["build"]["args"]
+          assert str(args.get("INSTALL_CRYSTAL_RUNTIME")).lower() == "true", args
+          assert str(args.get("INSTALL_OCR")).lower() == "true", args
+          environment = service.get("environment") or {}
+          if isinstance(environment, list):
+              environment = dict(item.split("=", 1) for item in environment if "=" in item)
+          assert environment.get("CRYSTAL_RUNTIME_COMMAND") == "crystal-runtime", environment
+          PY
       - name: Build backend image
         run: docker build --file infra/backend.Dockerfile --tag crystalai-backend:ci .
+      - name: Build backend inference worker image with runtime and OCR
+        run: >
+          docker build --file infra/backend.Dockerfile
+          --build-arg INSTALL_CRYSTAL_RUNTIME=true
+          --build-arg INSTALL_OCR=true
+          --tag crystalai-backend-runtime:ci .
+      - name: Smoke test backend inference worker runtime command
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --entrypoint /bin/sh crystalai-backend-runtime:ci -c '
+            set -eu
+            test "$(id -u)" = "10001"
+            command -v crystal-runtime
+            test -w "$CRYSTAL_RUNTIME_EVENT_BUFFER_DIR"
+            test -w "$CRYSTAL_RUNTIME_CACHE_DIR"
+            tesseract --list-langs 2>&1 | grep -qw eng
+            crystal-runtime --capabilities > /tmp/capabilities.json
+            python - <<'"'"'PY'"'"'
+          import json
+          payload = json.load(open("/tmp/capabilities.json"))
+          assert payload["engines"]["onnx"]["available"] is True, payload
+          assert payload["engines"]["ocr"]["available"] is True, payload
+          assert payload["storage"]["spool"]["available"] is True, payload
+          assert payload["storage"]["cache"]["available"] is True, payload
+          PY
+          '
+      - name: Build Crystal runtime edge image
+        run: docker build --file services/crystal-runtime/Dockerfile --tag crystal-runtime:ci services/crystal-runtime
+      - name: Smoke test Crystal runtime capabilities and non-root writable volumes
+        run: |
+          set -euo pipefail
+          docker run --rm --network none crystal-runtime:ci --capabilities > /tmp/runtime-caps.json
+          python3 - <<'PY'
+          import json
+          payload = json.load(open("/tmp/runtime-caps.json"))
+          assert payload["engines"]["onnx"]["available"] is True, payload
+          assert payload["engines"]["ocr"]["available"] is True, payload
+          assert payload["storage"]["spool"]["available"] is True, payload
+          assert payload["storage"]["cache"]["available"] is True, payload
+          PY
+          docker run --rm --network none --entrypoint /bin/sh crystal-runtime:ci -c '
+            set -eu
+            test "$(id -u)" = "10001"
+            test -w "$CRYSTAL_RUNTIME_EVENT_BUFFER_DIR"
+            test -w "$CRYSTAL_RUNTIME_CACHE_DIR"
+            touch "$CRYSTAL_RUNTIME_EVENT_BUFFER_DIR/.smoke-write"
+            touch "$CRYSTAL_RUNTIME_CACHE_DIR/.smoke-write"
+            rm -f "$CRYSTAL_RUNTIME_EVENT_BUFFER_DIR/.smoke-write" "$CRYSTAL_RUNTIME_CACHE_DIR/.smoke-write"
+          '
+          docker run --rm --network none -e PATH=/nonexistent crystal-runtime:ci \
+            --capabilities > /tmp/runtime-missing-ocr.json
+          python3 - <<'PY'
+          import json
+          payload = json.load(open("/tmp/runtime-missing-ocr.json"))
+          ocr = payload["engines"]["ocr"]
+          assert ocr["available"] is False, payload
+          assert "unavailable" in (ocr["reason"] or "").lower(), ocr
+          assert "was not found" in (ocr["reason"] or ""), ocr
+          PY
+      - name: Smoke test Crystal runtime edge image with real ONNX and OCR fixtures
+        run: |
+          set -euo pipefail
+          docker run --rm --network none \
+            -v "$PWD/tests/fixtures/crystal/onnx_v1:/fixtures:ro" \
+            crystal-runtime:ci \
+            --image /fixtures/input.png \
+            --provider onnx \
+            --model /fixtures/yolo_v8_chw.onnx \
+            --output-format yolo_v8 \
+            --output-layout chw \
+            --class-names dent,scratch > /tmp/runtime-onnx.json
+          python3 - <<'PY'
+          import json
+          payload = json.load(open("/tmp/runtime-onnx.json"))
+          assert len(payload["detections"]) == 2, payload
+          assert payload["detections"][0]["class_name"] == "dent", payload
+          PY
+          docker run --rm --network none \
+            -v "$PWD/services/crystal-runtime/tests/fixtures/ocr_v1:/fixtures:ro" \
+            crystal-runtime:ci \
+            --image /fixtures/gold.png \
+            --stage-manifest '{"contract_version":"1.0","recipe_version_id":"recipe-v1","model_id":"fixture-model","model_version":"fixture-v1","model_version_id":"model-version","stages":[{"provider":"ocr","options":{}}]}' \
+            > /tmp/runtime-ocr.json
+          python3 - <<'PY'
+          import json
+          payload = json.load(open("/tmp/runtime-ocr.json"))
+          words = payload["stage_results"][0]["ocr"][0]["text"]
+          assert words == "SN-123", payload
+          PY
+      - name: Smoke test corrupt model and corrupt input fail closed
+        run: |
+          set -euo pipefail
+          smoke_dir="$(mktemp -d)"
+          printf 'not-an-onnx-model' > "$smoke_dir/corrupt.onnx"
+          if docker run --rm --network none \
+            -v "$PWD/tests/fixtures/crystal/onnx_v1:/fixtures:ro" \
+            -v "$smoke_dir:/smoke:ro" \
+            crystal-runtime:ci \
+            --image /fixtures/input.png \
+            --provider onnx \
+            --model /smoke/corrupt.onnx \
+            --output-format yolo_v8 \
+            --output-layout chw > /tmp/runtime-corrupt-model.out 2> /tmp/runtime-corrupt-model.err; then
+            echo "corrupt model unexpectedly succeeded" >&2
+            exit 1
+          fi
+          grep -q "Error:" /tmp/runtime-corrupt-model.err
+          if docker run --rm --network none \
+            -v "$PWD/services/crystal-runtime/tests/fixtures/ocr_v1:/fixtures:ro" \
+            crystal-runtime:ci \
+            --image /fixtures/corrupt.png \
+            --stage-manifest '{"contract_version":"1.0","recipe_version_id":"recipe-v1","model_id":"fixture-model","model_version":"fixture-v1","model_version_id":"model-version","stages":[{"provider":"ocr","options":{}}]}' \
+            > /tmp/runtime-corrupt-input.out 2> /tmp/runtime-corrupt-input.err; then
+            echo "corrupt input unexpectedly succeeded" >&2
+            exit 1
+          fi
+          grep -q "Error:" /tmp/runtime-corrupt-input.err
       - name: Build MinIO image
         run: docker build --file infra/minio.Dockerfile --tag crystalai-minio:ci infra

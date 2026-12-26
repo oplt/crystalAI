@@ -14,6 +14,7 @@ import type {
 } from "@/lib/generated/types";
 import { DefectTable } from "./DefectTable";
 import { DetectionOverlay } from "./DetectionOverlay";
+import { StageResultsSection } from "./InspectionStageResults";
 import { formatLatency } from "./inspectionMetrics";
 
 const decisionPresentation: Record<
@@ -131,17 +132,14 @@ function ResultHeader({
     );
 }
 
-function CompletedInspectionResult({
-    status,
-    result,
-    imageUrl,
+function AdvancedVisionResults({
+    detections,
+    hasStages,
 }: {
-    status: InspectionStatusResponse;
-    result: InspectionResultResponse;
-    imageUrl?: string;
+    detections: NonNullable<InspectionResultResponse["detections"]>;
+    hasStages: boolean;
 }) {
-    const filename = status.evidence.original_filename ?? "inspection image";
-    const advanced = (result.detections ?? []).filter((detection) =>
+    const advanced = detections.filter((detection) =>
         Boolean(
             (detection as typeof detection & { mask?: unknown }).mask ||
             (detection as typeof detection & { heatmap?: unknown }).heatmap ||
@@ -151,36 +149,12 @@ function CompletedInspectionResult({
         ),
     );
     return (
-        <div className="flex min-w-0 flex-col gap-4">
-            <MetricGrid columns={3}>
-                <StatCard
-                    label="Defects"
-                    value={result.detections?.length ?? 0}
-                    description="Detections returned by the model"
-                    icon={<ScanSearch aria-hidden="true" className="size-5" />}
-                    color="secondary"
-                />
-                <StatCard
-                    label="Inference"
-                    value={formatLatency(result.inference_latency_ms ?? status.inference_latency_ms)}
-                    description="Model inference latency"
-                    icon={<Timer aria-hidden="true" className="size-5" />}
-                    color="info"
-                />
-                <StatCard
-                    label="End to end"
-                    value={formatLatency(result.end_to_end_latency_ms ?? status.end_to_end_latency_ms)}
-                    description="Queue and runtime latency"
-                    icon={<CheckCircle2 aria-hidden="true" className="size-5" />}
-                    color="success"
-                />
-            </MetricGrid>
-            <ImagePanels imageUrl={imageUrl} filename={filename} detections={result.detections} />
-            <SectionCard title="Detected defects">
-                <DefectTable detections={result.detections ?? []} />
-            </SectionCard>
-            {advanced.length ? (
-                <SectionCard title="Advanced vision results" description="Anomaly, segmentation, measurement and OCR outputs returned by the active recipe stages.">
+        <>
+            {!hasStages && advanced.length ? (
+                <SectionCard
+                    title="Advanced vision results"
+                    description="Anomaly, segmentation, measurement and OCR outputs returned by the active recipe stages."
+                >
                     <ReadOnlyTable
                         ariaLabel="Advanced vision results"
                         columns={[
@@ -198,17 +172,86 @@ function CompletedInspectionResult({
                                 text_confidence?: number;
                             };
                             const rows: Array<Record<string, string>> = [];
-                            if (item.anomaly_score !== undefined) rows.push({ type: "Anomaly score", value: String(item.anomaly_score) });
+                            if (item.anomaly_score !== undefined)
+                                rows.push({ type: "Anomaly score", value: String(item.anomaly_score) });
                             if (item.heatmap) rows.push({ type: "Heatmap", value: `${item.heatmap.length} rows` });
-                            if (item.mask) rows.push({ type: "Segmentation mask", value: `${item.mask.length} rows (${item.area_px ?? "unknown"} px)` });
-                            if (item.measurements) rows.push({ type: "Measurements", value: Object.entries(item.measurements).map(([name, value]) => `${name}: ${value}`).join(", ") });
-                            if (item.text) rows.push({ type: "OCR text", value: `${item.text}${item.text_confidence !== undefined ? ` (${item.text_confidence})` : ""}` });
-                            return rows.length ? rows.map((row) => ({ ...row, key: `${detectionIndex}-${row.type}` })) : [];
+                            if (item.mask)
+                                rows.push({
+                                    type: "Segmentation mask",
+                                    value: `${item.mask.length} rows (${item.area_px ?? "unknown"} px)`,
+                                });
+                            if (item.measurements)
+                                rows.push({
+                                    type: "Measurements",
+                                    value: Object.entries(item.measurements)
+                                        .map(([name, value]) => `${name}: ${value}`)
+                                        .join(", "),
+                                });
+                            if (item.text)
+                                rows.push({
+                                    type: "OCR text",
+                                    value: `${item.text}${item.text_confidence !== undefined ? ` (${item.text_confidence})` : ""}`,
+                                });
+                            return rows.length
+                                ? rows.map((row) => ({ ...row, key: `${detectionIndex}-${row.type}` }))
+                                : [];
                         })}
                         renderCell={(row, column) => String((row as Record<string, string>)[column.key] ?? "—")}
                     />
                 </SectionCard>
             ) : null}
+        </>
+    );
+}
+
+function ResultMetrics({ status, result }: { status: InspectionStatusResponse; result: InspectionResultResponse }) {
+    return (
+        <MetricGrid columns={3}>
+            <StatCard
+                label="Defects"
+                value={result.detections?.length ?? 0}
+                description="Detections returned by the model"
+                icon={<ScanSearch aria-hidden="true" className="size-5" />}
+                color="secondary"
+            />
+            <StatCard
+                label="Inference"
+                value={formatLatency(result.inference_latency_ms ?? status.inference_latency_ms)}
+                description="Model inference latency"
+                icon={<Timer aria-hidden="true" className="size-5" />}
+                color="info"
+            />
+            <StatCard
+                label="End to end"
+                value={formatLatency(result.end_to_end_latency_ms ?? status.end_to_end_latency_ms)}
+                description="Queue and runtime latency"
+                icon={<CheckCircle2 aria-hidden="true" className="size-5" />}
+                color="success"
+            />
+        </MetricGrid>
+    );
+}
+
+function CompletedInspectionResult({
+    status,
+    result,
+    imageUrl,
+}: {
+    status: InspectionStatusResponse;
+    result: InspectionResultResponse;
+    imageUrl?: string;
+}) {
+    const filename = status.evidence.original_filename ?? "inspection image";
+    const stageResults = result.stage_results?.length ? result.stage_results : (result.lineage?.stages ?? []);
+    return (
+        <div className="flex min-w-0 flex-col gap-4">
+            <ResultMetrics status={status} result={result} />
+            <ImagePanels imageUrl={imageUrl} filename={filename} detections={result.detections} />
+            <SectionCard title="Detected defects">
+                <DefectTable detections={result.detections ?? []} />
+            </SectionCard>
+            <StageResultsSection stages={stageResults} />
+            <AdvancedVisionResults detections={result.detections ?? []} hasStages={stageResults.length > 0} />
             <SectionCard title="Rule outcomes" description="Persisted sequential rule evaluations.">
                 <RuleOutcomes rules={result.rule_results ?? []} />
             </SectionCard>

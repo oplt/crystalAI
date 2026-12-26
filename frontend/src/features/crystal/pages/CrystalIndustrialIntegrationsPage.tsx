@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Cable } from "lucide-react";
 import { z } from "zod";
-import { crystalApi } from "@/api/crystal";
+import { crystalApi, type CrystalIndustrialIntegration } from "@/api/crystal";
 import { SectionCard } from "@/components/Section";
+import { Badge } from "@/components/ui/badge";
 import { queryKeys } from "@/lib/queryKeys";
 import { OperationForm, TextField } from "../configuration/OperationForm";
-import { resourceSchema } from "../configuration/validation";
 import { ResourceBoundary, ResourceList, ResourcePage, UnavailableOperation } from "../configuration/ResourceView";
+import { resourceSchema } from "../configuration/validation";
 
 const webhookSchema = resourceSchema
     .omit({ description: true })
@@ -14,6 +15,48 @@ const webhookSchema = resourceSchema
         endpoint: z.url().refine((value) => new URL(value).protocol === "https:", "Webhook endpoints must use HTTPS."),
     })
     .transform((input) => ({ ...input, protocol: "webhook" }));
+
+function integrationState(item: CrystalIndustrialIntegration): {
+    label: string;
+    variant: "success" | "warning" | "destructive" | "outline";
+    detail: string;
+} {
+    if (item.protocol !== "webhook") {
+        if (item.status === "acknowledged") {
+            return {
+                label: "Application acknowledged",
+                variant: "success",
+                detail: "Handshake acknowledged by the runtime simulator or edge adapter (not certified safety control).",
+            };
+        }
+        if (item.status === "config_valid" || item.status === "CONFIG_VALID") {
+            return {
+                label: "CONFIG_VALID",
+                variant: "warning",
+                detail: "Configuration validated only; no live network session is established.",
+            };
+        }
+        if (item.status === "connected") {
+            return {
+                label: "Connected (unacknowledged)",
+                variant: "warning",
+                detail: "Session reports connected; application ACK has not been verified.",
+            };
+        }
+        return {
+            label: "Live connection unavailable",
+            variant: "outline",
+            detail: "Requires the isolated runtime OPC UA/MQTT adapter and target PLC validation.",
+        };
+    }
+    if (item.status === "connected") {
+        return { label: "Connected", variant: "success", detail: "Last HTTPS probe succeeded." };
+    }
+    if (item.status === "error") {
+        return { label: "Error", variant: "destructive", detail: item.last_error ?? "Last HTTPS probe failed." };
+    }
+    return { label: item.status, variant: "outline", detail: "HTTPS webhook configured." };
+}
 
 export default function CrystalIndustrialIntegrationsPage() {
     const integrations = useQuery({
@@ -23,13 +66,13 @@ export default function CrystalIndustrialIntegrationsPage() {
     return (
         <ResourcePage
             title="Industrial integrations"
-            description="Configure HTTPS webhooks. Live PLC connections are not available."
+            description="Configure HTTPS webhooks and review OPC UA / MQTT handshake readiness states."
             icon={Cable}
         >
             <UnavailableOperation
-                title="PLC operations unavailable"
+                title="Direct PLC control disabled"
                 label="Connect PLC"
-                explanation="OPC UA and MQTT connections, heartbeats and control operations are disabled until phase 0.4 is complete. Configuration validation does not establish a network connection."
+                explanation="CONFIG_VALID, connected, and application-acknowledged states are tracked separately. Simulated or advisory feedback is not certified machine safety control."
             />
             <ResourceBoundary query={integrations}>
                 <SectionCard title="Create HTTPS webhook">
@@ -50,27 +93,34 @@ export default function CrystalIndustrialIntegrationsPage() {
                 <SectionCard title="Configured integrations">
                     <ResourceList
                         items={integrations.data ?? []}
-                        render={(item) => (
-                            <>
-                                <p>
-                                    {item.name} — {item.protocol} —{" "}
-                                    {item.protocol === "webhook" ? item.status : "Live connection unavailable"}
-                                </p>
-                                {item.last_error ? <p className="text-sm">{item.last_error}</p> : null}
-                                {item.protocol === "webhook" ? (
-                                    <OperationForm
-                                        schema={z.object({})}
-                                        mutationFn={() => crystalApi.testIndustrialIntegration(item.id)}
-                                        invalidate={[queryKeys.crystal.industrial]}
-                                        label={`Test webhook ${item.name}`}
-                                    >
-                                        <p className="text-sm text-muted-foreground">
-                                            Send a connection test to {item.endpoint}.
-                                        </p>
-                                    </OperationForm>
-                                ) : null}
-                            </>
-                        )}
+                        render={(item) => {
+                            const state = integrationState(item);
+                            return (
+                                <div className="space-y-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-medium">{item.name}</span>
+                                        <Badge variant="outline">{item.protocol}</Badge>
+                                        <Badge variant={state.variant}>{state.label}</Badge>
+                                    </div>
+                                    <p className="text-xs text-muted-foreground">{state.detail}</p>
+                                    {item.last_error && item.protocol === "webhook" ? (
+                                        <p className="text-sm text-destructive">{item.last_error}</p>
+                                    ) : null}
+                                    {item.protocol === "webhook" ? (
+                                        <OperationForm
+                                            schema={z.object({})}
+                                            mutationFn={() => crystalApi.testIndustrialIntegration(item.id)}
+                                            invalidate={[queryKeys.crystal.industrial]}
+                                            label={`Test webhook ${item.name}`}
+                                        >
+                                            <p className="text-sm text-muted-foreground">
+                                                Send a connection test to {item.endpoint}.
+                                            </p>
+                                        </OperationForm>
+                                    ) : null}
+                                </div>
+                            );
+                        }}
                     />
                 </SectionCard>
             </ResourceBoundary>

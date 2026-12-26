@@ -1,8 +1,12 @@
 import asyncio
 import hashlib
 import json
-from datetime import UTC, datetime, timedelta
+import math
+import re
+from datetime import UTC, datetime
+from inspect import isawaitable
 from typing import Any
+from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import update
@@ -13,9 +17,13 @@ from backend.core.audit import AuditRepository
 from backend.modules.crystal.datasets.models import CrystalDatasetVersion, DatasetVersionStatus
 from backend.modules.crystal.model_registry import repository as registry_repository
 from backend.modules.crystal.model_registry import service as registry_service
-from backend.modules.crystal.models import CRYSTAL_WORKSPACE_ID
+from backend.modules.crystal.model_registry.schemas import (
+    parse_model_inference_metadata,
+    parse_training_provenance,
+)
 from backend.modules.crystal.permissions import authorize_crystal_operator
 from backend.modules.crystal.repository import workspace_get, workspace_select
+from backend.modules.crystal.training import repository as training_repository
 from backend.modules.crystal.training.dataset_validation import validate_training_snapshot
 from backend.modules.crystal.training.models import (
     CrystalTrainingJob,
@@ -23,6 +31,11 @@ from backend.modules.crystal.training.models import (
     TrainingStatus,
 )
 from backend.modules.crystal.training.providers import get_training_provider
+from backend.modules.crystal.training.schemas import (
+    TrainingExecutionLimits,
+    ValidatedTrainingConfig,
+    normalize_training_config,
+)
 
 
 async def list_jobs(db: AsyncSession, *, user_id: str) -> list[CrystalTrainingJob]:
@@ -37,6 +50,208 @@ async def get_job(db: AsyncSession, *, user_id: str, job_id: str) -> CrystalTrai
     if entity is None:
         raise HTTPException(status_code=404, detail="Training job not found.")
     return entity
+
+
+async def complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
+    db: AsyncSession,
+    *,
+    user_id: str,
+    job_id: str,
+    filename: str,
+    content: bytes,
+    dataset_checksum: str,
+    evaluation: dict[str, Any],
+    model_name: str | None = None,
+    model_id: str | None = None,
+    version: str | None = None,
+) -> CrystalTrainingJob:
+    await authorize_crystal_operator(db, user_id, editor=True)
+    job = await workspace_get(db, CrystalTrainingJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Training job not found.")
+    if job.provider != "external":
+        raise HTTPException(
+            status_code=409, detail="This training job does not accept external import."
+        )
+    if job.status != TrainingStatus.WAITING_IMPORT.value:
+        raise HTTPException(
+            status_code=409, detail="Training job is not waiting for external import."
+        )
+    try:
+        validated_config = ValidatedTrainingConfig.model_validate(job.config_json)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=409, detail="Stored training configuration is invalid."
+        ) from exc
+    if not job.dataset_checksum or dataset_checksum != job.dataset_checksum:
+        raise HTTPException(
+            status_code=409, detail="Dataset checksum does not match the training job."
+        )
+    if job.model_id is not None and model_id not in {None, job.model_id}:
+        raise HTTPException(
+            status_code=409, detail="Imported model does not match the training job."
+        )
+    if re.fullmatch(r"[0-9a-f]{64}", dataset_checksum) is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Dataset checksum must be 64 hexadecimal characters.",
+        )
+
+    required = ("map50", "map50_95", "precision", "recall")
+    if not isinstance(evaluation, dict) or any(
+        key not in evaluation
+        or not isinstance(evaluation[key], (int, float))
+        or not math.isfinite(float(evaluation[key]))
+        or not 0.0 <= float(evaluation[key]) <= 1.0
+        for key in required
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Held-out evaluation is incomplete or contains nonfinite metrics.",
+        )
+    measured = {key: float(evaluation[key]) for key in required}
+    quality_gates = (
+        validated_config.quality_gates.model_dump(exclude_none=True)
+        if validated_config.quality_gates
+        else None
+    )
+    if quality_gates:
+        for key, threshold in quality_gates.items():
+            if key in measured and measured[key] < float(threshold):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Held-out evaluation does not meet configured quality gates.",
+                )
+
+    dataset_version = await workspace_get(db, CrystalDatasetVersion, job.dataset_version_id)
+    if dataset_version is None:
+        raise HTTPException(status_code=404, detail="Training dataset snapshot is unavailable.")
+    if (
+        dataset_version.status != DatasetVersionStatus.PUBLISHED.value
+        or dataset_version.checksum != dataset_checksum
+    ):
+        raise HTTPException(status_code=409, detail="Training dataset version changed.")
+    try:
+        validate_training_snapshot(dataset_version.manifest_json, job.dataset_checksum)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    target_model_id = model_id or job.model_id
+    if target_model_id is not None:
+        model = await registry_repository.get_model(db, target_model_id)
+        if model is None:
+            raise HTTPException(status_code=404, detail="Model not found.")
+    else:
+        model = await registry_service.create_model(
+            db,
+            user_id=user_id,
+            name=model_name or f"{job.name}-external",
+            task_type="object_detection",
+            description="Registered from a measured external training import.",
+            license=None,
+        )
+
+    provenance = {
+        "job_id": job.id,
+        "provider": "external",
+        "dataset_version_checksum": dataset_checksum,
+        "seed": job.seed,
+        "dependency_versions": job.dependency_versions_json or {},
+        "held_out_evaluation": measured,
+    }
+    classes = sorted(
+        dataset_version.manifest_json.get("classes", []),
+        key=lambda entry: entry["id"],
+    )
+    try:
+        ready = await registry_service.upload_model_version(
+            db,
+            user_id=user_id,
+            model_id=model.id,
+            version=version or f"import-{job.id[:8]}",
+            model_format="onnx",
+            filename=filename,
+            content=content,
+            metadata_json={
+                "task": "object_detection",
+                "input_width": job.config_json.get("image_size", 640),
+                "input_height": job.config_json.get("image_size", 640),
+                "class_names": [item["name"] for item in classes],
+            },
+            provenance_json=provenance,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="External model import is invalid.") from exc
+
+    validated = await registry_service.validate_model_version(
+        db,
+        user_id=user_id,
+        version_id=ready.id,
+    )
+    if validated.status != "ready":
+        raise HTTPException(
+            status_code=422,
+            detail="External ONNX artifact failed model validation.",
+        )
+
+    completed = await db.execute(
+        update(CrystalTrainingJob)
+        .where(
+            CrystalTrainingJob.id == job.id,
+            CrystalTrainingJob.status == TrainingStatus.WAITING_IMPORT.value,
+        )
+        .values(
+            model_id=model.id,
+            model_version_id=validated.id,
+            status=TrainingStatus.COMPLETED.value,
+            metrics_json={"test": measured},
+            evaluation_json=measured,
+            logs_json=[
+                "External ONNX artifact validated successfully.",
+                "Measured held-out evaluation was recorded.",
+            ],
+            progress=1.0,
+            completed_at=datetime.now(UTC),
+            error_message=None,
+        )
+    )
+    if completed.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="Training job changed during import.")
+    await db.commit()
+    await db.refresh(job)
+    return job
+
+
+import_external_job = complete_external_import
+complete_external_training_import = complete_external_import
+
+
+async def _published_training_dataset(
+    db: AsyncSession, dataset_version_id: str, max_items: int
+) -> CrystalDatasetVersion:
+    dataset_version = await workspace_get(db, CrystalDatasetVersion, dataset_version_id)
+    if dataset_version is None:
+        raise HTTPException(status_code=404, detail="Dataset version not found.")
+    if dataset_version.status != DatasetVersionStatus.PUBLISHED.value:
+        raise HTTPException(
+            status_code=409, detail="Training requires a published immutable dataset version."
+        )
+    try:
+        validate_training_snapshot(dataset_version.manifest_json, dataset_version.checksum)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if dataset_version.test_count == 0 or dataset_version.validation_count == 0:
+        raise HTTPException(
+            status_code=400, detail="Dataset version has no held-out validation/test data."
+        )
+    if len(dataset_version.manifest_json.get("items", [])) > max_items:
+        raise HTTPException(
+            status_code=400, detail="Dataset exceeds the configured training item limit."
+        )
+    return dataset_version
 
 
 async def create_job(  # noqa: PLR0913
@@ -60,26 +275,28 @@ async def create_job(  # noqa: PLR0913
         raise HTTPException(
             status_code=400, detail="Idempotency-Key is required for training submission."
         )
-
-    dataset_version = await workspace_get(db, CrystalDatasetVersion, dataset_version_id)
-    if dataset_version is None:
-        raise HTTPException(status_code=404, detail="Dataset version not found.")
-    if dataset_version.status != DatasetVersionStatus.PUBLISHED.value:
-        raise HTTPException(
-            status_code=409, detail="Training requires a published immutable dataset version."
-        )
     try:
-        validate_training_snapshot(dataset_version.manifest_json, dataset_version.checksum)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if dataset_version.test_count == 0 or dataset_version.validation_count == 0:
-        raise HTTPException(
-            status_code=400, detail="Dataset version has no held-out validation/test data."
+        TrainingExecutionLimits.model_validate(
+            {"timeout_seconds": timeout_seconds, "max_items": max_items}
         )
-    if len(dataset_version.manifest_json.get("items", [])) > max_items:
-        raise HTTPException(
-            status_code=400, detail="Dataset exceeds the configured training item limit."
+        normalized_config = normalize_training_config(
+            config,
+            epochs=int(config.get("epochs", 50))
+            if "epochs" not in config
+            else int(config["epochs"]),
+            batch_size=int(config.get("batch_size", 16)),
+            image_size=int(config.get("image_size", 640)),
+            learning_rate=float(config.get("learning_rate", 0.001)),
+            seed=seed,
+            base_model=config.get("base_model", "yolo11n.pt"),
+            device=config.get("device", "cpu"),
+            quality_gates=config.get("quality_gates"),
+            allow_validated_controlled=True,
         )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    dataset_version = await _published_training_dataset(db, dataset_version_id, max_items)
 
     payload = {
         "dataset_version_id": dataset_version_id,
@@ -107,7 +324,6 @@ async def create_job(  # noqa: PLR0913
             )
         return existing
 
-    normalized_config = {**config, "seed": seed}
     entity = CrystalTrainingJob(
         dataset_version_id=dataset_version_id,
         model_id=model_id,
@@ -136,9 +352,29 @@ async def create_job(  # noqa: PLR0913
     if provider == "local":
         event = CrystalTrainingOutbox(
             job_id=entity.id,
-            payload_json={"job_id": entity.id, "version": 1},
+            payload_json={"job_id": entity.id, "version": 1, "attempt": 1},
         )
         db.add(event)
+    else:
+        try:
+            external_provider = get_training_provider("external")
+            external_result = await asyncio.to_thread(
+                external_provider.execute,
+                job_id=entity.id,
+                dataset_version=dataset_version,
+                config=normalized_config,
+                max_items=max_items,
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Unable to generate the external training package.",
+            ) from exc
+        entity.metrics_json = external_result.metrics
+        entity.logs_json = external_result.logs
+        entity.portable_export_json = external_result.portable_export
+        entity.export_checksum = external_result.export_checksum
+        entity.export_storage_key = external_result.export_storage_key
 
     await AuditRepository(db).log(
         "crystal.training_job.created",
@@ -156,9 +392,8 @@ async def create_job(  # noqa: PLR0913
             .where(CrystalTrainingJob.created_by_id == user_id)
             .where(CrystalTrainingJob.idempotency_key == idempotency_key)
         )
-        if existing is not None:
-            if existing.request_fingerprint == fingerprint:
-                return existing
+        if existing is not None and existing.request_fingerprint == fingerprint:
+            return existing
         raise HTTPException(status_code=409, detail="Training submission conflict.") from None
     await db.refresh(entity)
     return entity
@@ -167,22 +402,7 @@ async def create_job(  # noqa: PLR0913
 async def cancel_job(db: AsyncSession, *, user_id: str, job_id: str) -> CrystalTrainingJob:
     await authorize_crystal_operator(db, user_id, editor=True)
     entity = await get_job(db, user_id=user_id, job_id=job_id)
-    statement = (
-        update(CrystalTrainingJob)
-        .where(CrystalTrainingJob.workspace_id == CRYSTAL_WORKSPACE_ID)
-        .where(
-            CrystalTrainingJob.id == job_id,
-            CrystalTrainingJob.status.in_([TrainingStatus.QUEUED, TrainingStatus.RUNNING]),
-        )
-        .values(
-            cancel_requested=True,
-            status=TrainingStatus.CANCELLED.value,
-            completed_at=datetime.now(UTC),
-        )
-        .returning(CrystalTrainingJob)
-        .execution_options(populate_existing=True)
-    )
-    cancelled = (await db.execute(statement)).scalar_one_or_none()
+    cancelled = await training_repository.cancel_job(db, job_id=job_id)
     if cancelled is None:
         raise HTTPException(status_code=409, detail="Training job is already terminal.")
     entity = cancelled
@@ -197,175 +417,278 @@ async def cancel_job(db: AsyncSession, *, user_id: str, job_id: str) -> CrystalT
     return entity
 
 
-async def execute_job(db: AsyncSession, *, job_id: str) -> CrystalTrainingJob | None:
-    """Claim and execute one durable training job; no provider runs in the API process."""
-    fresh = await workspace_get(db, CrystalTrainingJob, job_id)
-    if fresh is None:
-        return None
-    if fresh.status != TrainingStatus.QUEUED.value:
-        return None
+async def _attempt_active(db: AsyncSession, attempt: training_repository.TrainingAttempt) -> bool:
+    return await training_repository.is_attempt_active(
+        db,
+        job_id=attempt.job_id,
+        lease_owner=attempt.lease_owner,
+        attempt_count=attempt.attempt_count,
+    )
 
-    worker_id = f"celery-{datetime.now(UTC).timestamp()}"
-    claimed = await claim_job(db, job_id=job_id, worker_id=worker_id)
-    if claimed is None:
-        return None
 
-    dataset_version = await workspace_get(db, CrystalDatasetVersion, claimed.dataset_version_id)
-    if dataset_version is None:
-        claimed.status = TrainingStatus.FAILED.value
-        claimed.error_message = "Published dataset snapshot is unavailable."
-        claimed.completed_at = datetime.now(UTC)
-        await db.commit()
-        return claimed
+class _StaleTrainingAttempt(RuntimeError):
+    """The claimed generation is no longer authoritative."""
+
+
+async def _register_trained_model(
+    db: AsyncSession,
+    claimed: CrystalTrainingJob,
+    dataset_version: CrystalDatasetVersion,
+    result: Any,
+    test_metrics: dict,
+    attempt: training_repository.TrainingAttempt,
+) -> tuple[str, str]:
+    """Register a model without committing beyond the attempt fence."""
+    if not await _attempt_active(db, attempt):
+        raise _StaleTrainingAttempt
+    model = await registry_repository.get_model(db, claimed.model_id) if claimed.model_id else None
+    if model is None:
+        model = await registry_repository.create_model(
+            db,
+            name=f"{claimed.name}-trained",
+            task_type="object_detection",
+            description="Registered from a measured held-out training evaluation.",
+            created_by_id=claimed.created_by_id,
+        )
+    if not await _attempt_active(db, attempt):
+        raise _StaleTrainingAttempt
+    version = await registry_repository.create_version(
+        db,
+        model_id=model.id,
+        version=f"train-{claimed.id[:8]}-a{attempt.attempt_count}",
+        model_format="onnx",
+        storage_key=result.export_storage_key,
+        checksum=result.export_checksum,
+        metadata_json=parse_model_inference_metadata(
+            {
+                "task": "object_detection",
+                "input_width": claimed.config_json.get("image_size", 640),
+                "input_height": claimed.config_json.get("image_size", 640),
+                "class_names": [
+                    item["name"]
+                    for item in sorted(
+                        dataset_version.manifest_json.get("classes", []),
+                        key=lambda entry: entry["id"],
+                    )
+                ],
+            }
+        ),
+        provenance_json=parse_training_provenance(
+            {
+                "job_id": claimed.id,
+                "provider": claimed.provider,
+                "dataset_version_checksum": dataset_version.checksum,
+                "seed": claimed.seed,
+                "dependency_versions": result.portable_export.get("dependencies", {}),
+                "held_out_evaluation": test_metrics,
+            }
+        ),
+        created_by_id=claimed.created_by_id,
+    )
+    ready = await registry_service.validate_model_version(
+        db, user_id=claimed.created_by_id, version_id=version.id, commit=False
+    )
+    if ready.status != "ready":
+        raise RuntimeError("Registered ONNX artifact failed validation.")
+    if not await _attempt_active(db, attempt):
+        raise _StaleTrainingAttempt
+    return model.id, ready.id
+
+
+async def _complete_local_training(
+    db: AsyncSession,
+    claimed: CrystalTrainingJob,
+    dataset_version: CrystalDatasetVersion,
+    result: Any,
+    attempt: training_repository.TrainingAttempt,
+) -> None:
+    if not await _attempt_active(db, attempt):
+        # This is a no-op for a replacement generation. If cancellation was
+        # requested on the same generation, it performs the terminal write.
+        await training_repository.finalize_cancelled(
+            db,
+            job_id=attempt.job_id,
+            lease_owner=attempt.lease_owner,
+            attempt_count=attempt.attempt_count,
+        )
+        return
+
+    test_metrics = result.metrics.get("test", {})
+    required = ("map50", "map50_95", "precision", "recall")
+    if not isinstance(test_metrics, dict) or any(
+        key not in test_metrics
+        or not isinstance(test_metrics[key], (int, float))
+        or not math.isfinite(float(test_metrics[key]))
+        or not 0.0 <= float(test_metrics[key]) <= 1.0
+        for key in required
+    ):
+        raise RuntimeError("Held-out test metrics are incomplete or nonfinite.")
+    test_metrics = {key: float(test_metrics[key]) for key in required}
+    quality_gates = claimed.config_json.get("quality_gates")
+    if quality_gates:
+        for key, threshold in quality_gates.items():
+            if key in test_metrics and test_metrics[key] < float(threshold):
+                raise RuntimeError("Held-out test metrics did not meet configured quality gates.")
 
     try:
-        validate_training_snapshot(dataset_version.manifest_json, claimed.dataset_checksum)
-    except ValueError as exc:
-        claimed.status = TrainingStatus.FAILED.value
-        claimed.error_message = str(exc)
-        claimed.completed_at = datetime.now(UTC)
-        claimed.lease_owner = None
-        claimed.lease_expires_at = None
+        model_id, version_id = await _register_trained_model(
+            db, claimed, dataset_version, result, test_metrics, attempt
+        )
+        finalized = await training_repository.finalize_success(
+            db,
+            job_id=attempt.job_id,
+            lease_owner=attempt.lease_owner,
+            attempt_count=attempt.attempt_count,
+            model_id=model_id,
+            model_version_id=version_id,
+            metrics=result.metrics,
+            logs=result.logs,
+            portable_export=result.portable_export,
+            export_storage_key=result.export_storage_key,
+            export_checksum=result.export_checksum,
+            evaluation=test_metrics,
+            dependencies=result.portable_export.get("dependencies", {}),
+            commit=False,
+        )
+        if not finalized:
+            # Registry writes and the job completion share this transaction.
+            # A stale generation must roll both sides back.
+            await db.rollback()
+            return
         await db.commit()
-        return claimed
+    except Exception:
+        await db.rollback()
+        raise
 
+
+async def _execute_claimed_training(
+    db: AsyncSession,
+    claimed: CrystalTrainingJob,
+    dataset_version: CrystalDatasetVersion,
+    attempt: training_repository.TrainingAttempt,
+) -> None:
+    ValidatedTrainingConfig.model_validate(claimed.config_json)
+    TrainingExecutionLimits.model_validate(
+        {"timeout_seconds": claimed.timeout_seconds, "max_items": claimed.max_items}
+    )
+    if claimed.config_json["seed"] != claimed.seed:
+        raise ValueError("Stored training seed does not match the job.")
     provider = get_training_provider(claimed.provider)
+    if claimed.provider == "external":
+        result = await asyncio.to_thread(
+            provider.execute,
+            job_id=claimed.id,
+            dataset_version=dataset_version,
+            config=claimed.config_json,
+            max_items=claimed.max_items,
+        )
+        await training_repository.finalize_waiting_import(
+            db,
+            job_id=attempt.job_id,
+            lease_owner=attempt.lease_owner,
+            attempt_count=attempt.attempt_count,
+            metrics=result.metrics,
+            logs=result.logs,
+            portable_export=result.portable_export,
+            export_storage_key=result.export_storage_key,
+            export_checksum=result.export_checksum,
+        )
+        return
+
     loop = asyncio.get_running_loop()
 
     async def fresh_cancel_check() -> bool:
-        await db.refresh(claimed)
-        now = datetime.now(UTC)
-        if claimed.cancel_requested:
+        if not await _attempt_active(db, attempt):
             return True
-        if claimed.status != TrainingStatus.RUNNING.value:
-            return True
-        claimed.heartbeat_at = now
-        claimed.lease_expires_at = now + timedelta(minutes=5)
-        await db.commit()
-        return False
+        # False means the lease was lost or expired; the provider must stop,
+        # rather than continuing as an unfenced zombie worker.
+        return not await training_repository.heartbeat_job(
+            db,
+            job_id=attempt.job_id,
+            lease_owner=attempt.lease_owner,
+            attempt_count=attempt.attempt_count,
+        )
 
     def cancellation_check() -> bool:
         future = asyncio.run_coroutine_threadsafe(fresh_cancel_check(), loop)
         return future.result(timeout=5)
 
-    try:
-        if claimed.provider == "external":
-            result = await asyncio.to_thread(
-                provider.execute,
-                job_id=claimed.id,
-                dataset_version=dataset_version,
-                config=claimed.config_json,
-            )
-            claimed.status = TrainingStatus.WAITING_IMPORT.value
-            claimed.metrics_json = result.metrics
-            claimed.logs_json = result.logs
-            claimed.portable_export_json = result.portable_export
-            claimed.export_checksum = result.export_checksum
-            claimed.completed_at = None
-        else:
-            result = await asyncio.to_thread(
-                provider.execute,
-                job_id=claimed.id,
-                dataset_version=dataset_version,
-                config=claimed.config_json,
-                cancel_check=cancellation_check,
-                timeout_seconds=claimed.timeout_seconds,
-                max_items=claimed.max_items,
-            )
+    result = await asyncio.to_thread(
+        provider.execute,
+        job_id=claimed.id,
+        dataset_version=dataset_version,
+        config=claimed.config_json,
+        cancel_check=cancellation_check,
+        timeout_seconds=claimed.timeout_seconds,
+        max_items=claimed.max_items,
+        attempt_count=attempt.attempt_count,
+    )
+    await _complete_local_training(db, claimed, dataset_version, result, attempt)
 
-            await db.refresh(claimed)
-            if claimed.cancel_requested:
-                claimed.status = TrainingStatus.CANCELLED.value
-                claimed.completed_at = datetime.now(UTC)
-                await db.commit()
-                return claimed
 
-            test_metrics = result.metrics.get("test", {})
-            measured = any(
-                test_metrics.get(key) is not None
-                for key in ("map50", "map50_95", "precision", "recall")
-            )
-            if not measured:
-                raise RuntimeError("No held-out test metrics were measured.")
-
-            model = None
-            if claimed.model_id:
-                model = await registry_repository.get_model(db, claimed.model_id)
-            if model is None:
-                model = await registry_repository.create_model(
-                    db,
-                    name=f"{claimed.name}-trained",
-                    task_type="object_detection",
-                    description="Registered from a measured held-out training evaluation.",
-                    created_by_id=claimed.created_by_id,
-                )
-
-            version = await registry_repository.create_version(
-                db,
-                model_id=model.id,
-                version=f"train-{claimed.id[:8]}",
-                model_format="onnx",
-                storage_key=result.export_storage_key,
-                checksum=result.export_checksum,
-                metadata_json={
-                    "task_type": "object_detection",
-                    "image_size": claimed.config_json.get("image_size", 640),
-                    "class_names": [
-                        item["name"] for item in dataset_version.manifest_json.get("classes", [])
-                    ],
-                    "dataset_version_checksum": dataset_version.checksum,
-                    "seed": claimed.seed,
-                    "dependency_versions": result.portable_export.get("dependencies", {}),
-                    "held_out_test_metrics": test_metrics,
-                    "accuracy_claim": "measured_on_held_out_test_data",
-                },
-                created_by_id=claimed.created_by_id,
-            )
-            ready = await registry_service.validate_model_version(
-                db, user_id=claimed.created_by_id, version_id=version.id
-            )
-            if ready.status != "ready":
-                raise RuntimeError("Registered ONNX artifact failed validation.")
-            approved = await registry_service.approve_model_version(
-                db, user_id=claimed.created_by_id, version_id=ready.id
-            )
-
-            claimed.model_id = model.id
-            claimed.model_version_id = approved.id
-            claimed.status = TrainingStatus.COMPLETED.value
-            claimed.metrics_json = result.metrics
-            claimed.logs_json = result.logs[-100:]
-            claimed.portable_export_json = result.portable_export
-            claimed.export_storage_key = result.export_storage_key
-            claimed.export_checksum = result.export_checksum
-            claimed.evaluation_json = test_metrics
-            claimed.dependency_versions_json = result.portable_export.get("dependencies", {})
-            claimed.progress = 1.0
-            claimed.completed_at = datetime.now(UTC)
-            claimed.lease_owner = None
-            claimed.lease_expires_at = None
-    except TimeoutError:
-        await db.refresh(claimed)
-        claimed.status = TrainingStatus.FAILED.value
-        claimed.error_message = "Training timed out."
-        claimed.completed_at = datetime.now(UTC)
-        claimed.lease_owner = None
-        claimed.lease_expires_at = None
-    except Exception:
-        await db.refresh(claimed)
-        if claimed.cancel_requested:
-            claimed.status = TrainingStatus.CANCELLED.value
-            claimed.error_message = None
-        else:
-            claimed.status = TrainingStatus.FAILED.value
-            claimed.error_message = "Training failed. See the training job logs."
-        claimed.completed_at = datetime.now(UTC)
-        claimed.lease_owner = None
-        claimed.lease_expires_at = None
-
+async def _current_training_job(db: AsyncSession, job_id: str) -> CrystalTrainingJob | None:
     await db.commit()
-    await db.refresh(claimed)
-    return claimed
+    return await workspace_get(db, CrystalTrainingJob, job_id)
+
+
+async def execute_job(
+    db: AsyncSession, *, job_id: str, expected_attempt: int | None = None
+) -> CrystalTrainingJob | None:
+    """Claim and execute one durable generation; duplicate deliveries are fenced."""
+    worker_id = f"celery-{uuid4()}"
+    claimed = await claim_job(
+        db,
+        job_id=job_id,
+        worker_id=worker_id,
+        expected_attempt=expected_attempt,
+    )
+    if claimed is None:
+        return None
+    # Capture identity before any subsequent query, heartbeat, or commit can
+    # refresh the ORM identity map.
+    attempt = training_repository.TrainingAttempt.from_job(claimed)
+
+    dataset_version = await workspace_get(db, CrystalDatasetVersion, claimed.dataset_version_id)
+    if dataset_version is None or dataset_version.status != DatasetVersionStatus.PUBLISHED.value:
+        await training_repository.finalize_failure(
+            db,
+            job_id=attempt.job_id,
+            lease_owner=attempt.lease_owner,
+            attempt_count=attempt.attempt_count,
+            error_message="Published dataset snapshot is unavailable.",
+        )
+        return await _current_training_job(db, job_id)
+    try:
+        validate_training_snapshot(dataset_version.manifest_json, claimed.dataset_checksum)
+    except ValueError as exc:
+        await training_repository.finalize_failure(
+            db,
+            job_id=attempt.job_id,
+            lease_owner=attempt.lease_owner,
+            attempt_count=attempt.attempt_count,
+            error_message=str(exc),
+        )
+        return await _current_training_job(db, job_id)
+
+    try:
+        await _execute_claimed_training(db, claimed, dataset_version, attempt)
+    except TimeoutError:
+        await training_repository.finalize_failure(
+            db,
+            job_id=attempt.job_id,
+            lease_owner=attempt.lease_owner,
+            attempt_count=attempt.attempt_count,
+            error_message="Training timed out.",
+        )
+    except Exception:
+        await training_repository.finalize_failure(
+            db,
+            job_id=attempt.job_id,
+            lease_owner=attempt.lease_owner,
+            attempt_count=attempt.attempt_count,
+            error_message="Training failed. See the training job logs.",
+        )
+    return await _current_training_job(db, job_id)
 
 
 async def claim_job(
@@ -373,88 +696,44 @@ async def claim_job(
     *,
     job_id: str,
     worker_id: str,
+    expected_attempt: int | None = None,
 ) -> CrystalTrainingJob | None:
-    """Atomically claim a queued, uncancelled job for one worker."""
-    now = datetime.now(UTC)
-    statement = (
-        update(CrystalTrainingJob)
-        .where(CrystalTrainingJob.workspace_id == CRYSTAL_WORKSPACE_ID)
-        .where(
-            CrystalTrainingJob.id == job_id,
-            CrystalTrainingJob.status == TrainingStatus.QUEUED.value,
-            CrystalTrainingJob.cancel_requested.is_(False),
-        )
-        .values(
-            status=TrainingStatus.RUNNING.value,
-            started_at=now,
-            heartbeat_at=now,
-            lease_owner=worker_id,
-            lease_expires_at=now + timedelta(minutes=5),
-            attempt_count=CrystalTrainingJob.attempt_count + 1,
-        )
-        .returning(CrystalTrainingJob)
-        .execution_options(populate_existing=True)
+    """Atomically claim a queued generation and return a detached snapshot."""
+    return await training_repository.claim_job(
+        db,
+        job_id=job_id,
+        worker_id=worker_id,
+        expected_attempt=expected_attempt,
     )
-    claimed = (await db.execute(statement)).scalar_one_or_none()
-    await db.commit()
-    return claimed
 
 
-async def recover_stale_jobs(db: AsyncSession, *, now: datetime | None = None) -> int:
-    """Requeue expired running leases, unless cancellation was requested."""
-    cutoff = now or datetime.now(UTC)
-    statement = (
-        update(CrystalTrainingJob)
-        .where(CrystalTrainingJob.workspace_id == CRYSTAL_WORKSPACE_ID)
-        .where(
-            CrystalTrainingJob.status == TrainingStatus.RUNNING.value,
-            CrystalTrainingJob.cancel_requested.is_(False),
-            CrystalTrainingJob.lease_expires_at.is_not(None),
-            CrystalTrainingJob.lease_expires_at < cutoff,
-        )
-        .values(
-            status=TrainingStatus.QUEUED.value,
-            lease_owner=None,
-            lease_expires_at=None,
-            heartbeat_at=None,
-        )
-        .returning(CrystalTrainingJob.id)
-    )
-    recovered = list((await db.execute(statement)).scalars().all())
-    await db.commit()
-    return len(recovered)
+async def recover_stale_jobs(
+    db: AsyncSession, *, now: datetime | None = None, limit: int = 100
+) -> int:
+    """Requeue or terminate expired attempts and create durable dispatches."""
+    return await training_repository.recover_stale_jobs(db, now=now, limit=limit)
 
 
 async def dispatch_training_outbox(db: AsyncSession, *, publisher: Any, limit: int = 100) -> int:
-    """Publish pending outbox rows and mark terminal publication attempts safely."""
-
-    now = datetime.now(UTC)
-    rows = list(
-        (
-            await db.execute(
-                workspace_select(CrystalTrainingOutbox)
-                .where(CrystalTrainingOutbox.status == "pending")
-                .where(CrystalTrainingOutbox.available_at <= now)
-                .order_by(CrystalTrainingOutbox.created_at.asc())
-                .limit(limit)
-            )
-        )
-        .scalars()
-        .all()
-    )
+    """Publish claimed events outside DB locks and fence every acknowledgement."""
+    rows = await training_repository.claim_outbox_rows(db, limit=limit, lease_owner=str(uuid4()))
     published = 0
     for event in rows:
+        kwargs = {"job_id": event.job_id, "event_id": event.event_id}
+        attempt = event.payload_json.get("attempt")
+        if attempt is not None:
+            kwargs["attempt"] = attempt
         try:
-            publisher(job_id=event.job_id, event_id=event.event_id)
+            result = await asyncio.to_thread(publisher, **kwargs)
+            if isawaitable(result):
+                await result
         except Exception:
-            event.attempts += 1
-            event.available_at = datetime.now(UTC) + timedelta(seconds=min(300, 2**event.attempts))
-            event.last_error = "Broker publication failed."
-            await db.commit()
+            await training_repository.mark_outbox_failure(
+                db, event_id=event.event_id, lease_owner=event.lease_owner
+            )
             continue
-        event.status = "published"
-        event.published_at = datetime.now(UTC)
-        event.last_error = None
-        await db.commit()
-        published += 1
+        if await training_repository.mark_outbox_published(
+            db, event_id=event.event_id, lease_owner=event.lease_owner
+        ):
+            published += 1
     return published

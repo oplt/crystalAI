@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.audit import AuditRepository
 from backend.core.config import settings
 from backend.core.storage import ObjectStorage
+from backend.modules.crystal.analytics.models import CrystalTrackingEvent
 from backend.modules.crystal.calibration import service as calibration_service
 from backend.modules.crystal.cameras.models import (
     CameraSourceType,
@@ -54,6 +55,7 @@ from backend.modules.crystal.inspections.service import (
     discard_runtime_evidence,
     store_runtime_evidence,
 )
+from backend.modules.crystal.inspections.stages import build_recipe_stage_manifest
 from backend.modules.crystal.model_registry.models import (
     CrystalModel,
     CrystalModelVersion,
@@ -62,6 +64,7 @@ from backend.modules.crystal.model_registry.models import (
 from backend.modules.crystal.model_registry.service import load_model_artifact
 from backend.modules.crystal.models import CRYSTAL_WORKSPACE_ID
 from backend.modules.crystal.permissions import authorize_crystal_operator
+from backend.modules.crystal.recipes.eligibility import validate_camera_recipe
 from backend.modules.crystal.recipes.models import (
     CrystalDeployment,
     CrystalRecipe,
@@ -112,6 +115,23 @@ def hash_runtime_token(token: str) -> str:
     if not token:
         raise ValueError("Runtime token must not be empty.")
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def runtime_deployment_generation(deployment: Any, recipe_version: Any, model_version: Any) -> str:
+    """Build an opaque generation token without adding a database column."""
+    activated_at = getattr(deployment, "activated_at", None)
+    if hasattr(activated_at, "isoformat"):
+        activated_at = activated_at.isoformat()
+    payload = {
+        "deployment_id": deployment.id,
+        "activated_at": activated_at,
+        "recipe_version_id": recipe_version.id,
+        "recipe_checksum": recipe_version.checksum,
+        "model_version_id": model_version.id,
+        "model_checksum": model_version.checksum,
+    }
+    serialized = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(serialized).hexdigest()
 
 
 def event_payload_hash(event: RuntimeEventRequest) -> str:
@@ -311,8 +331,10 @@ def _camera_source_config(  # noqa: C901
 def _result_values(event: RuntimeEventRequest) -> dict[str, Any]:
     result = event.result
     evaluation = result.rule_evaluation
+    error_message = result.error_message
     if evaluation is None:
-        decision = InspectionDecision.ERROR if result.error_message else InspectionDecision.PASS
+        decision = InspectionDecision.ERROR
+        error_message = error_message or "Runtime rule evaluation is missing."
         rule_results: list[dict[str, Any]] = []
     else:
         decision = evaluation.decision
@@ -323,9 +345,13 @@ def _result_values(event: RuntimeEventRequest) -> dict[str, Any]:
         "rule_results_json": rule_results,
         "inference_latency_ms": result.inference_latency_ms,
         "end_to_end_latency_ms": result.end_to_end_latency_ms,
-        "stage_results_json": result.stage_results,
-        "lineage_json": result.lineage,
-        "error_message": result.error_message,
+        "stage_results_json": [
+            item.model_dump(mode="json", exclude_none=True) for item in result.stage_results
+        ],
+        "lineage_json": result.lineage.model_dump(
+            mode="json", exclude_none=True, exclude_defaults=True
+        ),
+        "error_message": error_message,
     }
 
 
@@ -458,6 +484,7 @@ class CameraService:
         if loaded_recipe is None:
             return None
         recipe_version, recipe = loaded_recipe
+        await validate_camera_recipe(self.db, recipe_version, camera)
         loaded_model = await self._load_model(recipe_version.model_version_id, required=required)
         if loaded_model is None:
             return None
@@ -670,6 +697,10 @@ class CameraService:
             recipe_version=context.recipe_version.version,
             model_version=context.model_version.version,
             checksum=context.recipe_version.checksum,
+            deployment_generation=runtime_deployment_generation(
+                context.deployment, context.recipe_version, context.model_version
+            ),
+            model_checksum=context.model_version.checksum,
             rules=list(context.recipe_version.rules_json or []),
             preprocessing=dict(context.recipe_version.preprocessing_json or {}),
             regions_of_interest=list(context.recipe_version.regions_of_interest_json or []),
@@ -677,6 +708,10 @@ class CameraService:
             evidence_retention=dict(context.recipe_version.evidence_retention_json or {}),
             stages=list(getattr(context.recipe_version, "stages_json", None) or []),
             model_metadata=dict(getattr(context.model_version, "metadata_json", None) or {}),
+            tracking_zones=list(
+                (getattr(context.station, "config_json", None) or {}).get("tracking_zones", [])
+                or []
+            ),
         )
 
     @staticmethod
@@ -792,6 +827,7 @@ class CameraService:
             if loaded_recipe is None:
                 raise HTTPException(status_code=409, detail="Recipe version is unavailable.")
             context.recipe_version, context.recipe = loaded_recipe
+            await validate_camera_recipe(self.db, context.recipe_version, _camera)
         return context
 
     async def _fill_active_event_context(
@@ -984,7 +1020,38 @@ class CameraService:
         await self.db.flush()
         return entity
 
-    async def _save_runtime_result(self, inspection: Any, event: RuntimeEventRequest) -> None:
+    async def _save_runtime_result(
+        self,
+        inspection: Any,
+        event: RuntimeEventRequest,
+        *,
+        model_version: Any = None,
+        recipe_version: Any = None,
+    ) -> None:
+        stage_manifest = None
+        stored_stages = (
+            getattr(recipe_version, "stages_json", None) or [] if recipe_version is not None else []
+        )
+        if recipe_version is None and getattr(inspection, "recipe_version_id", None):
+            raise HTTPException(
+                status_code=409, detail="The inspection recipe context is unavailable."
+            )
+        if stored_stages and model_version is None:
+            raise HTTPException(
+                status_code=409, detail="The stage manifest model context is unavailable."
+            )
+        if model_version is not None and recipe_version is not None:
+            stage_manifest = await build_recipe_stage_manifest(
+                self.db,
+                recipe_version=recipe_version,
+                primary_version=model_version,
+                inspection=inspection,
+                runtime_metadata={"allow_test_artifacts": settings.CRYSTAL_ALLOW_MOCK_INFERENCE},
+            )
+            if stored_stages and stage_manifest is None:
+                raise HTTPException(
+                    status_code=409, detail="The admitted stage manifest could not be built."
+                )
         values = _result_values(event)
         decision = values["decision"]
         if decision != InspectionDecision.ERROR:
@@ -1005,6 +1072,7 @@ class CameraService:
             end_to_end_latency_ms=values["end_to_end_latency_ms"],
             stage_results_json=values["stage_results_json"],
             lineage_json=values["lineage_json"],
+            stage_manifest=stage_manifest,
         )
         if decision == InspectionDecision.ERROR:
             await self.inspection_repo.mark_failed(
@@ -1052,11 +1120,23 @@ class CameraService:
         model_version, _model, recipe_version, _recipe, deployment = await self._event_context(
             camera, event, inspection
         )
-        if inspection is None and preview_content is not None and model_version is None:
+        if inspection is None and preview_content is None:
+            raise HTTPException(
+                status_code=409,
+                detail="A preview is required to create a camera inspection.",
+            )
+        if inspection is None and model_version is None:
             raise HTTPException(
                 status_code=409,
                 detail="An approved model version could not be resolved for this inspection.",
             )
+        if inspection is not None and preview_content is not None:
+            preview_checksum = hashlib.sha256(preview_content).hexdigest()
+            if preview_checksum != inspection.image_checksum:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Event preview does not match the inspection evidence checksum.",
+                )
         return inspection, model_version, recipe_version, deployment
 
     async def _store_event_preview(
@@ -1150,7 +1230,12 @@ class CameraService:
                     preview_content=preview_content,
                 )
             if inspection is not None:
-                await self._save_runtime_result(inspection, event)
+                await self._save_runtime_result(
+                    inspection,
+                    event,
+                    model_version=model_version,
+                    recipe_version=recipe_version,
+                )
 
             camera = await self._refresh_event_camera(camera_id, token_hash, station_id)
             old_preview_key = camera.preview_storage_key
@@ -1164,6 +1249,7 @@ class CameraService:
                 now=now,
             )
             event_entity.inspection_id = inspection.id if inspection is not None else None
+            await self._persist_tracking_events(camera, event, event_entity)
             await self.db.flush()
             await self.db.commit()
             _observe_camera_health(camera, previous_metrics, event_status="accepted")
@@ -1187,3 +1273,76 @@ class CameraService:
         return RuntimeEventResponse(
             status="accepted", inspection_id=inspection.id if inspection is not None else None
         )
+
+    async def _persist_tracking_events(
+        self,
+        camera: CrystalCamera,
+        event: RuntimeEventRequest,
+        camera_event: CrystalCameraEvent,
+    ) -> None:
+        """Persist zone events in the same transaction as their camera envelope."""
+        for tracking_event in event.result.tracking_events:
+            prefix = f"{camera.id}:{tracking_event.session_id}:"
+            if (
+                tracking_event.camera_id != camera.id
+                or tracking_event.session_id != event.result.tracking_session_id
+                or not tracking_event.track_id.startswith(prefix)
+            ):
+                raise HTTPException(
+                    status_code=409, detail="Runtime tracking identity does not match the camera."
+                )
+            if (
+                abs(
+                    (
+                        _as_utc(tracking_event.occurred_at) - _as_utc(event.acquired_at)
+                    ).total_seconds()
+                )
+                > 1
+            ):
+                raise HTTPException(
+                    status_code=409, detail="Tracking event timestamp does not match its frame."
+                )
+            payload = tracking_event.model_dump(mode="json")
+            existing = await self.db.scalar(
+                select(CrystalTrackingEvent).where(
+                    CrystalTrackingEvent.camera_id == camera.id,
+                    CrystalTrackingEvent.event_key == tracking_event.event_id,
+                )
+            )
+            if existing is not None:
+                if existing.payload_json != payload:
+                    raise HTTPException(
+                        status_code=409, detail="Tracking event identity has a different payload."
+                    )
+                continue
+
+            entity = CrystalTrackingEvent(
+                camera_id=camera.id,
+                camera_event_id=camera_event.id,
+                station_id=camera.station_id,
+                event_key=tracking_event.event_id,
+                track_id=tracking_event.track_id,
+                session_id=tracking_event.session_id,
+                zone_id=tracking_event.zone_id,
+                zone_name=tracking_event.zone_name,
+                event_type=tracking_event.event_type,
+                direction=tracking_event.direction,
+                occurred_at=_as_utc(tracking_event.occurred_at),
+                x=tracking_event.x,
+                y=tracking_event.y,
+                dwell_seconds=tracking_event.dwell_seconds,
+                payload_json=payload,
+            )
+            try:
+                async with self.db.begin_nested():
+                    self.db.add(entity)
+                    await self.db.flush()
+            except IntegrityError:
+                existing = await self.db.scalar(
+                    select(CrystalTrackingEvent).where(
+                        CrystalTrackingEvent.camera_id == camera.id,
+                        CrystalTrackingEvent.event_key == tracking_event.event_id,
+                    )
+                )
+                if existing is None or existing.payload_json != payload:
+                    raise

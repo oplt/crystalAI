@@ -1,18 +1,287 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { GraduationCap } from "lucide-react";
-import { ResourcePage, UnavailableOperation } from "../configuration/ResourceView";
+import { z } from "zod";
+import {
+    crystalApi,
+    type CrystalModule,
+    type CrystalTrainingJob,
+    type CrystalTrainingJobExport,
+} from "@/api/crystal";
+import { SectionCard } from "@/components/Section";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { queryKeys } from "@/lib/queryKeys";
+import { OperationForm, RecordSelect, TextField } from "../configuration/OperationForm";
+import { ResourceBoundary, ResourceList, ResourcePage, UnavailableOperation } from "../configuration/ResourceView";
+import { crystalErrorPresentation } from "../utils";
+
+const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
+const ACTIVE_POLL_MS = 3_000;
+
+const createJobSchema = z.object({
+    name: z.string().trim().min(1, "Job name is required.").max(128),
+    dataset_version_id: z.string().trim().min(1, "Dataset version ID is required.").max(36),
+    provider: z.enum(["external", "local"]),
+    epochs: z.coerce.number().int().min(1).max(1000).default(10),
+    batch_size: z.coerce.number().int().min(1).max(1024).default(16),
+    image_size: z.coerce.number().int().min(32).max(4096).default(640),
+    learning_rate: z.coerce.number().gt(0).max(1).default(0.001),
+    seed: z.coerce.number().int().min(0).default(42),
+    base_model: z.enum(["yolo11n.pt", "yolo11s.pt", "yolo11m.pt", "yolo11l.pt", "yolo11x.pt"]).default("yolo11n.pt"),
+    device: z.enum(["cpu", "cuda:0", "cuda:1", "cuda:2", "cuda:3"]).default("cpu"),
+    idempotency_key: z.string().trim().min(1, "Idempotency key is required.").max(128),
+});
+
+function isJobActive(job: CrystalTrainingJob): boolean {
+    return !TERMINAL_STATUSES.has(job.status.toLowerCase());
+}
+
+function statusVariant(status: string): "success" | "warning" | "destructive" | "outline" {
+    const normalized = status.toLowerCase();
+    if (normalized === "completed") return "success";
+    if (normalized === "failed") return "destructive";
+    if (normalized === "waiting_import" || normalized === "running" || normalized === "queued") return "warning";
+    return "outline";
+}
+
+function TrainingJobRow({
+    job,
+    onCancel,
+    cancelling,
+    onExport,
+    exportInfo,
+}: {
+    job: CrystalTrainingJob;
+    onCancel: (jobId: string) => void;
+    cancelling: boolean;
+    onExport: (jobId: string) => void;
+    exportInfo: CrystalTrainingJobExport | undefined;
+}) {
+    const active = isJobActive(job);
+    return (
+        <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{job.name}</span>
+                    <Badge variant={statusVariant(job.status)}>{job.status}</Badge>
+                    <Badge variant="outline">{job.provider}</Badge>
+                </div>
+                <div className="flex items-center gap-2">
+                    <Button type="button" variant="outline" size="sm" onClick={() => onExport(job.id)}>
+                        Export details
+                    </Button>
+                    {active ? (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={cancelling}
+                            onClick={() => onCancel(job.id)}
+                        >
+                            Cancel job
+                        </Button>
+                    ) : null}
+                </div>
+            </div>
+            <p className="text-xs text-muted-foreground">
+                Dataset version: {job.dataset_version_id} · Epoch {job.current_epoch}/{job.total_epochs} · Seed{" "}
+                {job.seed}
+            </p>
+            {job.error_message ? (
+                <p role="alert" className="text-xs text-destructive">
+                    {job.error_message}
+                </p>
+            ) : null}
+            {exportInfo ? (
+                <div className="rounded-sm border border-border bg-muted p-2 text-xs">
+                    <p>Checksum: {exportInfo.export_checksum ?? "pending"}</p>
+                    {exportInfo.download_url ? (
+                        <a
+                            href={exportInfo.download_url}
+                            className="text-link-text underline"
+                            rel="noreferrer"
+                            target="_blank"
+                        >
+                            Download export package
+                        </a>
+                    ) : null}
+                </div>
+            ) : null}
+        </div>
+    );
+}
+
+function CreateTrainingJobSection({ localEnabled }: { localEnabled: boolean }) {
+    const providerOptions = localEnabled
+        ? [
+              { id: "external", name: "External package export/import" },
+              { id: "local", name: "Local isolated trainer" },
+          ]
+        : [{ id: "external", name: "External package export/import" }];
+    return (
+        <SectionCard
+            title="Create training job"
+            description="Submit an immutable published dataset version for external export/import or isolated local training."
+        >
+            <OperationForm
+                schema={createJobSchema}
+                mutationFn={(payload) => crystalApi.createTrainingJob(payload)}
+                invalidate={[queryKeys.crystal.training]}
+                label="Start training"
+            >
+                <TextField name="name" label="Job name" required maxLength={128} />
+                <TextField name="dataset_version_id" label="Published dataset version ID" required maxLength={36} />
+                <RecordSelect name="provider" label="Provider" options={providerOptions} defaultValue="external" />
+                <TextField name="epochs" label="Epochs" type="number" defaultValue="10" min={1} max={1000} />
+                <TextField name="batch_size" label="Batch size" type="number" defaultValue="16" min={1} max={1024} />
+                <TextField name="image_size" label="Image size" type="number" defaultValue="640" min={32} max={4096} />
+                <TextField name="learning_rate" label="Learning rate" type="number" step="0.0001" defaultValue="0.001" />
+                <TextField name="seed" label="Seed" type="number" defaultValue="42" min={0} />
+                <RecordSelect
+                    name="base_model"
+                    label="Base model"
+                    options={[
+                        { id: "yolo11n.pt", name: "yolo11n.pt" },
+                        { id: "yolo11s.pt", name: "yolo11s.pt" },
+                        { id: "yolo11m.pt", name: "yolo11m.pt" },
+                    ]}
+                    defaultValue="yolo11n.pt"
+                />
+                <RecordSelect
+                    name="device"
+                    label="Device"
+                    options={[
+                        { id: "cpu", name: "CPU" },
+                        { id: "cuda:0", name: "CUDA 0" },
+                    ]}
+                    defaultValue="cpu"
+                />
+                <TextField
+                    name="idempotency_key"
+                    label="Idempotency key"
+                    required
+                    maxLength={128}
+                    defaultValue="train-job-1"
+                />
+            </OperationForm>
+        </SectionCard>
+    );
+}
+
+function TrainingJobsListSection() {
+    const queryClient = useQueryClient();
+    const [exportsByJob, setExportsByJob] = useState<Record<string, CrystalTrainingJobExport>>({});
+    const jobsQuery = useQuery({
+        queryKey: queryKeys.crystal.training,
+        queryFn: ({ signal }) => crystalApi.listTrainingJobs(undefined, signal),
+        refetchInterval: (query) => {
+            if (query.state.status === "error") return false;
+            const jobs = query.state.data ?? [];
+            return jobs.some(isJobActive) ? ACTIVE_POLL_MS : false;
+        },
+        refetchIntervalInBackground: false,
+    });
+    const cancelMutation = useMutation({
+        mutationFn: (jobId: string) => crystalApi.cancelTrainingJob(jobId),
+        onSuccess: async () => {
+            await queryClient.invalidateQueries({ queryKey: queryKeys.crystal.training });
+        },
+    });
+    const handleExport = async (jobId: string) => {
+        const info = await crystalApi.exportTrainingJob(jobId);
+        setExportsByJob((prev) => ({ ...prev, [jobId]: info }));
+    };
+    const cancelError = cancelMutation.error
+        ? crystalErrorPresentation(cancelMutation.error, "Cancel failed", "Could not cancel training job.")
+        : null;
+
+    return (
+        <ResourceBoundary query={jobsQuery}>
+            <SectionCard title="Training jobs" description="Active jobs poll until they reach a terminal state.">
+                {cancelError ? (
+                    <p role="alert" className="mb-3 text-sm text-destructive">
+                        {cancelError.description}
+                    </p>
+                ) : null}
+                <ResourceList
+                    items={jobsQuery.data ?? []}
+                    empty="No training jobs submitted yet."
+                    render={(job) => (
+                        <TrainingJobRow
+                            job={job}
+                            onCancel={(id) => cancelMutation.mutate(id)}
+                            cancelling={cancelMutation.isPending}
+                            onExport={(id) => void handleExport(id)}
+                            exportInfo={exportsByJob[job.id]}
+                        />
+                    )}
+                />
+            </SectionCard>
+        </ResourceBoundary>
+    );
+}
+
+function findTrainingModule(modules: readonly CrystalModule[] | undefined): CrystalModule | undefined {
+    return modules?.find((module) => module.key === "training");
+}
+
+function TrainingCapabilityCard({
+    trainingModule,
+    localEnabled,
+}: {
+    trainingModule: CrystalModule;
+    localEnabled: boolean;
+}) {
+    if (!trainingModule.reason) return null;
+    return (
+        <SectionCard title="Training capability status">
+            <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={localEnabled ? "success" : "warning"}>{trainingModule.state ?? "degraded"}</Badge>
+                <Badge variant="outline">
+                    {trainingModule.eligible_for_production ? "Production eligible" : "Not production eligible"}
+                </Badge>
+            </div>
+            <p className="mt-2 text-sm text-muted-foreground">{trainingModule.reason}</p>
+        </SectionCard>
+    );
+}
 
 export default function CrystalTrainingPage() {
+    const overviewQuery = useQuery({
+        queryKey: queryKeys.crystal.overview(),
+        queryFn: ({ signal }) => crystalApi.overview(undefined, signal),
+    });
+    const trainingModule = findTrainingModule(overviewQuery.data?.modules);
+    const enabled = Boolean(trainingModule && trainingModule.available && trainingModule.state !== "disabled");
+    const localEnabled = Boolean(enabled && trainingModule?.state === "available");
+
     return (
         <ResourcePage
             title="Model training"
-            description="Training is not available in this release."
+            description="Manage dataset training jobs, external package export/import, and cancellation."
             icon={GraduationCap}
         >
-            <UnavailableOperation
-                title="Training unavailable"
-                label="Start training"
-                explanation="Local training and external package export are disabled until phase 0.3 is complete. No trainer is implemented. Import and validate an independently trained ONNX model through the Models page."
-            />
+            <ResourceBoundary query={overviewQuery}>
+                {!enabled ? (
+                    <UnavailableOperation
+                        title="Training disabled"
+                        label="Start training"
+                        explanation={
+                            trainingModule?.reason ??
+                            "Training is disabled in this installation. Enable the training capability before submitting jobs."
+                        }
+                    />
+                ) : (
+                    <>
+                        {trainingModule ? (
+                            <TrainingCapabilityCard trainingModule={trainingModule} localEnabled={localEnabled} />
+                        ) : null}
+                        <CreateTrainingJobSection localEnabled={localEnabled} />
+                        <TrainingJobsListSection />
+                    </>
+                )}
+            </ResourceBoundary>
         </ResourcePage>
     );
 }

@@ -7,12 +7,14 @@ import { InvestigationContextFields } from "./InvestigationContextFields";
 import { ObservabilityHealthGrid } from "./ObservabilityHealthGrid";
 import { useObservabilityView } from "./useObservabilityView";
 import { buildGrafanaUrl, openExternalUrl } from "./urlBuilders";
+import { DevelopmentServicesPanel } from "./DevelopmentServicesPanel";
 
-const OBSERVABILITY_TABS = ["context", "health"] as const;
+const OBSERVABILITY_TABS = ["context", "health", "development"] as const;
 
 export default function ObservabilityPage() {
     const model = useObservabilityView();
     const links = model.linksQuery.data;
+    const developmentEnabled = !import.meta.env.PROD && import.meta.env.VITE_DEV_SERVICES_ENABLED === "true";
     const [tab, setTab] = useTabQueryParam(OBSERVABILITY_TABS, "context");
 
     return (
@@ -48,6 +50,7 @@ export default function ObservabilityPage() {
                 tabs={[
                     { value: "context", label: "Investigation context" },
                     { value: "health", label: "System health" },
+                    ...(developmentEnabled ? [{ value: "development" as const, label: "Development" }] : []),
                 ]}
                 ariaLabel="Observability panels"
                 className="mb-0"
@@ -63,6 +66,11 @@ export default function ObservabilityPage() {
                         statusQuery={model.statusQuery}
                     />
                 </TabsPanel>
+                {developmentEnabled && (
+                    <TabsPanel value="development">
+                        <DevelopmentServicesPanel />
+                    </TabsPanel>
+                )}
             </PageTabs>
         </PageShell>
     );

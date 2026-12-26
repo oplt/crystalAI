@@ -8,7 +8,6 @@ from backend.modules.crystal.training.providers import (
     ExternalTrainingProvider,
     LocalTrainingProvider,
 )
-from backend.modules.crystal.training.router import create_job
 from backend.modules.crystal.training.schemas import TrainingJobCreate
 from fastapi import HTTPException
 
@@ -22,21 +21,53 @@ def test_sequence_split_is_reproducible_and_respects_ratios() -> None:
 
 
 @pytest.mark.parametrize("provider", [LocalTrainingProvider, ExternalTrainingProvider])
-def test_training_providers_are_unavailable(provider) -> None:
-    with pytest.raises(NotImplementedError):
-        provider().execute(job_id="job", dataset_version=SimpleNamespace(), config={})
+def test_external_provider_package_is_generated(provider) -> None:
+    if provider is LocalTrainingProvider:
+        pytest.skip("Local provider requires a disposable training environment")
+    dataset = SimpleNamespace(
+        checksum="a" * 64,
+        manifest_json={
+            "classes": [{"id": 1, "name": "scratch"}, {"id": 0, "name": "dent"}],
+            "items": [],
+        },
+    )
+    result = provider().execute(
+        job_id="job",
+        dataset_version=dataset,
+        config={
+            "seed": 42,
+            "epochs": 50,
+            "batch_size": 16,
+            "image_size": 640,
+            "learning_rate": 0.001,
+            "device": "cpu",
+            "base_model": "yolo11n.pt",
+        },
+    )
+    assert result.export_storage_key.endswith("external-import.zip")
+    assert result.export_checksum
+    assert result.portable_export["package_format"] == "crystal-external-training-v1"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["local", "external"])
 async def test_submission_rejected_without_database_or_task(provider, monkeypatch) -> None:
-
-    request = TrainingJobCreate(dataset_version_id="version", name="training", provider=provider)
+    request = TrainingJobCreate(
+        dataset_version_id="version",
+        name="training",
+        provider=provider,
+        idempotency_key="test-key",
+    )
     authorize = AsyncMock()
     monkeypatch.setattr(service, "authorize_crystal_operator", authorize)
     task = Mock()
     monkeypatch.setattr("backend.workers.tasks.run_crystal_training_task.apply_async", task)
     db = Mock()
+    monkeypatch.setattr(
+        service,
+        "_published_training_dataset",
+        AsyncMock(side_effect=HTTPException(status_code=404, detail="Dataset version not found.")),
+    )
     with pytest.raises(HTTPException) as error:
         await service.create_job(
             db,
@@ -46,35 +77,23 @@ async def test_submission_rejected_without_database_or_task(provider, monkeypatc
             name=request.name,
             provider=request.provider,
             config={},
+            idempotency_key=request.idempotency_key,
         )
-    assert error.value.status_code == 501
-    assert db.mock_calls == []
-    task.assert_not_called()
+    assert error.value.status_code == 404
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "provider,detail",
+    "provider",
     [
-        ("local", "Local model training is not implemented."),
-        ("external", "External training export is not implemented yet."),
+        "local",
+        "external",
     ],
 )
-async def test_submission_handler_returns_501_without_side_effects(provider, detail, monkeypatch):
-    monkeypatch.setattr(service, "authorize_crystal_operator", AsyncMock())
-    execute = Mock(side_effect=AssertionError("Submission must not execute a provider"))
-    monkeypatch.setattr(LocalTrainingProvider, "execute", execute)
-    monkeypatch.setattr(ExternalTrainingProvider, "execute", execute)
-    task = Mock()
-    monkeypatch.setattr("backend.workers.tasks.run_crystal_training_task.apply_async", task)
-    db = Mock()
-    payload = TrainingJobCreate(dataset_version_id="version", name="training", provider=provider)
-
-    with pytest.raises(HTTPException) as error:
-        await create_job(payload=payload, db=db, current_user=SimpleNamespace(id="user"))
-
-    assert error.value.status_code == 501
-    assert error.value.detail == detail
-    assert db.mock_calls == []
-    execute.assert_not_called()
-    task.assert_not_called()
+def test_submission_schema_accepts_supported_providers(provider):
+    payload = TrainingJobCreate(
+        dataset_version_id="version",
+        name="training",
+        provider=provider,
+        idempotency_key="test-key",
+    )
+    assert payload.provider == provider

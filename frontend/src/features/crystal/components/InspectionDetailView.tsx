@@ -2,7 +2,7 @@ import { ErrorState, LoadingState } from "@/components/Feedback";
 import { Stack } from "@/components/PageLayout";
 import { RunStatusPanel } from "@/components/RunStatus";
 import { SectionCard } from "@/components/Section";
-import type { CrystalInspectionStatus } from "@/api/crystal";
+import type { CrystalInspectionResult, CrystalInspectionStatus } from "@/api/crystal";
 import { InspectionResult } from "./InspectionResult";
 import { isInspectionActive, type useCrystalInspectionWorkspace } from "../hooks/useCrystalInspections";
 import { crystalErrorPresentation } from "../utils";
@@ -50,11 +50,12 @@ function InspectionResultState({
             />
         );
     }
+    const result: CrystalInspectionResult | undefined = workspace.resultQuery.data;
     return (
         <>
             <InspectionResult
                 status={status}
-                result={workspace.resultQuery.data}
+                result={result}
                 imageUrl={imageUrl}
                 isResultLoading={workspace.resultQuery.isLoading}
             />

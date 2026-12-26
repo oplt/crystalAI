@@ -63,6 +63,7 @@ class Detection(BaseModel):
     class_name: str = ""
     confidence: float = Field(ge=0.0, le=1.0)
     bbox: BoundingBox
+    track_id: str | None = Field(default=None, min_length=1, max_length=384)
     mask: list[list[float]] | None = None
     anomaly_score: float | None = Field(default=None, ge=0.0)
     heatmap: list[list[float]] | None = None
@@ -105,7 +106,22 @@ class ImageFrame(BaseModel):
     height: int = Field(gt=0)
     channels: int = Field(gt=0)
     frame_number: int = Field(default=0, ge=0)
+    source_generation: int | None = Field(default=None, ge=0)
     acquired_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    camera_id: str | None = Field(default=None, min_length=1, max_length=128)
+    trigger_id: str | None = Field(default=None, min_length=1, max_length=128)
+    acquisition_started_at: datetime | None = None
+    acquisition_ended_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def _validate_acquisition_window(self) -> ImageFrame:
+        if (
+            self.acquisition_started_at is not None
+            and self.acquisition_ended_at is not None
+            and self.acquisition_ended_at < self.acquisition_started_at
+        ):
+            raise ValueError("acquisition_ended_at must not precede acquisition_started_at")
+        return self
 
 
 class PreprocessMetadata(BaseModel):
@@ -145,6 +161,25 @@ class InferenceResult(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class TrackingZoneEvent(BaseModel):
+    """One idempotent zone transition in original image pixel coordinates."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str = Field(min_length=1, max_length=64)
+    event_type: Literal["line_crossing", "zone_enter", "zone_exit", "dwell"]
+    zone_id: str = Field(min_length=1, max_length=128)
+    zone_name: str = Field(default="", max_length=128)
+    track_id: str = Field(min_length=1, max_length=384)
+    camera_id: str = Field(min_length=1, max_length=128)
+    session_id: str = Field(min_length=1, max_length=128)
+    occurred_at: datetime
+    x: float = Field(ge=0.0)
+    y: float = Field(ge=0.0)
+    direction: str | None = Field(default=None, max_length=64)
+    dwell_seconds: float | None = Field(default=None, ge=0.0)
+
+
 class PipelineResult(BaseModel):
     """Final structured output of the sequential inference pipeline."""
 
@@ -157,7 +192,10 @@ class PipelineResult(BaseModel):
     image_width: int = Field(gt=0)
     image_height: int = Field(gt=0)
     inference_time_ms: float = Field(default=0.0, ge=0.0)
+    runtime: dict[str, Any] = Field(default_factory=dict)
     detections: list[Detection] = Field(default_factory=list)
+    tracking_session_id: str | None = None
+    tracking_events: list[TrackingZoneEvent] = Field(default_factory=list, max_length=100)
     # Rule evaluation uses uncapped, unfiltered candidates without changing the
     # public inference result schema.
     rule_detections: list[Detection] = Field(default_factory=list, exclude=True)
@@ -200,6 +238,8 @@ class RuntimeHealth(BaseModel):
     status: str = Field(default="idle", min_length=1, max_length=32)
     last_error: str | None = Field(default=None, max_length=500)
     last_frame_at: datetime | None = None
+    desired_deployment_generation: str | None = Field(default=None, max_length=128)
+    applied_deployment_generation: str | None = Field(default=None, max_length=128)
 
 
 class RuntimeRegistrationRequest(BaseModel):
@@ -262,6 +302,8 @@ class RuntimeEventResult(BaseModel):
     latency: LatencyMetrics | None = Field(default_factory=LatencyMetrics)
     rule_evaluation: dict[str, Any] | None = None
     inspection_id: str | None = None
+    tracking_session_id: str | None = Field(default=None, min_length=1, max_length=128)
+    tracking_events: list[TrackingZoneEvent] = Field(default_factory=list, max_length=100)
     error_message: str | None = Field(default=None, max_length=2000)
 
     @classmethod
@@ -370,6 +412,8 @@ class ActiveRecipe(BaseModel):
     model_version: str | None = None
     recipe_version: str | None = None
     checksum: str = Field(default="", max_length=256)
+    deployment_generation: str | None = Field(default=None, max_length=128)
+    model_checksum: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     rules: list[dict[str, Any]] = Field(
         default_factory=list,
         validation_alias=AliasChoices("rules", "rules_json"),
@@ -390,6 +434,7 @@ class ActiveRecipe(BaseModel):
         default_factory=dict,
         validation_alias=AliasChoices("evidence_retention", "evidence", "evidence_retention_json"),
     )
+    tracking_zones: list[dict[str, Any]] = Field(default_factory=list)
     model_metadata: dict[str, Any] = Field(
         default_factory=dict,
         validation_alias=AliasChoices("model_metadata", "runtime", "model"),

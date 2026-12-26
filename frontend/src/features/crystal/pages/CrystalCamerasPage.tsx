@@ -16,7 +16,11 @@ export default function CrystalCamerasPage() {
         <PageShell width="wide">
             <Stack gap="lg">
                 <CrystalWorkspaceNav />
-                <PageHeader title="Cameras" description="Independent camera and runtime operations." icon={<Camera aria-hidden="true" />} />
+                <PageHeader
+                    title="Cameras"
+                    description="Independent camera and runtime operations."
+                    icon={<Camera aria-hidden="true" />}
+                />
                 <QueryBoundary
                     isLoading={cameras.isLoading}
                     isError={cameras.isError}
@@ -28,11 +32,17 @@ export default function CrystalCamerasPage() {
                     {cameras.data?.length ? (
                         <SectionCard title="Configured cameras">
                             {cameras.data.map((camera) => (
-                                <p key={camera.id} className="text-sm">{camera.name} - {camera.source_type}</p>
+                                <p key={camera.id} className="text-sm">
+                                    {camera.name} - {camera.source_type}
+                                </p>
                             ))}
                         </SectionCard>
                     ) : (
-                        <EmptyState icon={<Camera aria-hidden="true" />} title="No cameras" description="Register a camera runtime to begin." />
+                        <EmptyState
+                            icon={<Camera aria-hidden="true" />}
+                            title="No cameras"
+                            description="Register a camera runtime to begin."
+                        />
                     )}
                 </QueryBoundary>
             </Stack>

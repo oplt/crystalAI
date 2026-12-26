@@ -48,6 +48,13 @@ class CrystalInspection(WorkspaceScoped, Base):
         Index("ix_crystal_inspections_execution_status", "execution_status"),
         Index("ix_crystal_inspections_image_storage_key", "image_storage_key"),
         Index("ix_crystal_inspections_evidence_retention", "evidence_deleted_at", "created_at"),
+        Index("ix_crystal_inspections_workspace_created_at", "workspace_id", "created_at"),
+        Index(
+            "ix_crystal_inspections_workspace_station_created_at",
+            "workspace_id",
+            "station_id",
+            "created_at",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -129,6 +136,13 @@ class CrystalInspectionResult(WorkspaceScoped, Base):
     model_checksum: Mapped[str | None] = mapped_column(String(128), nullable=True)
     calibration_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     calibration_checksum: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    recipe_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    recipe_checksum: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    contract_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    attempt_generation: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    transforms_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    calibrations_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    artifacts_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     stage_results_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     lineage_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     inference_latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -144,3 +158,36 @@ class CrystalInspectionResult(WorkspaceScoped, Base):
     )
 
     inspection: Mapped[CrystalInspection] = relationship(back_populates="result")
+
+
+class CrystalInspectionDispatchOutbox(WorkspaceScoped, Base):
+    """Durable request to publish one queued inspection to the worker broker."""
+
+    __tablename__ = "crystal_inspection_dispatch_outbox"
+    __table_args__ = (
+        UniqueConstraint("inspection_id", name="uq_crystal_inspection_dispatch_inspection"),
+        Index(
+            "ix_crystal_inspection_dispatch_available",
+            "status",
+            "available_at",
+        ),
+    )
+
+    event_id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid4())
+    )
+    inspection_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("crystal_inspections.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )

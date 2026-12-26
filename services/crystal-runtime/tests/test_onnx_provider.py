@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 import pytest
+
 from crystal_runtime.cli import main as cli_main
 from crystal_runtime.config import ModelMetadata, RuntimeConfig, SupportedOutputFormat
 from crystal_runtime.exceptions import InferenceError, UnsupportedModelFormatError
@@ -36,6 +37,9 @@ class _FakeSession:
 
     def get_outputs(self) -> list[_FakeOutput]:
         return [_FakeOutput()]
+
+    def get_providers(self) -> list[str]:
+        return ["CPUExecutionProvider"]
 
     def run(self, output_names: list[str], feed: dict[str, np.ndarray]) -> list[np.ndarray]:
         assert output_names == ["output0"]
@@ -129,6 +133,8 @@ def test_cli_adopts_static_model_dimensions_when_flags_are_omitted(
     payload = json.loads(capsys.readouterr().out)
     assert payload["image_width"] == 64
     assert payload["image_height"] == 64
+    assert payload["runtime"]["execution_provider"] == "CPUExecutionProvider"
+    assert payload["runtime"]["onnxruntime_version"] == ort.__version__
 
 
 def test_onnx_provider_rejects_non_onnx_extension(tmp_path: Path) -> None:

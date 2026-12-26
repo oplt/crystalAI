@@ -1,0 +1,187 @@
+"""Shared contracts and group-safe splitting for Crystal dataset importers."""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+DatasetTaskType = Literal[
+    "detection",
+    "anomaly",
+    "semantic_segmentation",
+    "instance_segmentation",
+    "mot_tracking",
+]
+
+AnnotationFormat = Literal[
+    "yolo",
+    "anomaly_mask",
+    "segmentation_mask",
+    "instance_polygon",
+    "mot",
+]
+
+ANNOTATION_FORMAT_BY_TASK: dict[str, str] = {
+    "detection": "yolo",
+    "anomaly": "anomaly_mask",
+    "semantic_segmentation": "segmentation_mask",
+    "instance_segmentation": "instance_polygon",
+    "mot_tracking": "mot",
+}
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def split_for_group_key(
+    group_key: str,
+    *,
+    seed: int,
+    train_ratio: float,
+    validation_ratio: float,
+) -> str:
+    digest = hashlib.sha256(f"{seed}:{group_key}".encode()).digest()
+    value = int.from_bytes(digest[:4], "big") / 2**32
+    if value < train_ratio:
+        return "train"
+    if value < train_ratio + validation_ratio:
+        return "validation"
+    return "test"
+
+
+@dataclass(frozen=True)
+class ImportedItem:
+    relative_path: str
+    filename: str
+    checksum: str
+    size_bytes: int
+    task_type: DatasetTaskType
+    annotation_format: AnnotationFormat
+    sequence_key: str
+    split: Literal["train", "validation", "test"]
+    split_provenance: str
+    annotations: list[dict[str, Any]]
+    metadata: dict[str, Any] = field(default_factory=dict)
+    held_out_benchmark: bool = False
+
+    def to_manifest_item(self) -> dict[str, Any]:
+        return {
+            "relative_path": self.relative_path,
+            "filename": self.filename,
+            "storage_key": self.relative_path,
+            "checksum": self.checksum,
+            "size_bytes": self.size_bytes,
+            "task_type": self.task_type,
+            "annotation_format": self.annotation_format,
+            "sequence_key": self.sequence_key,
+            "split": self.split,
+            "split_provenance": self.split_provenance,
+            "annotations": self.annotations,
+            "metadata": self.metadata,
+            "held_out_benchmark": self.held_out_benchmark,
+        }
+
+
+@dataclass(frozen=True)
+class ImportConversionReport:
+    source_format: str
+    source_name: str
+    task_type: DatasetTaskType
+    annotation_format: AnnotationFormat
+    total_items: int
+    counts_by_split: dict[str, int]
+    skipped_files: list[str]
+    warnings: list[str]
+    manufacturing_accuracy_proof: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source_format": self.source_format,
+            "source_name": self.source_name,
+            "task_type": self.task_type,
+            "annotation_format": self.annotation_format,
+            "total_items": self.total_items,
+            "counts_by_split": dict(self.counts_by_split),
+            "skipped_files": list(self.skipped_files),
+            "warnings": list(self.warnings),
+            "manufacturing_accuracy_proof": self.manufacturing_accuracy_proof,
+        }
+
+
+@dataclass(frozen=True)
+class DatasetImportResult:
+    task_type: DatasetTaskType
+    annotation_format: AnnotationFormat
+    classes: list[dict[str, Any]]
+    items: list[ImportedItem]
+    source_metadata: dict[str, Any]
+    license_metadata: dict[str, Any]
+    conversion_report: ImportConversionReport
+
+    def to_manifest(self, *, seed: int = 42) -> dict[str, Any]:
+        counts = {"train": 0, "validation": 0, "test": 0}
+        splits: dict[str, str] = {}
+        for item in self.items:
+            counts[item.split] = counts.get(item.split, 0) + 1
+            splits[item.sequence_key] = item.split
+        return {
+            "task_type": self.task_type,
+            "format": self.annotation_format,
+            "seed": seed,
+            "classes": list(self.classes),
+            "splits": splits,
+            "counts": counts,
+            "item_count": len(self.items),
+            "source_metadata": dict(self.source_metadata),
+            "license_metadata": dict(self.license_metadata),
+            "conversion_report": self.conversion_report.to_dict(),
+            "manufacturing_accuracy_proof": False,
+            "items": [item.to_manifest_item() for item in self.items],
+        }
+
+
+def split_items_by_group(
+    items: list[ImportedItem],
+    *,
+    seed: int = 42,
+    train_ratio: float = 0.7,
+    validation_ratio: float = 0.15,
+) -> list[ImportedItem]:
+    """Assign splits strictly by group/sequence key; never reassign held-out test items."""
+    group_assignments: dict[str, Literal["train", "validation", "test"]] = {}
+    output: list[ImportedItem] = []
+    for item in items:
+        if item.held_out_benchmark or item.split_provenance == "source_test_holdout":
+            assigned: Literal["train", "validation", "test"] = "test"
+            group_assignments[item.sequence_key] = "test"
+        else:
+            existing = group_assignments.get(item.sequence_key)
+            if existing is None:
+                raw = split_for_group_key(
+                    item.sequence_key,
+                    seed=seed,
+                    train_ratio=train_ratio,
+                    validation_ratio=validation_ratio,
+                )
+                existing = raw  # type: ignore[assignment]
+                group_assignments[item.sequence_key] = existing
+            assigned = existing
+        output.append(
+            ImportedItem(
+                relative_path=item.relative_path,
+                filename=item.filename,
+                checksum=item.checksum,
+                size_bytes=item.size_bytes,
+                task_type=item.task_type,
+                annotation_format=item.annotation_format,
+                sequence_key=item.sequence_key,
+                split=assigned,
+                split_provenance=item.split_provenance,
+                annotations=item.annotations,
+                metadata=item.metadata,
+                held_out_benchmark=item.held_out_benchmark,
+            )
+        )
+    return output

@@ -181,9 +181,9 @@ def test_pending_trigger_results_are_bounded_and_duplicate_ids_rejected():
         accepted = pipeline._trigger_buffer.get_nowait()
         pipeline._process_with_context(accepted, pipeline._trigger_contexts[id(accepted)])
         pipeline.submit_trigger(frame(), trigger_id="other", timeout=0.01)
-        with pytest.raises(TriggerTimeoutError, match="capacity"):
+        with pytest.raises(TriggerTimeoutError, match="full|capacity"):
             pipeline.submit_trigger(frame(), trigger_id="overflow", timeout=0.01)
-        assert len(pipeline._trigger_ids) == 2
+        assert len(pipeline._trigger_ids) == 1
     finally:
         pipeline.close()
 

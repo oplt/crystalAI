@@ -7,6 +7,8 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from backend.modules.crystal.analytics.models import CrystalTrackingEvent
+from backend.modules.crystal.calibration.models import CrystalCalibration
 from backend.modules.crystal.cameras.models import CrystalCamera, CrystalCameraEvent
 from backend.modules.crystal.cameras.service import hash_runtime_token
 from backend.modules.crystal.inspections.models import CrystalInspection, CrystalInspectionResult
@@ -16,6 +18,11 @@ from backend.modules.crystal.recipes.models import (
     CrystalDeployment,
     CrystalRecipe,
     CrystalRecipeVersion,
+)
+from backend.modules.crystal.robotics.models import (
+    CrystalRoboticsConfiguration,
+    CrystalRoboticsJob,
+    CrystalRoboticsResult,
 )
 from backend.modules.crystal.stations.models import CrystalStation
 from backend.modules.identity.models import User
@@ -65,6 +72,11 @@ async def camera_database():
         CrystalStation,
         CrystalCamera,
         CrystalCameraEvent,
+        CrystalTrackingEvent,
+        CrystalCalibration,
+        CrystalRoboticsConfiguration,
+        CrystalRoboticsJob,
+        CrystalRoboticsResult,
         CrystalModel,
         CrystalModelVersion,
         CrystalRecipe,
@@ -92,7 +104,7 @@ async def camera_database():
                 model_id="model",
                 version="v1",
                 storage_key="artifact",
-                checksum="checksum",
+                checksum="a" * 64,
                 status="approved",
                 created_by_id="user",
             )
@@ -105,7 +117,7 @@ async def camera_database():
                 model_version_id="model-version",
                 version="v1",
                 status="published",
-                checksum="checksum",
+                checksum="b" * 64,
                 created_by_id="user",
             )
         )

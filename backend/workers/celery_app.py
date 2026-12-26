@@ -1,3 +1,10 @@
+"""Celery delivery safeguards for fenced training and inspection work.
+
+Late acknowledgements and the broker visibility timeout let a crashed worker's
+message be redelivered. Training consumers additionally fence the attempt in
+the payload, while the maintenance outbox dispatcher owns short DB leases.
+"""
+
 from celery import Celery
 
 from backend.core.config import settings
@@ -21,6 +28,9 @@ celery_app.conf.update(
         "backend.workers.tasks.run_crystal_training_task": {
             "queue": settings.CELERY_AI_BATCH_QUEUE
         },
+        "backend.workers.tasks.dispatch_crystal_inspection_outbox_task": {
+            "queue": settings.CELERY_MAINTENANCE_QUEUE
+        },
         "backend.workers.tasks.dispatch_crystal_training_outbox_task": {
             "queue": settings.CELERY_MAINTENANCE_QUEUE
         },
@@ -30,6 +40,11 @@ celery_app.conf.update(
         "recover-crystal-inspections": {
             "task": "backend.workers.tasks.recover_crystal_inspections_task",
             "schedule": settings.CRYSTAL_INSPECTION_RECOVERY_INTERVAL_SECONDS,
+            "kwargs": {"limit": 100},
+        },
+        "dispatch-crystal-inspection-outbox": {
+            "task": "backend.workers.tasks.dispatch_crystal_inspection_outbox_task",
+            "schedule": 5.0,
             "kwargs": {"limit": 100},
         },
         "recover-crystal-training": {

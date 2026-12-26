@@ -5,6 +5,8 @@ import json
 import math
 from typing import Any
 
+from backend.modules.crystal.datasets.importers.contracts import ANNOTATION_FORMAT_BY_TASK
+
 
 def validate_training_snapshot(manifest: Any, checksum: str) -> None:
     if not isinstance(manifest, dict) or not checksum:
@@ -16,7 +18,11 @@ def validate_training_snapshot(manifest: Any, checksum: str) -> None:
     items = manifest.get("items")
     if not isinstance(classes, list) or not classes or not isinstance(items, list) or not items:
         raise ValueError("Dataset snapshot requires classes and images.")
-    _validate_items(items, _validate_classes(classes))
+    task_type = manifest.get("task_type", "detection")
+    if task_type not in ANNOTATION_FORMAT_BY_TASK:
+        raise ValueError(f"Unsupported dataset task_type: {task_type!r}.")
+    expected_format = ANNOTATION_FORMAT_BY_TASK[task_type]
+    _validate_items(items, _validate_classes(classes), expected_format=expected_format)
 
 
 def _validate_classes(classes: list) -> set[int]:
@@ -30,7 +36,7 @@ def _validate_classes(classes: list) -> set[int]:
     return set(ids)
 
 
-def _validate_items(items: list, class_ids: set[int]) -> None:
+def _validate_items(items: list, class_ids: set[int], *, expected_format: str = "yolo") -> None:
     groups: dict[str, str] = {}
     checksums: dict[str, str] = {}
     counts = dict.fromkeys(("train", "validation", "test"), 0)
@@ -43,24 +49,58 @@ def _validate_items(items: list, class_ids: set[int]) -> None:
             raise ValueError("Every training image requires a production-run key.")
         if split not in counts or not isinstance(digest, str) or not digest:
             raise ValueError("Dataset image split or checksum is invalid.")
+        if item.get("held_out_benchmark") and split != "test":
+            raise ValueError("Held-out benchmark test labels must never be used for training.")
+        if item.get("split_provenance") == "source_test_holdout" and split != "test":
+            raise ValueError("Held-out benchmark test labels must never be used for training.")
         if groups.setdefault(run, split) != split or checksums.setdefault(digest, split) != split:
             raise ValueError("Dataset leakage detected across partitions.")
         counts[split] += 1
-        if item.get("annotation_format") != "yolo" or not isinstance(item.get("annotations"), list):
-            raise ValueError("Dataset annotations must use YOLO format.")
+        actual_format = item.get("annotation_format")
+        if actual_format != expected_format or not isinstance(item.get("annotations"), list):
+            if expected_format == "yolo":
+                raise ValueError("Dataset annotations must use YOLO format.")
+            raise ValueError(
+                f"Dataset annotations must use '{expected_format}' format, got {actual_format!r}."
+            )
         for annotation in item["annotations"]:
-            _validate_annotation(annotation, class_ids)
+            _validate_annotation_for_format(annotation, class_ids, expected_format)
             positives += 1
     if not all(counts.values()) or not positives:
         raise ValueError("Dataset requires non-empty partitions and annotated defects.")
 
 
-def _validate_annotation(annotation: Any, class_ids: set[int]) -> None:
+def _validate_annotation_for_format(
+    annotation: Any, class_ids: set[int], annotation_format: str
+) -> None:
     if not isinstance(annotation, dict):
         raise ValueError("Dataset annotation is invalid.")
+    if annotation_format in {"yolo", "mot"}:
+        _validate_box_annotation(annotation, class_ids, require_track=annotation_format == "mot")
+        return
+    if annotation_format == "anomaly_mask":
+        class_id = annotation.get("class_id")
+        if type(class_id) is not int or class_id not in class_ids:
+            raise ValueError("Dataset annotation references an unknown class.")
+        if not isinstance(annotation.get("is_anomaly"), bool):
+            raise ValueError("Anomaly annotation requires boolean is_anomaly.")
+        return
+    if annotation_format in {"segmentation_mask", "instance_polygon"}:
+        class_id = annotation.get("class_id")
+        if type(class_id) is not int or class_id not in class_ids:
+            raise ValueError("Dataset annotation references an unknown class.")
+        return
+    raise ValueError(f"Unsupported annotation format: {annotation_format!r}.")
+
+
+def _validate_box_annotation(
+    annotation: dict[str, Any], class_ids: set[int], *, require_track: bool = False
+) -> None:
     class_id = annotation.get("class_id")
     if type(class_id) is not int or class_id not in class_ids:
         raise ValueError("Dataset annotation references an unknown class.")
+    if require_track and (type(annotation.get("track_id")) is not int or annotation["track_id"] < 0):
+        raise ValueError("MOT annotation requires a non-negative integer track_id.")
     values = [annotation.get(key) for key in ("x", "y", "width", "height")]
     if any(type(value) not in (int, float) or not math.isfinite(value) for value in values):
         raise ValueError("Dataset annotation bounds must be finite numbers.")

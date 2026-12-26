@@ -297,6 +297,14 @@ class RuntimeAPIClient:
         except (TypeError, ValueError) as exc:
             raise APIContractError("Invalid runtime event response") from exc
 
+    def get_json(self, path: str) -> dict[str, Any]:
+        """Authenticated machine-API GET returning a JSON object."""
+        return self._request("GET", path)
+
+    def post_json(self, path: str, payload: Any) -> dict[str, Any]:
+        """Authenticated machine-API POST returning a JSON object."""
+        return self._request("POST", path, payload)
+
     # Method aliases keep the client pleasant at different integration boundaries.
     send_heartbeat = heartbeat
     fetch_recipe = get_recipe

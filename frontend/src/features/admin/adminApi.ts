@@ -1,8 +1,5 @@
 import { apiFetch } from "@/lib/api";
-import type {
-    AdminUserListResponse as GeneratedAdminUserListResponse,
-    AdminUserResponse,
-} from "@/lib/generated/types";
+import type { AdminUserListResponse as GeneratedAdminUserListResponse, AdminUserResponse } from "@/lib/generated/types";
 
 export type AdminUser = AdminUserResponse;
 export type AdminUserListResponse = GeneratedAdminUserListResponse;
@@ -28,10 +25,7 @@ export async function updateUserStatus(userId: string, payload: { is_active: boo
     });
 }
 
-export async function updateUserPermissions(
-    userId: string,
-    payload: AdminUserPermissions,
-): Promise<AdminUser> {
+export async function updateUserPermissions(userId: string, payload: AdminUserPermissions): Promise<AdminUser> {
     return apiFetch<AdminUser>(`/admin/users/${encodeURIComponent(userId)}/permissions`, {
         method: "PATCH",
         body: JSON.stringify(payload),

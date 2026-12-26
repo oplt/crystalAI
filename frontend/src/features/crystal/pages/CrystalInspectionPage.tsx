@@ -51,12 +51,7 @@ function resolveImageUrl(evidenceUrl: string | undefined, localUrl: string | und
     return evidenceUrl ?? localUrl;
 }
 
-function canSubmitInspection(
-    file: File | null,
-    versionId: string,
-    isPending: boolean,
-    isDetail: boolean,
-) {
+function canSubmitInspection(file: File | null, versionId: string, isPending: boolean, isDetail: boolean) {
     return Boolean(file && versionId) && !isPending && !isDetail;
 }
 
@@ -121,23 +116,23 @@ export default function CrystalInspectionPage() {
                     description="Run an independent computer-vision inspection and review its persisted evidence."
                     icon={<ScanEye aria-hidden="true" />}
                 />
-                    {isDetail ? (
-                        <InspectionDetailView workspace={workspace} status={status} imageUrl={imageUrl} />
-                    ) : (
-                        <InspectionForm
-                            file={file}
-                            onFileChange={setFile}
-                            versionId={versionId}
-                            onVersionChange={setVersionId}
-                            drafts={drafts}
-                            onDraftsChange={setDrafts}
-                            models={models}
-                            isPending={isPending}
-                            canSubmit={canSubmit}
-                            error={submissionError}
-                            onSubmit={submitInspection}
-                        />
-                    )}
+                {isDetail ? (
+                    <InspectionDetailView workspace={workspace} status={status} imageUrl={imageUrl} />
+                ) : (
+                    <InspectionForm
+                        file={file}
+                        onFileChange={setFile}
+                        versionId={versionId}
+                        onVersionChange={setVersionId}
+                        drafts={drafts}
+                        onDraftsChange={setDrafts}
+                        models={models}
+                        isPending={isPending}
+                        canSubmit={canSubmit}
+                        error={submissionError}
+                        onSubmit={submitInspection}
+                    />
+                )}
             </Stack>
         </PageShell>
     );

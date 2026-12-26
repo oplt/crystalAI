@@ -39,6 +39,9 @@ def _anomaly_parts():
     manifest = {
         "contract_version": "1.0",
         "recipe_version_id": "recipe-v1",
+        "recipe_checksum": f"crystal-recipe-checksum-v1:{'0' * 64}",
+        "attempt_generation": 1,
+        "transforms": [{"kind": "identity", "reversible": True}],
         "model_id": "fixture-model",
         "model_version": "fixture-v1",
         "model_version_id": entry["artifact"]["model_version_id"],
@@ -75,6 +78,8 @@ def test_one_shot_manifest_executes_real_anomaly_artifact(tmp_path) -> None:
     assert result.stages[0].model_version_id == entry["artifact"]["model_version_id"]
     assert result.stages[0].model_checksum == entry["artifact"]["checksum"]
     assert result.stages[0].provider == "anomaly"
+    assert result.stages[0].runtime["execution_provider"] == "CPUExecutionProvider"
+    assert result.stages[0].inference_time_ms >= 0
 
 
 def test_measurement_stage_manifest_preserves_physical_lineage() -> None:
@@ -219,6 +224,8 @@ def test_continuous_pipeline_executes_recipe_stages(tmp_path) -> None:
         result = pipeline.trigger(_frame(image), timeout=1.0)
         assert result.detections[0].anomaly_score == pytest.approx(0.9)
         assert result.stage_results[0]["model_checksum"] == entry["artifact"]["checksum"]
+        assert result.stage_results[0]["runtime"]["execution_provider"] == "CPUExecutionProvider"
+        assert result.stage_results[0]["inference_time_ms"] >= 0
     finally:
         pipeline.close()
 
@@ -244,6 +251,7 @@ def test_cli_one_shot_stage_manifest_executes_and_emits_lineage(tmp_path, capsys
     assert payload["detections"][0]["anomaly_score"] == pytest.approx(0.9)
     assert payload["model_version_id"] == entry["artifact"]["model_version_id"]
     assert payload["stage_results"][0]["model_checksum"] == entry["artifact"]["checksum"]
+    assert payload["runtime"]["stage_runtime"][0]["execution_provider"] == "CPUExecutionProvider"
 
 
 def test_runtime_client_fetches_authenticated_artifacts_and_calibration() -> None:

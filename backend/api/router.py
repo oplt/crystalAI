@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from backend.api.dev_services import router as dev_services_router
 from backend.api.observability import router as observability_router
 from backend.modules.admin.router import router as admin_router
 from backend.modules.admin.settings.router import router as settings_router
@@ -17,6 +18,7 @@ def build_api_router() -> APIRouter:
     router.include_router(users_router, prefix="/users", tags=["users"])
     router.include_router(profile_router, prefix="/profile", tags=["profile"])
     for module_router, prefix, tag in (
+        (dev_services_router, "/dev", "dev"),
         (mcp_router, "/mcp", "mcp"),
         (crystal_router, "/crystal", "crystal"),
         (organizations_router, "/organizations", "organizations"),

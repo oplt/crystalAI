@@ -14,8 +14,19 @@ import type {
     InspectionStatusResponse,
 } from "@/lib/generated/types";
 
-export type CrystalOverview = CrystalOverviewResponse;
-export type CrystalModule = CrystalOverview["modules"][number];
+export type CrystalCapabilityState = "available" | "degraded" | "disabled" | "unvalidated";
+
+export interface CrystalModule {
+    key: CrystalOverviewResponse["modules"][number]["key"];
+    available: boolean;
+    state?: CrystalCapabilityState;
+    eligible_for_production?: boolean;
+    reason?: string | null;
+}
+
+export type CrystalOverview = Omit<CrystalOverviewResponse, "modules"> & {
+    modules: CrystalModule[];
+};
 export type CrystalModel = CrystalModelResponse;
 export type CrystalModelVersion = CrystalModelVersionResponse;
 export type CrystalModelDetail = Omit<CrystalModelDetailResponse, "versions"> & {
@@ -68,6 +79,70 @@ export interface CrystalInspectionHistoryOptions {
     offset?: number;
 }
 
+export interface CrystalAnalyticsSummaryOptions {
+    stationId?: string;
+    start?: string;
+    end?: string;
+    timezone?: string;
+    bucket?: "hour" | "day";
+    recentLimit?: number;
+}
+
+export interface CrystalTrackingAnalyticsOptions {
+    stationId?: string;
+    cameraId?: string;
+    start?: string;
+    end?: string;
+    recentLimit?: number;
+}
+
+export interface CrystalInspectionDispositionCounts {
+    total: number;
+    completed: number;
+    passed: number;
+    failed: number;
+    review: number;
+    error: number;
+    pending: number;
+}
+
+export interface CrystalYieldBucket {
+    bucket_start: string;
+    bucket_end: string;
+    passed: number;
+    failed: number;
+    review: number;
+    error: number;
+    pending: number;
+    operational_yield: number | null;
+    operational_yield_pct: number | null;
+}
+
+export interface CrystalInspectionAnalyticsSummary {
+    metric_name: "operational_yield";
+    metric_formula: string;
+    first_pass_yield_supported: false;
+    window_start: string;
+    window_end: string;
+    timezone: string;
+    bucket: "hour" | "day";
+    station_id: string | null;
+    counts: CrystalInspectionDispositionCounts;
+    accepted_count: number;
+    rejected_count: number;
+    excluded_review_count: number;
+    excluded_error_count: number;
+    operational_yield: number | null;
+    operational_yield_pct: number | null;
+    average_inference_ms: number | null;
+    series: CrystalYieldBucket[];
+    recent_attention: CrystalInspectionStatus[];
+}
+
+export type CrystalTrackingAnalyticsSummary = import("@/lib/generated/types").TrackingAnalyticsResponse;
+export type CrystalTrackingEventCount = import("@/lib/generated/types").TrackingEventCount;
+export type CrystalTrackingEvent = import("@/lib/generated/types").TrackingEventItem;
+
 export type CrystalStation = import("@/lib/generated/types").StationResponse;
 export type CrystalRecipe = import("@/lib/generated/types").RecipeResponse;
 export type CrystalRecipeVersion = import("@/lib/generated/types").RecipeVersionResponse;
@@ -77,12 +152,40 @@ export type CrystalDatasetClass = import("@/lib/generated/types").DatasetClassRe
 export type CrystalDatasetVersion = import("@/lib/generated/types").DatasetVersionResponse;
 export type CrystalTrainingJob = import("@/lib/generated/types").TrainingJobResponse;
 export type CrystalIndustrialIntegration = import("@/lib/generated/types").IndustrialIntegrationResponse;
+export type CrystalRoboticsConfiguration = import("@/lib/generated/types").RoboticsConfigurationRead;
+export type CrystalRoboticsJob = import("@/lib/generated/types").RoboticsJobRead;
+export type CrystalRoboticsJobCreate = import("@/lib/generated/types").RoboticsJobCreate;
 
 export interface CrystalProductionReadiness {
     status: "hardened" | "unvalidated";
-    checks: Array<{ name: string; status: string; detail: string }>;
+    eligible_for_production?: boolean;
+    checks: Array<{ name: string; status: string; detail: string; eligible_for_production?: boolean }>;
     failing: string[];
     unvalidated: string[];
+}
+
+export interface CrystalTrainingJobExport {
+    job_id: string;
+    dataset_version_id: string;
+    portable_export: Record<string, unknown>;
+    metrics: Record<string, unknown>;
+    export_storage_key?: string | null;
+    export_checksum?: string | null;
+    download_url?: string | null;
+}
+
+export interface CrystalTrainingJobImportInput {
+    jobId: string;
+    file: File;
+    datasetChecksum: string;
+    evaluation: {
+        map50: number;
+        map50_95: number;
+        precision: number;
+        recall: number;
+    };
+    modelName?: string;
+    version?: string;
 }
 
 function query(projectId?: string): string {
@@ -96,6 +199,27 @@ function historyQuery(options: CrystalInspectionHistoryOptions): string {
     if (options.decision) search.set("decision", options.decision);
     search.set("limit", String(options.limit ?? 50));
     search.set("offset", String(options.offset ?? 0));
+    return `?${search.toString()}`;
+}
+
+function analyticsQuery(options: CrystalAnalyticsSummaryOptions): string {
+    const search = new URLSearchParams();
+    if (options.stationId) search.set("station_id", options.stationId);
+    if (options.start) search.set("start", options.start);
+    if (options.end) search.set("end", options.end);
+    search.set("timezone", options.timezone ?? "UTC");
+    search.set("bucket", options.bucket ?? "hour");
+    if (options.recentLimit != null) search.set("recent_limit", String(options.recentLimit));
+    return `?${search.toString()}`;
+}
+
+function trackingAnalyticsQuery(options: CrystalTrackingAnalyticsOptions): string {
+    const search = new URLSearchParams();
+    if (options.stationId) search.set("station_id", options.stationId);
+    if (options.cameraId) search.set("camera_id", options.cameraId);
+    if (options.start) search.set("start", options.start);
+    if (options.end) search.set("end", options.end);
+    if (options.recentLimit != null) search.set("recent_limit", String(options.recentLimit));
     return `?${search.toString()}`;
 }
 
@@ -181,12 +305,22 @@ export const crystalApi = {
             cache: "no-store",
         }),
     exportTrainingJob: (jobId: string, signal?: AbortSignal) =>
-        apiFetch<{
-            job_id: string;
-            dataset_version_id: string;
-            portable_export: Record<string, unknown>;
-            metrics: Record<string, unknown>;
-        }>(`/crystal/training/jobs/${encodeURIComponent(jobId)}/export`, { signal, cache: "no-store" }),
+        apiFetch<CrystalTrainingJobExport>(`/crystal/training/jobs/${encodeURIComponent(jobId)}/export`, {
+            signal,
+            cache: "no-store",
+        }),
+    importTrainingJob: (input: CrystalTrainingJobImportInput) => {
+        const body = new FormData();
+        body.append("file", input.file);
+        body.append("dataset_checksum", input.datasetChecksum);
+        body.append("evaluation", JSON.stringify(input.evaluation));
+        if (input.modelName) body.append("model_name", input.modelName);
+        if (input.version) body.append("version", input.version);
+        return apiFetch<CrystalTrainingJob>(`/crystal/training/jobs/${encodeURIComponent(input.jobId)}/import`, {
+            method: "POST",
+            body,
+        });
+    },
     cancelTrainingJob: (jobId: string) =>
         apiFetch<CrystalTrainingJob>(`/crystal/training/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" }),
     listStations: (projectId?: string, signal?: AbortSignal) =>
@@ -298,6 +432,48 @@ export const crystalApi = {
         }),
     listInspectionHistory: (options: CrystalInspectionHistoryOptions = {}, signal?: AbortSignal) =>
         apiFetch<CrystalInspectionHistory>(`/crystal/inspections/history${historyQuery(options)}`, {
+            signal,
+            cache: "no-store",
+        }),
+    analyticsSummary: (options: CrystalAnalyticsSummaryOptions = {}, signal?: AbortSignal) =>
+        apiFetch<CrystalInspectionAnalyticsSummary>(`/crystal/analytics/summary${analyticsQuery(options)}`, {
+            signal,
+            cache: "no-store",
+        }),
+    trackingAnalyticsSummary: (options: CrystalTrackingAnalyticsOptions = {}, signal?: AbortSignal) =>
+        apiFetch<CrystalTrackingAnalyticsSummary>(
+            `/crystal/analytics/tracking-summary${trackingAnalyticsQuery(options)}`,
+            { signal, cache: "no-store" },
+        ),
+    listRoboticsConfigurations: (signal?: AbortSignal) =>
+        apiFetch<CrystalRoboticsConfiguration[]>("/crystal/robotics/configurations", {
+            signal,
+            cache: "no-store",
+        }),
+    listRoboticsJobs: (signal?: AbortSignal) =>
+        apiFetch<CrystalRoboticsJob[]>("/crystal/robotics/jobs?limit=100", {
+            signal,
+            cache: "no-store",
+        }),
+    createRoboticsJob: (payload: CrystalRoboticsJobCreate) =>
+        apiFetch<CrystalRoboticsJob>("/crystal/robotics/jobs", {
+            method: "POST",
+            body: JSON.stringify(payload),
+        }),
+    cancelRoboticsJob: (jobId: string) =>
+        apiFetch<CrystalRoboticsJob>(`/crystal/robotics/jobs/${encodeURIComponent(jobId)}/cancel`, {
+            method: "POST",
+        }),
+    getRoboticsJob: (jobId: string, signal?: AbortSignal) =>
+        apiFetch<CrystalRoboticsJob>(`/crystal/robotics/jobs/${encodeURIComponent(jobId)}`, {
+            signal,
+            cache: "no-store",
+        }),
+    getRoboticsJobResult: (
+        jobId: string,
+        signal?: AbortSignal,
+    ): Promise<import("@/lib/generated/types").RoboticsResultRead> =>
+        apiFetch(`/crystal/robotics/jobs/${encodeURIComponent(jobId)}/result`, {
             signal,
             cache: "no-store",
         }),

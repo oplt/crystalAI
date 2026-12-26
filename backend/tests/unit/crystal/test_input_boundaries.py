@@ -3,8 +3,15 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from backend.modules.crystal.inspections import service as inspection_service
+from backend.modules.crystal.inspections.schemas import (
+    InspectionRuleSchema,
+    RuntimeInferenceRequest,
+)
+from backend.modules.crystal.inspections.service import validate_image_upload
+from backend.modules.crystal.model_registry import service
 from fastapi import HTTPException
-
+from sqlalchemy.exc import IntegrityError
 
 PNG_1X1 = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
@@ -12,22 +19,13 @@ PNG_1X1 = base64.b64decode(
 
 
 def test_image_filename_length_is_bounded() -> None:
-    from backend.modules.crystal.inspections.service import validate_image_upload
-
     with pytest.raises(ValueError, match="filename"):
         validate_image_upload(PNG_1X1, "image/png", f"{'a' * 256}.png")
 
 
 def test_rule_labels_and_rule_counts_are_bounded() -> None:
-    from backend.modules.crystal.inspections.schemas import (
-        InspectionRuleSchema,
-        RuntimeInferenceRequest,
-    )
-
     with pytest.raises(ValueError):
-        InspectionRuleSchema.model_validate(
-            {"type": "object_presence", "label": "x" * 256}
-        )
+        InspectionRuleSchema.model_validate({"type": "object_presence", "label": "x" * 256})
 
     request = {
         "inspection_id": "inspection-1",
@@ -39,9 +37,7 @@ def test_rule_labels_and_rule_counts_are_bounded() -> None:
         "image_content_type": "image/png",
         "model_storage_key": "model-key",
         "model_checksum": "checksum",
-        "rules": [
-            {"rule_type": "object_presence", "label": "cap"} for _ in range(21)
-        ],
+        "rules": [{"rule_type": "object_presence", "label": "cap"} for _ in range(21)],
     }
     with pytest.raises(ValueError):
         RuntimeInferenceRequest.model_validate(request)
@@ -49,8 +45,6 @@ def test_rule_labels_and_rule_counts_are_bounded() -> None:
 
 @pytest.mark.asyncio
 async def test_model_version_rejects_path_traversal(monkeypatch) -> None:
-    from backend.modules.crystal.model_registry import service
-
     model = SimpleNamespace(id="model-1", project_id="project-1")
     monkeypatch.setattr(service, "get_model", AsyncMock(return_value=model))
     store = AsyncMock()
@@ -79,8 +73,6 @@ async def test_model_version_rejects_path_traversal(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_model_local_storage_rejects_traversal(monkeypatch, tmp_path) -> None:
-    from backend.modules.crystal.model_registry import service
-
     root = tmp_path / "artifacts"
     monkeypatch.setattr(service, "_LOCAL_FALLBACK_DIR", root)
     monkeypatch.setattr(
@@ -97,8 +89,6 @@ async def test_model_local_storage_rejects_traversal(monkeypatch, tmp_path) -> N
 
 @pytest.mark.asyncio
 async def test_configured_model_storage_rejects_traversal(monkeypatch) -> None:
-    from backend.modules.crystal.model_registry import service
-
     download = AsyncMock(return_value=b"artifact")
     monkeypatch.setattr(
         service,
@@ -113,22 +103,18 @@ async def test_configured_model_storage_rejects_traversal(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_configured_inspection_storage_rejects_traversal(monkeypatch) -> None:
-    from backend.modules.crystal.inspections import service
-
+async def test_configured_inspection_storage_rejects_traversal() -> None:
     download = AsyncMock(return_value=b"image")
     storage = SimpleNamespace(is_configured=True, download_bytes=download)
 
     with pytest.raises(ValueError, match="storage key"):
-        await service._storage_get(storage, "../escape.png")
+        await inspection_service._storage_get(storage, "../escape.png")
 
     download.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_model_artifact_size_is_bounded(monkeypatch) -> None:
-    from backend.modules.crystal.model_registry import service
-
     model = SimpleNamespace(id="model-1", project_id="project-1")
     monkeypatch.setattr(service, "get_model", AsyncMock(return_value=model))
     monkeypatch.setattr(service.settings, "STORAGE_MAX_OBJECT_BYTES", 8)
@@ -156,10 +142,6 @@ async def test_model_artifact_size_is_bounded(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_model_failed_version_insert_cleans_up_artifact(monkeypatch) -> None:
-    from sqlalchemy.exc import IntegrityError
-
-    from backend.modules.crystal.model_registry import service
-
     model = SimpleNamespace(id="model-1", project_id="project-1")
     monkeypatch.setattr(service, "get_model", AsyncMock(return_value=model))
     monkeypatch.setattr(service, "_store_artifact", AsyncMock())
@@ -189,8 +171,6 @@ async def test_model_failed_version_insert_cleans_up_artifact(monkeypatch) -> No
 
 @pytest.mark.asyncio
 async def test_history_uses_explicit_crystal_membership_instead_of_projects(monkeypatch) -> None:
-    from backend.modules.crystal.inspections import service as inspection_service
-
     authorize = AsyncMock()
     monkeypatch.setattr(inspection_service, "authorize_crystal_operator", authorize)
     repo = SimpleNamespace(list_history=AsyncMock(return_value=([], 0)))

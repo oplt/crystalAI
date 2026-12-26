@@ -118,6 +118,12 @@ class OCRProvider:
     def close(self) -> None:
         """No persistent subprocess or model resources are held."""
 
+    def probe(self):
+        """Return engine availability with an explicit unavailable reason."""
+        from crystal_runtime.capabilities import probe_ocr
+
+        return probe_ocr(self._settings)
+
     def _run(self, command: list[str], *, timeout: float) -> subprocess.CompletedProcess:
         try:
             completed = subprocess.run(
@@ -130,8 +136,16 @@ class OCRProvider:
             )
         except subprocess.TimeoutExpired as exc:
             raise OCRError("Tesseract execution exceeded its timeout.") from exc
+        except FileNotFoundError as exc:
+            raise OCRError(
+                "OCR engine unavailable: Tesseract executable "
+                f"'{self._settings.executable}' was not found."
+            ) from exc
         except OSError as exc:
-            raise OCRError(f"Could not execute Tesseract: {exc}") from exc
+            raise OCRError(
+                "OCR engine unavailable: could not execute Tesseract "
+                f"'{self._settings.executable}': {exc}"
+            ) from exc
         output_size = len((completed.stdout or "").encode("utf-8"))
         if output_size > self._settings.max_output_bytes:
             raise OCRError("Tesseract output exceeds the configured size limit.")
@@ -145,7 +159,11 @@ class OCRProvider:
             timeout=min(self._settings.timeout_seconds, 10.0),
         )
         if completed.returncode != 0:
-            raise OCRError("Tesseract version query failed.")
+            detail = (completed.stderr or "").strip()[:200]
+            message = "Tesseract version query failed."
+            if detail:
+                message = f"{message} {detail}"
+            raise OCRError(message)
         first_line = (completed.stdout or "").strip().splitlines()
         if not first_line or not first_line[0].strip():
             raise OCRError("Tesseract returned no engine version.")

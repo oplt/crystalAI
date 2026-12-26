@@ -1,0 +1,17 @@
+scene_id: panda_table_pick_v1
+stack_version: ros_jazzy_gazebo_harmonic_moveit2
+target_model: crystal_asymmetric_pyramid_v1
+seed_strategy: numpy.default_rng(seed)
+scenarios:
+  - name: randomized_target_pose
+    outcome: seeded x-y position and yaw in configured workspace
+  - name: occluded_target
+    outcome: incomplete keypoint set must fail before planning
+  - name: unreachable_target
+    outcome: MoveIt planning failure must not execute a trajectory
+  - name: failed_grasp
+    outcome: post-lift vision must reject a target that did not follow the gripper
+  - name: stale_frame
+    outcome: stale RGB-D timestamps must fail before planning
+  - name: cancellation
+    outcome: active MoveGroup or ExecuteTrajectory goals must cancel before terminal state

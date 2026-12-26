@@ -86,6 +86,4 @@ async def update_organization_active(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return await OrganizationsService(db).update_active(
-        organization_id, current_user.id, payload
-    )
+    return await OrganizationsService(db).update_active(organization_id, current_user.id, payload)

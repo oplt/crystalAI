@@ -146,6 +146,7 @@ async def trigger_inspection(  # noqa: PLR0913, PLR0917
         batch_id=trigger.batch_id,
         status=trigger.status,
         error_message=trigger.error_message,
+        expires_at=trigger.expires_at,
         created_at=trigger.created_at,
     )
 
@@ -170,6 +171,7 @@ async def list_triggers(
             batch_id=x.batch_id,
             status=x.status,
             error_message=x.error_message,
+            expires_at=x.expires_at,
             created_at=x.created_at,
         )
         for x in items
@@ -185,7 +187,9 @@ async def list_deliveries(
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ):
-    items = await service.list_deliveries(db, user_id=current_user.id, integration_id=integration_id)
+    items = await service.list_deliveries(
+        db, user_id=current_user.id, integration_id=integration_id
+    )
     return [IndustrialDeliveryResponse.model_validate(x) for x in items]
 
 

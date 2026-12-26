@@ -9,6 +9,10 @@ from backend.core.db.base import Base
 from backend.modules.crystal.models import WorkspaceScoped
 
 
+TRIGGER_EXPIRY_SECONDS_FLOOR = 1
+TRIGGER_EXPIRY_SECONDS_CEILING = 86_400
+
+
 class IndustrialConnectionStatus(StrEnum):
     DISCONNECTED = "disconnected"
     CONNECTING = "connecting"
@@ -46,6 +50,8 @@ class CrystalIndustrialIntegration(WorkspaceScoped, Base):
         DateTime(timezone=True), nullable=True
     )
     last_tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_report_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    capability_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_id: Mapped[str] = mapped_column(String(128), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -79,6 +85,9 @@ class CrystalIndustrialTrigger(WorkspaceScoped, Base):
     sequence_id: Mapped[str] = mapped_column(String(128), nullable=False)
     product_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     batch_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     payload_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="received")
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -107,6 +116,8 @@ class CrystalIndustrialDelivery(WorkspaceScoped, Base):
     attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    broker_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    broker_acked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

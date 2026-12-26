@@ -33,6 +33,7 @@ class OrganizationResponse(BaseModel):
     created_at: datetime
     is_active: bool
 
+
 class OrganizationMemberCreate(RequestModel):
     user_id: str
     role: Literal["admin", "member"] = "member"

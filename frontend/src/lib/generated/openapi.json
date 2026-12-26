@@ -158,6 +158,159 @@
         "title": "AdminUserStatusUpdate",
         "type": "object"
       },
+      "AnomalySignature": {
+        "additionalProperties": false,
+        "properties": {
+          "input_name": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Input Name",
+            "type": "string"
+          },
+          "input_shape": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Input Shape",
+            "type": "array"
+          },
+          "mean": {
+            "default": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Mean",
+            "type": "array"
+          },
+          "output_name": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Output Name",
+            "type": "string"
+          },
+          "output_shape": {
+            "default": [
+              1,
+              1
+            ],
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Output Shape",
+            "type": "array"
+          },
+          "preprocessing": {
+            "const": "stretch_rgb_normalized",
+            "default": "stretch_rgb_normalized",
+            "title": "Preprocessing",
+            "type": "string"
+          },
+          "std": {
+            "default": [
+              255.0,
+              255.0,
+              255.0
+            ],
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Std",
+            "type": "array"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "const": "anomaly",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "input_name",
+          "output_name",
+          "input_shape"
+        ],
+        "title": "AnomalySignature",
+        "type": "object"
+      },
+      "AnomalyStage": {
+        "additionalProperties": false,
+        "properties": {
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/StageArtifactReference"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "provider": {
+            "const": "anomaly",
+            "title": "Provider",
+            "type": "string"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/AnomalySignature"
+          }
+        },
+        "required": [
+          "provider",
+          "artifacts",
+          "signature"
+        ],
+        "title": "AnomalyStage",
+        "type": "object"
+      },
       "ApiKeyCreateRequest": {
         "additionalProperties": false,
         "properties": {
@@ -739,6 +892,134 @@
         "title": "Body_create_inspection_api_v1_crystal_inspections_post",
         "type": "object"
       },
+      "Body_import_external_training_api_v1_crystal_training_jobs__job_id__import_complete_post": {
+        "properties": {
+          "dataset_checksum": {
+            "title": "Dataset Checksum",
+            "type": "string"
+          },
+          "evaluation": {
+            "maxLength": 16384,
+            "title": "Evaluation",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "model_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Name"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "dataset_checksum",
+          "evaluation",
+          "file"
+        ],
+        "title": "Body_import_external_training_api_v1_crystal_training_jobs__job_id__import_complete_post",
+        "type": "object"
+      },
+      "Body_import_external_training_api_v1_crystal_training_jobs__job_id__import_post": {
+        "properties": {
+          "dataset_checksum": {
+            "title": "Dataset Checksum",
+            "type": "string"
+          },
+          "evaluation": {
+            "maxLength": 16384,
+            "title": "Evaluation",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "model_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Name"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "dataset_checksum",
+          "evaluation",
+          "file"
+        ],
+        "title": "Body_import_external_training_api_v1_crystal_training_jobs__job_id__import_post",
+        "type": "object"
+      },
       "Body_test_version_api_v1_crystal_recipe_versions__version_id__test_post": {
         "properties": {
           "file": {
@@ -1133,6 +1414,95 @@
         "title": "CalibrationRead",
         "type": "object"
       },
+      "CalibrationReference": {
+        "additionalProperties": false,
+        "properties": {
+          "calibration_checksum": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Checksum"
+          },
+          "calibration_version_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Calibration Version Id",
+            "type": "string"
+          },
+          "camera_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Id"
+          },
+          "checksum": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checksum"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "lens_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lens Id"
+          },
+          "station_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Station Id"
+          }
+        },
+        "required": [
+          "calibration_version_id"
+        ],
+        "title": "CalibrationReference",
+        "type": "object"
+      },
       "CalibrationUncertainty": {
         "additionalProperties": false,
         "description": "Calibration uncertainty budget; values are propagated by measurement.",
@@ -1262,6 +1632,58 @@
           "stale"
         ],
         "title": "CameraHealthResponse",
+        "type": "object"
+      },
+      "CameraIntrinsicsSnapshot": {
+        "additionalProperties": false,
+        "description": "Pinhole camera matrix derived from the approved calibration registry entry.",
+        "properties": {
+          "cx_px": {
+            "title": "Cx Px",
+            "type": "number"
+          },
+          "cy_px": {
+            "title": "Cy Px",
+            "type": "number"
+          },
+          "distortion_coefficients": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 14,
+            "title": "Distortion Coefficients",
+            "type": "array"
+          },
+          "fx_px": {
+            "exclusiveMinimum": 0.0,
+            "title": "Fx Px",
+            "type": "number"
+          },
+          "fy_px": {
+            "exclusiveMinimum": 0.0,
+            "title": "Fy Px",
+            "type": "number"
+          },
+          "image_height_px": {
+            "exclusiveMinimum": 0.0,
+            "title": "Image Height Px",
+            "type": "integer"
+          },
+          "image_width_px": {
+            "exclusiveMinimum": 0.0,
+            "title": "Image Width Px",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fx_px",
+          "fy_px",
+          "cx_px",
+          "cy_px",
+          "image_width_px",
+          "image_height_px"
+        ],
+        "title": "CameraIntrinsicsSnapshot",
         "type": "object"
       },
       "CameraResponse": {
@@ -1958,6 +2380,11 @@
             "title": "Model Id",
             "type": "string"
           },
+          "provenance_json": {
+            "additionalProperties": true,
+            "title": "Provenance Json",
+            "type": "object"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -2012,6 +2439,11 @@
             "title": "Available",
             "type": "boolean"
           },
+          "eligible_for_production": {
+            "default": false,
+            "title": "Eligible For Production",
+            "type": "boolean"
+          },
           "key": {
             "enum": [
               "stations",
@@ -2023,6 +2455,29 @@
               "analytics"
             ],
             "title": "Key",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "default": "available",
+            "enum": [
+              "available",
+              "degraded",
+              "disabled",
+              "unvalidated"
+            ],
+            "title": "State",
             "type": "string"
           }
         },
@@ -2684,6 +3139,92 @@
         "title": "DeploymentResponse",
         "type": "object"
       },
+      "DevServiceList": {
+        "properties": {
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/DevServiceStatus"
+            },
+            "title": "Services",
+            "type": "array"
+          }
+        },
+        "required": [
+          "services"
+        ],
+        "title": "DevServiceList",
+        "type": "object"
+      },
+      "DevServiceStatus": {
+        "properties": {
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "stopped",
+              "starting",
+              "healthy",
+              "stopping",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "status"
+        ],
+        "title": "DevServiceStatus",
+        "type": "object"
+      },
+      "DevWorkerList": {
+        "properties": {
+          "workers": {
+            "items": {
+              "$ref": "#/components/schemas/DevWorkerStatus"
+            },
+            "title": "Workers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "workers"
+        ],
+        "title": "DevWorkerList",
+        "type": "object"
+      },
+      "DevWorkerStatus": {
+        "properties": {
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "queue_depth": {
+            "title": "Queue Depth",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "stopped",
+              "starting",
+              "healthy",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile",
+          "status",
+          "queue_depth"
+        ],
+        "title": "DevWorkerStatus",
+        "type": "object"
+      },
       "DiscoveredTool": {
         "properties": {
           "approved": {
@@ -2788,6 +3329,73 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "IndustrialBrokerAckRequest": {
+        "description": "Broker-level publish acknowledgement for one durable delivery.",
+        "properties": {
+          "broker_message_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Broker Message Id"
+          }
+        },
+        "title": "IndustrialBrokerAckRequest",
+        "type": "object"
+      },
+      "IndustrialConnectionReportRequest": {
+        "description": "Runtime-reported observed MQTT connectivity with failure details.",
+        "properties": {
+          "connected": {
+            "default": false,
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "error_type": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Type"
+          },
+          "heartbeat": {
+            "default": false,
+            "title": "Heartbeat",
+            "type": "boolean"
+          },
+          "protocol": {
+            "const": "mqtt",
+            "default": "mqtt",
+            "title": "Protocol",
+            "type": "string"
+          }
+        },
+        "title": "IndustrialConnectionReportRequest",
+        "type": "object"
+      },
       "IndustrialDeliveryResponse": {
         "properties": {
           "acknowledged_at": {
@@ -2805,6 +3413,29 @@
           "attempt_count": {
             "title": "Attempt Count",
             "type": "integer"
+          },
+          "broker_acked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Broker Acked At"
+          },
+          "broker_message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Broker Message Id"
           },
           "created_at": {
             "format": "date-time",
@@ -2882,6 +3513,35 @@
           "created_at"
         ],
         "title": "IndustrialDeliveryResponse",
+        "type": "object"
+      },
+      "IndustrialDownstreamAckRequest": {
+        "description": "Downstream application acknowledgement keyed by trigger sequence.",
+        "properties": {
+          "product_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "sequence_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Sequence Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sequence_id"
+        ],
+        "title": "IndustrialDownstreamAckRequest",
         "type": "object"
       },
       "IndustrialIntegrationCreate": {
@@ -2963,6 +3623,11 @@
       },
       "IndustrialIntegrationResponse": {
         "properties": {
+          "capability_json": {
+            "additionalProperties": true,
+            "title": "Capability Json",
+            "type": "object"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -3007,6 +3672,18 @@
               }
             ],
             "title": "Last Heartbeat At"
+          },
+          "last_report_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Report At"
           },
           "last_tested_at": {
             "anyOf": [
@@ -3073,6 +3750,7 @@
           "status",
           "last_heartbeat_at",
           "last_tested_at",
+          "last_report_at",
           "last_error",
           "created_by_id",
           "created_at",
@@ -3189,6 +3867,289 @@
         "title": "IndustrialIntegrationUpdate",
         "type": "object"
       },
+      "IndustrialPendingDelivery": {
+        "description": "Durable pending result delivery handed to the runtime connector.",
+        "properties": {
+          "attempt_count": {
+            "default": 0,
+            "title": "Attempt Count",
+            "type": "integer"
+          },
+          "delivery_key": {
+            "title": "Delivery Key",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "payload_json": {
+            "additionalProperties": true,
+            "title": "Payload Json",
+            "type": "object"
+          },
+          "result_topic": {
+            "title": "Result Topic",
+            "type": "string"
+          },
+          "sequence_id": {
+            "title": "Sequence Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sequence_id",
+          "delivery_key",
+          "result_topic",
+          "payload_json"
+        ],
+        "title": "IndustrialPendingDelivery",
+        "type": "object"
+      },
+      "IndustrialRuntimeConfigResponse": {
+        "description": "Connector configuration handed to the authenticated runtime connector.",
+        "properties": {
+          "allowed_hosts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Hosts",
+            "type": "array"
+          },
+          "ca_pem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ca Pem"
+          },
+          "client_cert_pem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Cert Pem"
+          },
+          "client_key_pem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Key Pem"
+          },
+          "credentials": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Credentials",
+            "type": "object"
+          },
+          "endpoint": {
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "heartbeat_interval_seconds": {
+            "exclusiveMinimum": 0.0,
+            "title": "Heartbeat Interval Seconds",
+            "type": "number"
+          },
+          "integration_id": {
+            "title": "Integration Id",
+            "type": "string"
+          },
+          "max_payload_bytes": {
+            "exclusiveMinimum": 0.0,
+            "title": "Max Payload Bytes",
+            "type": "integer"
+          },
+          "poll_interval_seconds": {
+            "exclusiveMinimum": 0.0,
+            "title": "Poll Interval Seconds",
+            "type": "number"
+          },
+          "qos": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Qos",
+            "type": "object"
+          },
+          "reconnect": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Reconnect",
+            "type": "object"
+          },
+          "station_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Station Id"
+          },
+          "topics": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Topics",
+            "type": "object"
+          },
+          "trigger_expiry_seconds": {
+            "exclusiveMinimum": 0.0,
+            "title": "Trigger Expiry Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "integration_id",
+          "endpoint",
+          "topics",
+          "qos",
+          "reconnect",
+          "max_payload_bytes",
+          "trigger_expiry_seconds",
+          "heartbeat_interval_seconds",
+          "poll_interval_seconds"
+        ],
+        "title": "IndustrialRuntimeConfigResponse",
+        "type": "object"
+      },
+      "IndustrialRuntimeTriggerRequest": {
+        "description": "Typed trigger payload submitted by the factory-local MQTT connector.",
+        "properties": {
+          "batch_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
+          },
+          "content_type": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Type"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "image_base64": {
+            "anyOf": [
+              {
+                "maxLength": 139810152,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Base64"
+          },
+          "issued_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued At"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Id"
+          },
+          "schema_version": {
+            "default": "1",
+            "pattern": "^1$",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "sequence_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Sequence Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sequence_id"
+        ],
+        "title": "IndustrialRuntimeTriggerRequest",
+        "type": "object"
+      },
       "IndustrialTriggerResponse": {
         "properties": {
           "batch_id": {
@@ -3217,6 +4178,18 @@
               }
             ],
             "title": "Error Message"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
           },
           "id": {
             "title": "Id",
@@ -3271,6 +4244,150 @@
         "title": "IndustrialTriggerResponse",
         "type": "object"
       },
+      "InspectionAnalyticsResponse": {
+        "additionalProperties": false,
+        "description": "Bounded operational yield aggregate with explicit exclusions and recent attention.",
+        "properties": {
+          "accepted_count": {
+            "minimum": 0.0,
+            "title": "Accepted Count",
+            "type": "integer"
+          },
+          "average_inference_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Inference Ms"
+          },
+          "bucket": {
+            "enum": [
+              "hour",
+              "day"
+            ],
+            "title": "Bucket",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/InspectionDispositionCounts"
+          },
+          "excluded_error_count": {
+            "minimum": 0.0,
+            "title": "Excluded Error Count",
+            "type": "integer"
+          },
+          "excluded_review_count": {
+            "minimum": 0.0,
+            "title": "Excluded Review Count",
+            "type": "integer"
+          },
+          "first_pass_yield_supported": {
+            "const": false,
+            "default": false,
+            "title": "First Pass Yield Supported",
+            "type": "boolean"
+          },
+          "metric_formula": {
+            "default": "accepted / (accepted + rejected)",
+            "title": "Metric Formula",
+            "type": "string"
+          },
+          "metric_name": {
+            "const": "operational_yield",
+            "default": "operational_yield",
+            "title": "Metric Name",
+            "type": "string"
+          },
+          "operational_yield": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operational Yield"
+          },
+          "operational_yield_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operational Yield Pct"
+          },
+          "recent_attention": {
+            "items": {
+              "$ref": "#/components/schemas/InspectionStatusResponse"
+            },
+            "title": "Recent Attention",
+            "type": "array"
+          },
+          "rejected_count": {
+            "minimum": 0.0,
+            "title": "Rejected Count",
+            "type": "integer"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/YieldBucket"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "station_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Station Id"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "window_end": {
+            "format": "date-time",
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_start": {
+            "format": "date-time",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_start",
+          "window_end",
+          "timezone",
+          "bucket",
+          "counts",
+          "accepted_count",
+          "rejected_count",
+          "excluded_review_count",
+          "excluded_error_count"
+        ],
+        "title": "InspectionAnalyticsResponse",
+        "type": "object"
+      },
       "InspectionDecision": {
         "description": "Inspection quality decision outcomes.",
         "enum": [
@@ -3281,6 +4398,58 @@
         ],
         "title": "InspectionDecision",
         "type": "string"
+      },
+      "InspectionDispositionCounts": {
+        "additionalProperties": false,
+        "description": "Explicit disposition counts across one bounded inspection window.",
+        "properties": {
+          "completed": {
+            "minimum": 0.0,
+            "title": "Completed",
+            "type": "integer"
+          },
+          "error": {
+            "minimum": 0.0,
+            "title": "Error",
+            "type": "integer"
+          },
+          "failed": {
+            "minimum": 0.0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "passed": {
+            "minimum": 0.0,
+            "title": "Passed",
+            "type": "integer"
+          },
+          "pending": {
+            "minimum": 0.0,
+            "title": "Pending",
+            "type": "integer"
+          },
+          "review": {
+            "minimum": 0.0,
+            "title": "Review",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "completed",
+          "passed",
+          "failed",
+          "review",
+          "error",
+          "pending"
+        ],
+        "title": "InspectionDispositionCounts",
+        "type": "object"
       },
       "InspectionEvidence": {
         "description": "Evidence metadata exposed by inspection endpoints.",
@@ -3338,9 +4507,137 @@
         "title": "InspectionHistoryResponse",
         "type": "object"
       },
+      "InspectionLineageContract": {
+        "additionalProperties": true,
+        "description": "Typed execution lineage; legacy results have empty lineage.",
+        "properties": {
+          "attempt_generation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Generation"
+          },
+          "contract_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Version"
+          },
+          "model_checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Checksum"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "model_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version Id"
+          },
+          "recipe_checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Checksum"
+          },
+          "recipe_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Version Id"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/StageResultContract"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "transforms": {
+            "items": {
+              "$ref": "#/components/schemas/StageTransformContract"
+            },
+            "title": "Transforms",
+            "type": "array"
+          }
+        },
+        "title": "InspectionLineageContract",
+        "type": "object"
+      },
       "InspectionResultResponse": {
         "description": "persisted inference output and rule results.",
         "properties": {
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/StageArtifactReferenceContract"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "attempt_generation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Generation"
+          },
           "calibration_checksum": {
             "anyOf": [
               {
@@ -3362,6 +4659,24 @@
               }
             ],
             "title": "Calibration Version Id"
+          },
+          "calibrations": {
+            "items": {
+              "$ref": "#/components/schemas/StageCalibrationReferenceContract"
+            },
+            "title": "Calibrations",
+            "type": "array"
+          },
+          "contract_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Version"
           },
           "decision": {
             "$ref": "#/components/schemas/InspectionDecision"
@@ -3400,9 +4715,7 @@
             "type": "string"
           },
           "lineage": {
-            "additionalProperties": true,
-            "title": "Lineage",
-            "type": "object"
+            "$ref": "#/components/schemas/InspectionLineageContract"
           },
           "model_checksum": {
             "anyOf": [
@@ -3426,6 +4739,28 @@
             ],
             "title": "Model Version Id"
           },
+          "recipe_checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Checksum"
+          },
+          "recipe_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Version Id"
+          },
           "rule_results": {
             "items": {
               "$ref": "#/components/schemas/RuleResultContract"
@@ -3435,10 +4770,16 @@
           },
           "stage_results": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/StageResultContract"
             },
             "title": "Stage Results",
+            "type": "array"
+          },
+          "transforms": {
+            "items": {
+              "$ref": "#/components/schemas/StageTransformContract"
+            },
+            "title": "Transforms",
             "type": "array"
           }
         },
@@ -3821,6 +5162,50 @@
         "title": "InspectionStatusResponse",
         "type": "object"
       },
+      "MeasurementOutputContract": {
+        "additionalProperties": true,
+        "description": "Measurement output attached to a measurement stage record.",
+        "properties": {
+          "method": {
+            "default": "",
+            "title": "Method",
+            "type": "string"
+          },
+          "value": {
+            "default": 0.0,
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "title": "MeasurementOutputContract",
+        "type": "object"
+      },
+      "MeasurementStage": {
+        "additionalProperties": false,
+        "properties": {
+          "calibration": {
+            "$ref": "#/components/schemas/CalibrationReference"
+          },
+          "provider": {
+            "const": "measurement",
+            "title": "Provider",
+            "type": "string"
+          },
+          "request": {
+            "additionalProperties": true,
+            "minProperties": 1,
+            "title": "Request",
+            "type": "object"
+          }
+        },
+        "required": [
+          "provider",
+          "calibration",
+          "request"
+        ],
+        "title": "MeasurementStage",
+        "type": "object"
+      },
       "MetricsResponse": {
         "properties": {
           "active_users": {
@@ -3897,6 +5282,44 @@
           "code"
         ],
         "title": "MfaVerifyRequest",
+        "type": "object"
+      },
+      "OCROutputContract": {
+        "additionalProperties": true,
+        "description": "OCR output attached to an OCR stage record.",
+        "properties": {
+          "confidence": {
+            "default": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "title": "OCROutputContract",
+        "type": "object"
+      },
+      "OCRStage": {
+        "additionalProperties": false,
+        "properties": {
+          "options": {
+            "additionalProperties": true,
+            "title": "Options",
+            "type": "object"
+          },
+          "provider": {
+            "const": "ocr",
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "title": "OCRStage",
         "type": "object"
       },
       "ObservabilityDashboards": {
@@ -4756,8 +6179,29 @@
           },
           "stages": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "discriminator": {
+                "mapping": {
+                  "anomaly": "#/components/schemas/AnomalyStage",
+                  "measurement": "#/components/schemas/MeasurementStage",
+                  "ocr": "#/components/schemas/OCRStage",
+                  "segmentation": "#/components/schemas/SegmentationStage"
+                },
+                "propertyName": "provider"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/AnomalyStage"
+                },
+                {
+                  "$ref": "#/components/schemas/SegmentationStage"
+                },
+                {
+                  "$ref": "#/components/schemas/MeasurementStage"
+                },
+                {
+                  "$ref": "#/components/schemas/OCRStage"
+                }
+              ]
             },
             "maxItems": 20,
             "title": "Stages",
@@ -4933,6 +6377,1347 @@
           "new_password"
         ],
         "title": "ResetPasswordRequest",
+        "type": "object"
+      },
+      "RoboticsCalibrationProvenanceRead": {
+        "additionalProperties": false,
+        "description": "Approved registry lineage for the complete robotics calibration snapshot.",
+        "properties": {
+          "approved_at": {
+            "format": "date-time",
+            "title": "Approved At",
+            "type": "string"
+          },
+          "calibration_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Calibration Checksum",
+            "type": "string"
+          },
+          "calibration_id": {
+            "title": "Calibration Id",
+            "type": "string"
+          },
+          "camera_id": {
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "snapshot_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Snapshot Checksum",
+            "type": "string"
+          },
+          "station_id": {
+            "title": "Station Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "approved",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calibration_id",
+          "calibration_checksum",
+          "snapshot_checksum",
+          "status",
+          "station_id",
+          "camera_id",
+          "approved_at"
+        ],
+        "title": "RoboticsCalibrationProvenanceRead",
+        "type": "object"
+      },
+      "RoboticsCalibrationSnapshotRead": {
+        "additionalProperties": false,
+        "description": "Directly consumable sensor, transform, uncertainty, and provenance snapshot.",
+        "properties": {
+          "depth_sigma_m": {
+            "exclusiveMinimum": 0.0,
+            "title": "Depth Sigma M",
+            "type": "number"
+          },
+          "intrinsics": {
+            "$ref": "#/components/schemas/CameraIntrinsicsSnapshot"
+          },
+          "pixel_sigma_px": {
+            "exclusiveMinimum": 0.0,
+            "title": "Pixel Sigma Px",
+            "type": "number"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/RoboticsCalibrationProvenanceRead"
+          },
+          "world_T_camera": {
+            "$ref": "#/components/schemas/RoboticsTransform"
+          }
+        },
+        "required": [
+          "intrinsics",
+          "world_T_camera",
+          "provenance",
+          "pixel_sigma_px",
+          "depth_sigma_m"
+        ],
+        "title": "RoboticsCalibrationSnapshotRead",
+        "type": "object"
+      },
+      "RoboticsConfigurationCreate": {
+        "additionalProperties": false,
+        "description": "Bind an approved camera calibration to a simulation world transform.",
+        "properties": {
+          "calibration_version_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Calibration Version Id",
+            "type": "string"
+          },
+          "camera_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "depth_sigma_m": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Depth Sigma M",
+            "type": "number"
+          },
+          "max_observation_age_seconds": {
+            "default": 2.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 10.0,
+            "title": "Max Observation Age Seconds",
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "pixel_sigma_px": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10.0,
+            "title": "Pixel Sigma Px",
+            "type": "number"
+          },
+          "station_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Station Id",
+            "type": "string"
+          },
+          "world_T_camera": {
+            "$ref": "#/components/schemas/RoboticsTransform"
+          }
+        },
+        "required": [
+          "name",
+          "station_id",
+          "camera_id",
+          "calibration_version_id",
+          "world_T_camera",
+          "pixel_sigma_px",
+          "depth_sigma_m"
+        ],
+        "title": "RoboticsConfigurationCreate",
+        "type": "object"
+      },
+      "RoboticsConfigurationRead": {
+        "additionalProperties": false,
+        "description": "Persisted immutable configuration and calibration lineage.",
+        "properties": {
+          "calibration_checksum": {
+            "title": "Calibration Checksum",
+            "type": "string"
+          },
+          "calibration_snapshot": {
+            "$ref": "#/components/schemas/RoboticsCalibrationSnapshotRead"
+          },
+          "calibration_snapshot_checksum": {
+            "title": "Calibration Snapshot Checksum",
+            "type": "string"
+          },
+          "calibration_version_id": {
+            "title": "Calibration Version Id",
+            "type": "string"
+          },
+          "camera_id": {
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "configuration_checksum": {
+            "title": "Configuration Checksum",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_id": {
+            "title": "Created By Id",
+            "type": "string"
+          },
+          "depth_sigma_m": {
+            "title": "Depth Sigma M",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "intrinsics": {
+            "$ref": "#/components/schemas/CameraIntrinsicsSnapshot"
+          },
+          "max_observation_age_seconds": {
+            "title": "Max Observation Age Seconds",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pixel_sigma_px": {
+            "title": "Pixel Sigma Px",
+            "type": "number"
+          },
+          "station_id": {
+            "title": "Station Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "world_T_camera": {
+            "$ref": "#/components/schemas/RoboticsTransform"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "station_id",
+          "camera_id",
+          "calibration_version_id",
+          "calibration_checksum",
+          "calibration_snapshot_checksum",
+          "configuration_checksum",
+          "intrinsics",
+          "world_T_camera",
+          "calibration_snapshot",
+          "pixel_sigma_px",
+          "depth_sigma_m",
+          "max_observation_age_seconds",
+          "created_by_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "RoboticsConfigurationRead",
+        "type": "object"
+      },
+      "RoboticsJobCreate": {
+        "additionalProperties": false,
+        "description": "A simulation-only localization, pose benchmark, or picking request.",
+        "properties": {
+          "bbox_xyxy_px": {
+            "anyOf": [
+              {
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bbox Xyxy Px"
+          },
+          "benchmark_id": {
+            "anyOf": [
+              {
+                "const": "crystal_asymmetric_pyramid_v1",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Id"
+          },
+          "configuration_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Configuration Id",
+            "type": "string"
+          },
+          "depth_encoding": {
+            "anyOf": [
+              {
+                "enum": [
+                  "32FC1_m",
+                  "16UC1_mm"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth Encoding"
+          },
+          "depth_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth Sha256"
+          },
+          "image_height_px": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Height Px"
+          },
+          "image_width_px": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Width Px"
+          },
+          "keypoints": {
+            "items": {
+              "$ref": "#/components/schemas/RoboticsKeypoint"
+            },
+            "maxItems": 6,
+            "title": "Keypoints",
+            "type": "array"
+          },
+          "object_label": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Label"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "rgb_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rgb Sha256"
+          },
+          "simulation_frame_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Simulation Frame Id",
+            "type": "string"
+          },
+          "simulation_scene_id": {
+            "anyOf": [
+              {
+                "const": "panda_table_pick_v1",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulation Scene Id"
+          },
+          "simulation_seed": {
+            "default": 0,
+            "maximum": 4294967295.0,
+            "minimum": 0.0,
+            "title": "Simulation Seed",
+            "type": "integer"
+          },
+          "task": {
+            "enum": [
+              "object_localization",
+              "pose_benchmark",
+              "simulation_pick"
+            ],
+            "title": "Task",
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "default": 90,
+            "exclusiveMinimum": 0.0,
+            "maximum": 120.0,
+            "title": "Timeout Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "configuration_id",
+          "task",
+          "simulation_frame_id"
+        ],
+        "title": "RoboticsJobCreate",
+        "type": "object"
+      },
+      "RoboticsJobRead": {
+        "additionalProperties": false,
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "configuration_checksum": {
+            "title": "Configuration Checksum",
+            "type": "string"
+          },
+          "configuration_id": {
+            "title": "Configuration Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_id": {
+            "title": "Created By Id",
+            "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/RoboticsPickEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/RoboticsJobCreate"
+          },
+          "result_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Id"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "claimed",
+              "observing",
+              "estimating_pose",
+              "planning",
+              "executing",
+              "verifying",
+              "cancel_requested",
+              "cancelled",
+              "succeeded",
+              "completed",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "configuration_id",
+          "configuration_checksum",
+          "status",
+          "input",
+          "created_by_id",
+          "created_at"
+        ],
+        "title": "RoboticsJobRead",
+        "type": "object"
+      },
+      "RoboticsJobResultSubmit": {
+        "additionalProperties": false,
+        "properties": {
+          "result": {
+            "discriminator": {
+              "mapping": {
+                "object_localization": "#/components/schemas/RoboticsLocalizationResult",
+                "pose_benchmark": "#/components/schemas/RoboticsPoseBenchmarkResult",
+                "simulation_pick": "#/components/schemas/RoboticsSimulationPickResult"
+              },
+              "propertyName": "result_type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoboticsLocalizationResult"
+              },
+              {
+                "$ref": "#/components/schemas/RoboticsPoseBenchmarkResult"
+              },
+              {
+                "$ref": "#/components/schemas/RoboticsSimulationPickResult"
+              }
+            ],
+            "title": "Result"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "title": "RoboticsJobResultSubmit",
+        "type": "object"
+      },
+      "RoboticsJobTransition": {
+        "additionalProperties": false,
+        "description": "One compare-and-swap workflow state transition and its durable evidence.",
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/RoboticsPickEvidence"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoboticsSimulationPickResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "observing",
+              "estimating_pose",
+              "planning",
+              "executing",
+              "verifying",
+              "cancelled",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "evidence"
+        ],
+        "title": "RoboticsJobTransition",
+        "type": "object"
+      },
+      "RoboticsKeypoint": {
+        "additionalProperties": false,
+        "description": "Image point corresponding to one fixed benchmark-model landmark.",
+        "properties": {
+          "index": {
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "u_px": {
+            "minimum": 0.0,
+            "title": "U Px",
+            "type": "number"
+          },
+          "v_px": {
+            "minimum": 0.0,
+            "title": "V Px",
+            "type": "number"
+          }
+        },
+        "required": [
+          "index",
+          "u_px",
+          "v_px"
+        ],
+        "title": "RoboticsKeypoint",
+        "type": "object"
+      },
+      "RoboticsLocalizationResult": {
+        "additionalProperties": false,
+        "description": "Depth-backed camera/world position and covariance in m and m².",
+        "properties": {
+          "calibration_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Calibration Checksum",
+            "type": "string"
+          },
+          "calibration_snapshot_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Calibration Snapshot Checksum",
+            "type": "string"
+          },
+          "calibration_version_id": {
+            "title": "Calibration Version Id",
+            "type": "string"
+          },
+          "camera_frame": {
+            "const": "camera_optical",
+            "title": "Camera Frame",
+            "type": "string"
+          },
+          "covariance_world_m2": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Covariance World M2",
+            "type": "array"
+          },
+          "depth_sample_m": {
+            "exclusiveMinimum": 0.0,
+            "title": "Depth Sample M",
+            "type": "number"
+          },
+          "object_label": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Object Label",
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "point_camera_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Point Camera M",
+            "type": "array"
+          },
+          "point_world_m": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Point World M",
+            "type": "array"
+          },
+          "result_type": {
+            "const": "object_localization",
+            "title": "Result Type",
+            "type": "string"
+          },
+          "transform_direction": {
+            "const": "world_T_camera",
+            "title": "Transform Direction",
+            "type": "string"
+          },
+          "translation_unit": {
+            "const": "m",
+            "title": "Translation Unit",
+            "type": "string"
+          },
+          "world_frame": {
+            "const": "world",
+            "title": "World Frame",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result_type",
+          "observed_at",
+          "object_label",
+          "world_frame",
+          "camera_frame",
+          "transform_direction",
+          "translation_unit",
+          "point_camera_m",
+          "point_world_m",
+          "covariance_world_m2",
+          "depth_sample_m",
+          "calibration_version_id",
+          "calibration_checksum",
+          "calibration_snapshot_checksum"
+        ],
+        "title": "RoboticsLocalizationResult",
+        "type": "object"
+      },
+      "RoboticsPickEvidence": {
+        "additionalProperties": false,
+        "description": "Typed, timestamped evidence for one simulation picking workflow state.",
+        "properties": {
+          "calibration_snapshot_checksum": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Snapshot Checksum"
+          },
+          "controller_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "succeeded",
+                  "aborted",
+                  "cancelled",
+                  "rejected"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Controller Status"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "occluded_target",
+                  "stale_frame",
+                  "pose_uncertain",
+                  "out_of_workspace",
+                  "unreachable",
+                  "plan_failed",
+                  "execution_failed",
+                  "grasp_failed",
+                  "timeout",
+                  "cancelled",
+                  "simulation_unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "execution_time_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Time Ms"
+          },
+          "following_error_m": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Following Error M"
+          },
+          "frame_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Id"
+          },
+          "grasp_verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grasp Verified"
+          },
+          "gripper_closed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gripper Closed"
+          },
+          "object_attached": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Attached"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "planner_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planner Id"
+          },
+          "planning_time_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planning Time Ms"
+          },
+          "pose_covariance_camera": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pose Covariance Camera"
+          },
+          "pose_world_object": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoboticsTransform"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reachable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reachable"
+          },
+          "reprojection_rmse_px": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reprojection Rmse Px"
+          },
+          "scene_id": {
+            "anyOf": [
+              {
+                "const": "panda_table_pick_v1",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Id"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 4294967295.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "stage": {
+            "enum": [
+              "observing",
+              "estimating_pose",
+              "planning",
+              "executing",
+              "verifying",
+              "succeeded",
+              "failed",
+              "cancel_requested",
+              "cancelled"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "summary": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          },
+          "target_label": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Label"
+          },
+          "target_visible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Visible"
+          },
+          "trajectory_checksum": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trajectory Checksum"
+          }
+        },
+        "required": [
+          "stage",
+          "occurred_at",
+          "summary"
+        ],
+        "title": "RoboticsPickEvidence",
+        "type": "object"
+      },
+      "RoboticsPoseBenchmarkResult": {
+        "additionalProperties": false,
+        "description": "6D pose result for the one named simulation benchmark only.",
+        "properties": {
+          "benchmark_id": {
+            "const": "crystal_asymmetric_pyramid_v1",
+            "title": "Benchmark Id",
+            "type": "string"
+          },
+          "calibration_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Calibration Checksum",
+            "type": "string"
+          },
+          "calibration_snapshot_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Calibration Snapshot Checksum",
+            "type": "string"
+          },
+          "calibration_version_id": {
+            "title": "Calibration Version Id",
+            "type": "string"
+          },
+          "camera_T_object": {
+            "$ref": "#/components/schemas/RoboticsTransform"
+          },
+          "covariance_order": {
+            "const": "rotation_xyz_rad_then_translation_xyz_m",
+            "title": "Covariance Order",
+            "type": "string"
+          },
+          "object_model_id": {
+            "const": "crystal_asymmetric_pyramid_v1",
+            "title": "Object Model Id",
+            "type": "string"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "pose_covariance_camera": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Pose Covariance Camera",
+            "type": "array"
+          },
+          "quaternion_order": {
+            "const": "xyzw",
+            "title": "Quaternion Order",
+            "type": "string"
+          },
+          "quaternion_xyzw": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Quaternion Xyzw",
+            "type": "array"
+          },
+          "reprojection_rmse_px": {
+            "minimum": 0.0,
+            "title": "Reprojection Rmse Px",
+            "type": "number"
+          },
+          "result_type": {
+            "const": "pose_benchmark",
+            "title": "Result Type",
+            "type": "string"
+          },
+          "world_T_object": {
+            "$ref": "#/components/schemas/RoboticsTransform"
+          }
+        },
+        "required": [
+          "result_type",
+          "observed_at",
+          "benchmark_id",
+          "object_model_id",
+          "camera_T_object",
+          "world_T_object",
+          "quaternion_xyzw",
+          "quaternion_order",
+          "covariance_order",
+          "pose_covariance_camera",
+          "reprojection_rmse_px",
+          "calibration_version_id",
+          "calibration_checksum",
+          "calibration_snapshot_checksum"
+        ],
+        "title": "RoboticsPoseBenchmarkResult",
+        "type": "object"
+      },
+      "RoboticsResultRead": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "result": {
+            "discriminator": {
+              "mapping": {
+                "object_localization": "#/components/schemas/RoboticsLocalizationResult",
+                "pose_benchmark": "#/components/schemas/RoboticsPoseBenchmarkResult",
+                "simulation_pick": "#/components/schemas/RoboticsSimulationPickResult"
+              },
+              "propertyName": "result_type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoboticsLocalizationResult"
+              },
+              {
+                "$ref": "#/components/schemas/RoboticsPoseBenchmarkResult"
+              },
+              {
+                "$ref": "#/components/schemas/RoboticsSimulationPickResult"
+              }
+            ],
+            "title": "Result"
+          }
+        },
+        "required": [
+          "id",
+          "job_id",
+          "created_at",
+          "result"
+        ],
+        "title": "RoboticsResultRead",
+        "type": "object"
+      },
+      "RoboticsSimulationPickResult": {
+        "additionalProperties": false,
+        "description": "Successful pick evidence tied to the supported simulation scene and stack.",
+        "properties": {
+          "completed_at": {
+            "format": "date-time",
+            "title": "Completed At",
+            "type": "string"
+          },
+          "duration_ms": {
+            "minimum": 0.0,
+            "title": "Duration Ms",
+            "type": "number"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/RoboticsPickEvidence"
+            },
+            "maxItems": 6,
+            "minItems": 6,
+            "title": "Evidence",
+            "type": "array"
+          },
+          "grasp_verified": {
+            "const": true,
+            "title": "Grasp Verified",
+            "type": "boolean"
+          },
+          "result_type": {
+            "const": "simulation_pick",
+            "title": "Result Type",
+            "type": "string"
+          },
+          "scene_id": {
+            "const": "panda_table_pick_v1",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "seed": {
+            "maximum": 4294967295.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "stack_version": {
+            "const": "ros_jazzy_gazebo_harmonic_moveit2",
+            "title": "Stack Version",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "target_label": {
+            "const": "crystal_asymmetric_pyramid_v1",
+            "title": "Target Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "result_type",
+          "target_label",
+          "scene_id",
+          "stack_version",
+          "seed",
+          "started_at",
+          "completed_at",
+          "duration_ms",
+          "grasp_verified",
+          "evidence"
+        ],
+        "title": "RoboticsSimulationPickResult",
+        "type": "object"
+      },
+      "RoboticsTransform": {
+        "additionalProperties": false,
+        "description": "Named ``parent_T_child`` rigid transform; translation is always meters.",
+        "properties": {
+          "child_frame": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Child Frame",
+            "type": "string"
+          },
+          "matrix": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Matrix",
+            "type": "array"
+          },
+          "parent_frame": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Parent Frame",
+            "type": "string"
+          },
+          "translation_unit": {
+            "const": "m",
+            "title": "Translation Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent_frame",
+          "child_frame",
+          "translation_unit",
+          "matrix"
+        ],
+        "title": "RoboticsTransform",
         "type": "object"
       },
       "RuleEvaluationContract": {
@@ -5134,6 +7919,19 @@
               }
             ],
             "title": "Text Confidence"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "maxLength": 384,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Id"
           }
         },
         "required": [
@@ -5331,9 +8129,7 @@
             "title": "Latency"
           },
           "lineage": {
-            "additionalProperties": true,
-            "title": "Lineage",
-            "type": "object"
+            "$ref": "#/components/schemas/InspectionLineageContract"
           },
           "model_id": {
             "maxLength": 128,
@@ -5359,12 +8155,32 @@
           },
           "stage_results": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/StageResultContract"
             },
             "maxItems": 20,
             "title": "Stage Results",
             "type": "array"
+          },
+          "tracking_events": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeTrackingEvent"
+            },
+            "maxItems": 100,
+            "title": "Tracking Events",
+            "type": "array"
+          },
+          "tracking_session_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracking Session Id"
           }
         },
         "required": [
@@ -5379,6 +8195,30 @@
       "RuntimeHealthMetrics": {
         "additionalProperties": false,
         "properties": {
+          "applied_deployment_generation": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied Deployment Generation"
+          },
+          "desired_deployment_generation": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desired Deployment Generation"
+          },
           "fps": {
             "maximum": 1000.0,
             "minimum": 0.0,
@@ -5483,6 +8323,18 @@
             "title": "Checksum",
             "type": "string"
           },
+          "deployment_generation": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployment Generation"
+          },
           "deployment_id": {
             "title": "Deployment Id",
             "type": "string"
@@ -5491,6 +8343,17 @@
             "additionalProperties": true,
             "title": "Evidence Retention",
             "type": "object"
+          },
+          "model_checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Checksum"
           },
           "model_id": {
             "title": "Model Id",
@@ -5558,6 +8421,15 @@
             "additionalProperties": true,
             "title": "Timeout Settings",
             "type": "object"
+          },
+          "tracking_zones": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 128,
+            "title": "Tracking Zones",
+            "type": "array"
           }
         },
         "required": [
@@ -5629,6 +8501,285 @@
           "token"
         ],
         "title": "RuntimeRegisterResponse",
+        "type": "object"
+      },
+      "RuntimeTrackingEvent": {
+        "additionalProperties": false,
+        "description": "One typed and idempotent runtime zone event.",
+        "properties": {
+          "camera_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "negative_to_positive",
+                  "positive_to_negative"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "dwell_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dwell Seconds"
+          },
+          "event_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Event Id",
+            "type": "string"
+          },
+          "event_type": {
+            "enum": [
+              "line_crossing",
+              "zone_enter",
+              "zone_exit",
+              "dwell"
+            ],
+            "title": "Event Type",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "session_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          },
+          "track_id": {
+            "maxLength": 384,
+            "minLength": 1,
+            "title": "Track Id",
+            "type": "string"
+          },
+          "x": {
+            "minimum": 0.0,
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "minimum": 0.0,
+            "title": "Y",
+            "type": "number"
+          },
+          "zone_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Zone Id",
+            "type": "string"
+          },
+          "zone_name": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Zone Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "zone_id",
+          "track_id",
+          "camera_id",
+          "session_id",
+          "occurred_at",
+          "x",
+          "y"
+        ],
+        "title": "RuntimeTrackingEvent",
+        "type": "object"
+      },
+      "SegmentationSignature": {
+        "additionalProperties": false,
+        "properties": {
+          "input_name": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Input Name",
+            "type": "string"
+          },
+          "input_shape": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Input Shape",
+            "type": "array"
+          },
+          "mask_layout": {
+            "default": "NCHW",
+            "enum": [
+              "NCHW",
+              "NHWC"
+            ],
+            "title": "Mask Layout",
+            "type": "string"
+          },
+          "mask_threshold": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Mask Threshold",
+            "type": "number"
+          },
+          "mean": {
+            "default": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Mean",
+            "type": "array"
+          },
+          "output_name": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Output Name",
+            "type": "string"
+          },
+          "output_shape": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Output Shape",
+            "type": "array"
+          },
+          "preprocessing": {
+            "const": "stretch_rgb_normalized",
+            "default": "stretch_rgb_normalized",
+            "title": "Preprocessing",
+            "type": "string"
+          },
+          "std": {
+            "default": [
+              255.0,
+              255.0,
+              255.0
+            ],
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Std",
+            "type": "array"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "const": "segmentation",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "input_name",
+          "output_name",
+          "input_shape",
+          "output_shape"
+        ],
+        "title": "SegmentationSignature",
+        "type": "object"
+      },
+      "SegmentationStage": {
+        "additionalProperties": false,
+        "properties": {
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/StageArtifactReference"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "provider": {
+            "const": "segmentation",
+            "title": "Provider",
+            "type": "string"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/SegmentationSignature"
+          }
+        },
+        "required": [
+          "provider",
+          "artifacts",
+          "signature"
+        ],
+        "title": "SegmentationStage",
         "type": "object"
       },
       "ServerConfigurationView": {
@@ -6077,6 +9228,349 @@
         "title": "SignUpRequest",
         "type": "object"
       },
+      "StageArtifactReference": {
+        "additionalProperties": false,
+        "properties": {
+          "checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Checksum",
+            "type": "string"
+          },
+          "key": {
+            "default": "model",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "model_version_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Model Version Id",
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "enum": [
+                  "anomaly",
+                  "segmentation"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "model_version_id",
+          "checksum"
+        ],
+        "title": "StageArtifactReference",
+        "type": "object"
+      },
+      "StageArtifactReferenceContract": {
+        "additionalProperties": false,
+        "description": "Immutable artifact reference retained in a stage record.",
+        "properties": {
+          "checksum": {
+            "title": "Checksum",
+            "type": "string"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "model_version_id": {
+            "title": "Model Version Id",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          },
+          "test_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Only"
+          }
+        },
+        "required": [
+          "model_version_id",
+          "checksum"
+        ],
+        "title": "StageArtifactReferenceContract",
+        "type": "object"
+      },
+      "StageCalibrationReferenceContract": {
+        "additionalProperties": false,
+        "description": "Immutable calibration reference retained in a stage record.",
+        "properties": {
+          "calibration_checksum": {
+            "title": "Calibration Checksum",
+            "type": "string"
+          },
+          "calibration_version_id": {
+            "title": "Calibration Version Id",
+            "type": "string"
+          },
+          "camera_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Id"
+          },
+          "lens_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lens Id"
+          },
+          "station_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Station Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "calibration_version_id",
+          "calibration_checksum"
+        ],
+        "title": "StageCalibrationReferenceContract",
+        "type": "object"
+      },
+      "StageResultContract": {
+        "additionalProperties": false,
+        "description": "Typed persisted output and immutable lineage for one executed stage.",
+        "properties": {
+          "artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/StageArtifactReferenceContract"
+            },
+            "title": "Artifacts",
+            "type": "array"
+          },
+          "calibration_checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Checksum"
+          },
+          "calibration_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Version Id"
+          },
+          "calibrations": {
+            "items": {
+              "$ref": "#/components/schemas/StageCalibrationReferenceContract"
+            },
+            "title": "Calibrations",
+            "type": "array"
+          },
+          "detections": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeDetection"
+            },
+            "title": "Detections",
+            "type": "array"
+          },
+          "measurements": {
+            "items": {
+              "$ref": "#/components/schemas/MeasurementOutputContract"
+            },
+            "title": "Measurements",
+            "type": "array"
+          },
+          "model_checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Checksum"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "model_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version Id"
+          },
+          "ocr": {
+            "items": {
+              "$ref": "#/components/schemas/OCROutputContract"
+            },
+            "title": "Ocr",
+            "type": "array"
+          },
+          "provider": {
+            "enum": [
+              "anomaly",
+              "segmentation",
+              "measurement",
+              "ocr"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "transforms": {
+            "items": {
+              "$ref": "#/components/schemas/StageTransformContract"
+            },
+            "title": "Transforms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "title": "StageResultContract",
+        "type": "object"
+      },
+      "StageTransformContract": {
+        "additionalProperties": true,
+        "description": "Explicit reversible coordinate transform applied before a stage.",
+        "properties": {
+          "kind": {
+            "default": "identity",
+            "title": "Kind",
+            "type": "string"
+          },
+          "reversible": {
+            "default": true,
+            "title": "Reversible",
+            "type": "boolean"
+          }
+        },
+        "title": "StageTransformContract",
+        "type": "object"
+      },
       "StationCreate": {
         "properties": {
           "config": {
@@ -6361,8 +9855,269 @@
         "title": "ToolView",
         "type": "object"
       },
+      "TrackingAnalyticsResponse": {
+        "additionalProperties": false,
+        "description": "Bounded workspace-scoped single-camera tracking and zone event summary.",
+        "properties": {
+          "camera_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Id"
+          },
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/TrackingEventCount"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "recent_events": {
+            "items": {
+              "$ref": "#/components/schemas/TrackingEventItem"
+            },
+            "maxItems": 100,
+            "title": "Recent Events",
+            "type": "array"
+          },
+          "station_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Station Id"
+          },
+          "total_events": {
+            "minimum": 0.0,
+            "title": "Total Events",
+            "type": "integer"
+          },
+          "window_end": {
+            "format": "date-time",
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_start": {
+            "format": "date-time",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "window_start",
+          "window_end",
+          "total_events"
+        ],
+        "title": "TrackingAnalyticsResponse",
+        "type": "object"
+      },
+      "TrackingEventCount": {
+        "additionalProperties": false,
+        "description": "Aggregated count for one event type and configured zone.",
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "event_type": {
+            "enum": [
+              "line_crossing",
+              "zone_enter",
+              "zone_exit",
+              "dwell"
+            ],
+            "title": "Event Type",
+            "type": "string"
+          },
+          "zone_id": {
+            "title": "Zone Id",
+            "type": "string"
+          },
+          "zone_name": {
+            "title": "Zone Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone_id",
+          "zone_name",
+          "event_type",
+          "count"
+        ],
+        "title": "TrackingEventCount",
+        "type": "object"
+      },
+      "TrackingEventItem": {
+        "additionalProperties": false,
+        "description": "Recent persisted camera tracking event.",
+        "properties": {
+          "camera_id": {
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "dwell_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dwell Seconds"
+          },
+          "event_key": {
+            "title": "Event Key",
+            "type": "string"
+          },
+          "event_type": {
+            "enum": [
+              "line_crossing",
+              "zone_enter",
+              "zone_exit",
+              "dwell"
+            ],
+            "title": "Event Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "station_id": {
+            "title": "Station Id",
+            "type": "string"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          },
+          "zone_id": {
+            "title": "Zone Id",
+            "type": "string"
+          },
+          "zone_name": {
+            "title": "Zone Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "camera_id",
+          "station_id",
+          "event_key",
+          "track_id",
+          "session_id",
+          "zone_id",
+          "zone_name",
+          "event_type",
+          "direction",
+          "occurred_at",
+          "x",
+          "y",
+          "dwell_seconds"
+        ],
+        "title": "TrackingEventItem",
+        "type": "object"
+      },
+      "TrainingConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "base_model": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yolo11n.pt",
+                  "yolo11s.pt",
+                  "yolo11m.pt",
+                  "yolo11l.pt",
+                  "yolo11x.pt"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Model"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "quality_gates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingQualityGates"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "TrainingConfig",
+        "type": "object"
+      },
       "TrainingJobCreate": {
         "properties": {
+          "base_model": {
+            "default": "yolo11n.pt",
+            "enum": [
+              "yolo11n.pt",
+              "yolo11s.pt",
+              "yolo11m.pt",
+              "yolo11l.pt",
+              "yolo11x.pt"
+            ],
+            "title": "Base Model",
+            "type": "string"
+          },
           "batch_size": {
             "default": 16,
             "maximum": 1024.0,
@@ -6371,14 +10126,17 @@
             "type": "integer"
           },
           "config": {
-            "additionalProperties": true,
-            "title": "Config",
-            "type": "object"
+            "$ref": "#/components/schemas/TrainingConfig"
           },
           "dataset_version_id": {
             "maxLength": 36,
             "minLength": 1,
             "title": "Dataset Version Id",
+            "type": "string"
+          },
+          "device": {
+            "default": "cpu",
+            "title": "Device",
             "type": "string"
           },
           "epochs": {
@@ -6446,6 +10204,16 @@
             "pattern": "^(local|external)$",
             "title": "Provider",
             "type": "string"
+          },
+          "quality_gates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingQualityGates"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "seed": {
             "default": 42,
@@ -6685,6 +10453,65 @@
           "dataset_checksum"
         ],
         "title": "TrainingJobResponse",
+        "type": "object"
+      },
+      "TrainingQualityGates": {
+        "additionalProperties": false,
+        "properties": {
+          "map50": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map50"
+          },
+          "map50_95": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map50 95"
+          },
+          "precision": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision"
+          },
+          "recall": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recall"
+          }
+        },
+        "title": "TrainingQualityGates",
         "type": "object"
       },
       "UserDirectoryResponse": {
@@ -7130,6 +10957,84 @@
           "delivered"
         ],
         "title": "WebhookTestResponse",
+        "type": "object"
+      },
+      "YieldBucket": {
+        "additionalProperties": false,
+        "description": "One timezone-aligned time bucket of inspection dispositions and yield.",
+        "properties": {
+          "bucket_end": {
+            "format": "date-time",
+            "title": "Bucket End",
+            "type": "string"
+          },
+          "bucket_start": {
+            "format": "date-time",
+            "title": "Bucket Start",
+            "type": "string"
+          },
+          "error": {
+            "minimum": 0.0,
+            "title": "Error",
+            "type": "integer"
+          },
+          "failed": {
+            "minimum": 0.0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "operational_yield": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operational Yield"
+          },
+          "operational_yield_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operational Yield Pct"
+          },
+          "passed": {
+            "minimum": 0.0,
+            "title": "Passed",
+            "type": "integer"
+          },
+          "pending": {
+            "minimum": 0.0,
+            "title": "Pending",
+            "type": "integer"
+          },
+          "review": {
+            "minimum": 0.0,
+            "title": "Review",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bucket_start",
+          "bucket_end",
+          "passed",
+          "failed",
+          "review",
+          "error",
+          "pending"
+        ],
+        "title": "YieldBucket",
         "type": "object"
       }
     },
@@ -8195,6 +12100,310 @@
         ]
       }
     },
+    "/api/v1/crystal/analytics/summary": {
+      "get": {
+        "operationId": "get_analytics_summary_api_v1_crystal_analytics_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "station_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 36,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Station Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "in": "query",
+            "name": "timezone",
+            "required": false,
+            "schema": {
+              "default": "UTC",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Timezone",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bucket",
+            "required": false,
+            "schema": {
+              "default": "hour",
+              "enum": [
+                "hour",
+                "day"
+              ],
+              "title": "Bucket",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "recent_limit",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Recent Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionAnalyticsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Analytics Summary",
+        "tags": [
+          "crystal",
+          "crystal-analytics"
+        ]
+      }
+    },
+    "/api/v1/crystal/analytics/tracking-summary": {
+      "get": {
+        "operationId": "get_tracking_analytics_api_v1_crystal_analytics_tracking_summary_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "station_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 36,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Station Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "camera_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 36,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Camera Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "in": "query",
+            "name": "recent_limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Recent Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackingAnalyticsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Tracking Analytics",
+        "tags": [
+          "crystal",
+          "crystal-analytics"
+        ]
+      }
+    },
     "/api/v1/crystal/calibrations": {
       "get": {
         "operationId": "list_calibrations_api_v1_crystal_calibrations_get",
@@ -8950,6 +13159,365 @@
           }
         },
         "summary": "Runtime Heartbeat",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/cameras/runtime/industrial/ack": {
+      "post": {
+        "operationId": "runtime_industrial_ack_api_v1_crystal_cameras_runtime_industrial_ack_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndustrialDownstreamAckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndustrialDeliveryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runtime Industrial Ack",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/cameras/runtime/industrial/config": {
+      "get": {
+        "operationId": "runtime_industrial_config_api_v1_crystal_cameras_runtime_industrial_config_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndustrialRuntimeConfigResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runtime Industrial Config",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/cameras/runtime/industrial/connection": {
+      "post": {
+        "operationId": "runtime_industrial_connection_api_v1_crystal_cameras_runtime_industrial_connection_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndustrialConnectionReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndustrialIntegrationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runtime Industrial Connection",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/cameras/runtime/industrial/deliveries": {
+      "get": {
+        "operationId": "runtime_industrial_deliveries_api_v1_crystal_cameras_runtime_industrial_deliveries_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IndustrialPendingDelivery"
+                  },
+                  "title": "Response Runtime Industrial Deliveries Api V1 Crystal Cameras Runtime Industrial Deliveries Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runtime Industrial Deliveries",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/cameras/runtime/industrial/deliveries/{delivery_id}/broker-ack": {
+      "post": {
+        "operationId": "runtime_industrial_broker_ack_api_v1_crystal_cameras_runtime_industrial_deliveries__delivery_id__broker_ack_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "delivery_id",
+            "required": true,
+            "schema": {
+              "title": "Delivery Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndustrialBrokerAckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndustrialDeliveryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runtime Industrial Broker Ack",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/cameras/runtime/industrial/trigger": {
+      "post": {
+        "operationId": "runtime_industrial_trigger_api_v1_crystal_cameras_runtime_industrial_trigger_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndustrialRuntimeTriggerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndustrialTriggerResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runtime Industrial Trigger",
         "tags": [
           "crystal"
         ]
@@ -13251,6 +17819,963 @@
         ]
       }
     },
+    "/api/v1/crystal/robotics/configurations": {
+      "get": {
+        "operationId": "list_configurations_api_v1_crystal_robotics_configurations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoboticsConfigurationRead"
+                  },
+                  "title": "Response List Configurations Api V1 Crystal Robotics Configurations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Configurations",
+        "tags": [
+          "crystal"
+        ]
+      },
+      "post": {
+        "operationId": "create_configuration_api_v1_crystal_robotics_configurations_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoboticsConfigurationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoboticsConfigurationRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Configuration",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/robotics/configurations/{configuration_id}": {
+      "get": {
+        "operationId": "get_configuration_api_v1_crystal_robotics_configurations__configuration_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "configuration_id",
+            "required": true,
+            "schema": {
+              "title": "Configuration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoboticsConfigurationRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Configuration",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/robotics/jobs": {
+      "get": {
+        "operationId": "list_jobs_api_v1_crystal_robotics_jobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^(queued|claimed|observing|estimating_pose|planning|executing|verifying|cancel_requested|cancelled|succeeded|completed|failed)$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoboticsJobRead"
+                  },
+                  "title": "Response List Jobs Api V1 Crystal Robotics Jobs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Jobs",
+        "tags": [
+          "crystal"
+        ]
+      },
+      "post": {
+        "operationId": "create_job_api_v1_crystal_robotics_jobs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoboticsJobCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoboticsJobRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Job",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/robotics/jobs/{job_id}": {
+      "get": {
+        "operationId": "get_job_api_v1_crystal_robotics_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoboticsJobRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/robotics/jobs/{job_id}/cancel": {
+      "post": {
+        "operationId": "cancel_job_api_v1_crystal_robotics_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoboticsJobRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Job",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/robotics/jobs/{job_id}/claim": {
+      "post": {
+        "operationId": "claim_job_api_v1_crystal_robotics_jobs__job_id__claim_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoboticsJobRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Claim Job",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/robotics/jobs/{job_id}/result": {
+      "get": {
+        "operationId": "get_job_result_api_v1_crystal_robotics_jobs__job_id__result_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoboticsResultRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job Result",
+        "tags": [
+          "crystal"
+        ]
+      },
+      "post": {
+        "operationId": "submit_result_api_v1_crystal_robotics_jobs__job_id__result_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoboticsJobResultSubmit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoboticsResultRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Result",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/robotics/jobs/{job_id}/transition": {
+      "post": {
+        "operationId": "transition_job_api_v1_crystal_robotics_jobs__job_id__transition_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoboticsJobTransition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoboticsJobRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Transition Job",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/robotics/results/{result_id}": {
+      "get": {
+        "operationId": "get_result_api_v1_crystal_robotics_results__result_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "result_id",
+            "required": true,
+            "schema": {
+              "title": "Result Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoboticsResultRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Result",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
     "/api/v1/crystal/stations": {
       "get": {
         "operationId": "list_stations_api_v1_crystal_stations_get",
@@ -14038,6 +19563,607 @@
         "summary": "Export Job",
         "tags": [
           "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/training/jobs/{job_id}/import": {
+      "post": {
+        "operationId": "import_external_training_api_v1_crystal_training_jobs__job_id__import_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_external_training_api_v1_crystal_training_jobs__job_id__import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import External Training",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/training/jobs/{job_id}/import-complete": {
+      "post": {
+        "operationId": "import_external_training_api_v1_crystal_training_jobs__job_id__import_complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_external_training_api_v1_crystal_training_jobs__job_id__import_complete_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import External Training",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/training/jobs/{job_id}/package": {
+      "get": {
+        "operationId": "download_training_package_api_v1_crystal_training_jobs__job_id__package_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Training Package",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/dev/services": {
+      "get": {
+        "operationId": "list_dev_services_api_v1_dev_services_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevServiceList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Dev Services",
+        "tags": [
+          "dev"
+        ]
+      }
+    },
+    "/api/v1/dev/services/{service}/start": {
+      "post": {
+        "operationId": "start_dev_service_api_v1_dev_services__service__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "title": "Service",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevServiceStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Dev Service",
+        "tags": [
+          "dev"
+        ]
+      }
+    },
+    "/api/v1/dev/services/{service}/stop": {
+      "post": {
+        "operationId": "stop_dev_service_api_v1_dev_services__service__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "title": "Service",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevServiceStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Dev Service",
+        "tags": [
+          "dev"
+        ]
+      }
+    },
+    "/api/v1/dev/workers": {
+      "get": {
+        "operationId": "list_dev_workers_api_v1_dev_workers_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevWorkerList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Dev Workers",
+        "tags": [
+          "dev"
+        ]
+      }
+    },
+    "/api/v1/dev/workers/{profile}/{action}": {
+      "post": {
+        "operationId": "manage_dev_worker_api_v1_dev_workers__profile___action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile",
+            "required": true,
+            "schema": {
+              "title": "Profile",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "title": "Action",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevWorkerStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Manage Dev Worker",
+        "tags": [
+          "dev"
         ]
       }
     },

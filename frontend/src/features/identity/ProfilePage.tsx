@@ -39,14 +39,11 @@ export default function ProfilePage() {
     return (
         <PageShell width="wide">
             <SettingsTabs />
-            <PageHeader
-                title="Profile"
-                description="Manage your account and security details."
-            />
-                <div className="flex flex-col gap-4">
-                    <ProfileSummary m={m} />
-                    <SessionsSection m={m} />
-                </div>
+            <PageHeader title="Profile" description="Manage your account and security details." />
+            <div className="flex flex-col gap-4">
+                <ProfileSummary m={m} />
+                <SessionsSection m={m} />
+            </div>
         </PageShell>
     );
 }

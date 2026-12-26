@@ -20,7 +20,10 @@ from backend.modules.crystal.model_registry.models import (
     CrystalModelVersion,
     ModelVersionStatus,
 )
-from backend.modules.crystal.model_registry.schemas import parse_model_inference_metadata
+from backend.modules.crystal.model_registry.schemas import (
+    parse_model_inference_metadata,
+    parse_training_provenance,
+)
 from backend.modules.crystal.model_registry.validation import (
     MAX_ARTIFACT_BYTES,
     ArtifactValidationResult,
@@ -164,6 +167,7 @@ async def upload_model_version(  # noqa: PLR0913
     filename: str,
     content: bytes,
     metadata_json: dict,
+    provenance_json: dict | None = None,
 ) -> CrystalModelVersion:
     model = await get_model(db, user_id=user_id, model_id=model_id, editor=True)
     try:
@@ -172,6 +176,12 @@ async def upload_model_version(  # noqa: PLR0913
         validate_upload_filename(filename, model_format)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    if provenance_json is not None:
+        try:
+            provenance_json = parse_training_provenance(provenance_json)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     try:
         metadata_json = parse_model_inference_metadata(
@@ -204,6 +214,7 @@ async def upload_model_version(  # noqa: PLR0913
             storage_key=storage_key,
             checksum=checksum,
             metadata_json=metadata_json,
+            provenance_json=provenance_json,
             created_by_id=user_id,
         )
         await db.commit()
@@ -262,8 +273,9 @@ def _validation_lease_expired(entity: CrystalModelVersion) -> bool:
 
 
 async def validate_model_version(
-    db: AsyncSession, *, user_id: str, version_id: str
+    db: AsyncSession, *, user_id: str, version_id: str, commit: bool = True
 ) -> CrystalModelVersion:
+    """Validate a version, optionally leaving transaction ownership to its caller."""
     entity = await _get_authorized_version(db, user_id=user_id, version_id=version_id, editor=True)
     if entity.status == ModelVersionStatus.VALIDATING.value and _validation_lease_expired(entity):
         entity = await _update_version_status(
@@ -272,7 +284,8 @@ async def validate_model_version(
             status=ModelVersionStatus.UPLOADED.value,
             validation_error="Model artifact validation was interrupted; retry validation.",
         )
-        await db.commit()
+        if commit:
+            await db.commit()
     if entity.status not in {ModelVersionStatus.UPLOADED.value, ModelVersionStatus.REJECTED.value}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -282,7 +295,8 @@ async def validate_model_version(
     await _update_version_status(
         db, entity, status=ModelVersionStatus.VALIDATING.value, validation_error=None
     )
-    await db.commit()
+    if commit:
+        await db.commit()
 
     try:
         artifact_bytes = await _load_artifact(entity.storage_key)
@@ -307,7 +321,8 @@ async def validate_model_version(
         updated = await _update_version_status(
             db, entity, status=ModelVersionStatus.REJECTED.value, validation_error=result.error
         )
-    await db.commit()
+    if commit:
+        await db.commit()
     return updated
 
 

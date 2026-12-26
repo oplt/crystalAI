@@ -108,6 +108,8 @@ class Settings(BaseSettings):
     CELERY_SPEECH_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=10)
     CELERY_CONCURRENCY: int = Field(default=2, ge=1)
     CELERY_RESULT_EXPIRES_SECONDS: int = 3600
+    DEV_WORKER_IDLE_TIMEOUT_SECONDS: int = Field(default=300, ge=30, le=3600)
+    DEV_SERVICES_ENABLED: bool = False
     # Worker delivery safeguards. Late acknowledgements plus a single-message
     # prefetch make crashes recoverable without allowing one worker to hoard a
     # large batch of work. Individual tasks still own their retry policy.
@@ -270,6 +272,8 @@ class Settings(BaseSettings):
     STORAGE_SIGNED_URL_TTL_SECONDS: int = 300
 
     WEBHOOK_ALLOWED_HOSTS: str = ""  # comma-separated exact hostnames
+    INDUSTRIAL_MQTT_ALLOWED_HOSTS: str = ""  # comma-separated exact broker hostnames
+    INDUSTRIAL_MQTT_MAX_PAYLOAD_BYTES: int = 2 * 1024 * 1024
     INTEGRATIONS_ENABLED: bool = True
     INTEGRATION_ALLOWED_HOSTS: str = ""
     ANALYTICS_ENABLED: bool = False
@@ -281,6 +285,8 @@ class Settings(BaseSettings):
     CRYSTAL_INSPECTION_LEASE_SECONDS: int = Field(default=300, ge=30, le=3600)
     CRYSTAL_INSPECTION_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=5, le=300)
     CRYSTAL_ALLOW_MOCK_INFERENCE: bool = False
+    CRYSTAL_PERSISTENT_RUNTIME_ENABLED: bool = False
+    CRYSTAL_PERSISTENT_RUNTIME_SOCKET: str = "/tmp/crystal-runtime.sock"
     CRYSTAL_MAX_CONCURRENT_INSPECTIONS: int = Field(default=4, ge=1, le=256)
     CRYSTAL_EVIDENCE_RETENTION_DAYS: int = Field(default=30, ge=1, le=3650)
     CRYSTAL_CAMERA_PREVIEW_MAX_BYTES: int = Field(
@@ -288,6 +294,20 @@ class Settings(BaseSettings):
     )
     CRYSTAL_CAMERA_PREVIEW_CACHE_SECONDS: int = Field(default=300, ge=0, le=3600)
     CRYSTAL_CAMERA_HEALTH_STALE_SECONDS: int = Field(default=120, ge=5, le=3600)
+    CRYSTAL_TRAINING_PYTHON: str = ""
+    CRYSTAL_TRAINING_WEIGHTS_DIR: str = ""
+    CRYSTAL_TRAINING_MAX_INPUT_BYTES: int = Field(
+        default=512 * 1024 * 1024, ge=1024, le=10 * 1024 * 1024 * 1024
+    )
+    CRYSTAL_TRAINING_MAX_OUTPUT_BYTES: int = Field(
+        default=1024 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024 * 1024
+    )
+    CRYSTAL_TRAINING_MAX_MEMORY_BYTES: int = Field(
+        default=6 * 1024 * 1024 * 1024, ge=64 * 1024 * 1024, le=256 * 1024 * 1024 * 1024
+    )
+    CRYSTAL_TRAINING_MAX_LOG_BYTES: int = Field(default=256 * 1024, ge=1024, le=16 * 1024 * 1024)
+    CRYSTAL_TRAINING_CPU_CONCURRENCY: int = Field(default=1, ge=1, le=64)
+    CRYSTAL_TRAINING_GPU_CONCURRENCY: int = Field(default=1, ge=1, le=64)
     ANALYTICS_POSTHOG_HOST: str = ""
     ANALYTICS_POSTHOG_API_KEY: str = ""
 

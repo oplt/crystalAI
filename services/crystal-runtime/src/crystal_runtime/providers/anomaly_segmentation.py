@@ -3,6 +3,7 @@
 import hashlib
 import math
 import time
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Literal
 
@@ -11,13 +12,15 @@ import numpy as np
 import onnxruntime as ort
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from crystal_runtime.config import ModelMetadata, ResizeStrategy
+from crystal_runtime.config import ModelMetadata, ResizeStrategy, RuntimeConfig
 from crystal_runtime.contracts import BoundingBox, Detection, ImageFrame
 from crystal_runtime.exceptions import (
     ArtifactValidationError,
     InferenceError,
     UnsupportedModelFormatError,
 )
+from crystal_runtime.inference.gpu_resources import GpuSessionLease
+from crystal_runtime.inference.onnx_session import create_onnx_session
 from crystal_runtime.preprocessing.opencv import preprocess_image
 
 MAX_ARTIFACT_BYTES = 100 * 1024 * 1024
@@ -115,6 +118,7 @@ class AnomalyResult(BaseModel):
     model_checksum: str
     inference_time_ms: float = Field(ge=0)
     preprocessing: dict[str, Any]
+    runtime: dict[str, Any] = Field(default_factory=dict)
 
     def to_detection(self, image: np.ndarray) -> Detection:
         height, width = np.asarray(image).shape[:2]
@@ -142,6 +146,7 @@ class SegmentationResult(BaseModel):
     model_checksum: str
     inference_time_ms: float = Field(ge=0)
     preprocessing: dict[str, Any]
+    runtime: dict[str, Any] = Field(default_factory=dict)
 
     def to_detections(self, image: np.ndarray) -> list[Detection]:
         if self.area_px <= 0:
@@ -171,11 +176,15 @@ class _OnnxTensorProvider:
         artifact: ArtifactReference,
         signature: AnomalySignature | SegmentationSignature,
         allow_test_artifacts: bool = False,
+        config: RuntimeConfig | None = None,
     ) -> None:
         self._artifact = artifact
         self._signature = signature
         self._allow_test_artifacts = allow_test_artifacts
+        self._config = config or RuntimeConfig()
         self._session = None
+        self._session_lease: GpuSessionLease | None = None
+        self._runtime_metadata: dict[str, Any] = {}
         self._model_path: Path | None = None
         self.load(model_path)
 
@@ -204,12 +213,12 @@ class _OnnxTensorProvider:
         options.intra_op_num_threads = 1
         options.inter_op_num_threads = 1
         try:
-            session = ort.InferenceSession(
-                str(path), sess_options=options, providers=["CPUExecutionProvider"]
-            )
+            session, runtime_metadata, lease = create_onnx_session(str(path), self._config, options)
         except Exception as exc:
-            raise ArtifactValidationError(f"Could not load ONNX artifact: {exc}") from exc
+            raise InferenceError(f"Could not load ONNX artifact: {exc}") from exc
         self._session = session
+        self._session_lease = lease
+        self._runtime_metadata = runtime_metadata
         self._model_path = path
         try:
             self._validate_io()
@@ -271,13 +280,18 @@ class _OnnxTensorProvider:
             raise InferenceError("ONNX artifact is not loaded.")
         preprocessed = self._preprocess(image)
         started = time.perf_counter()
+        admission = self._session_lease.inference() if self._session_lease else nullcontext()
         try:
-            outputs = self._session.run(
-                [self._signature.output_name],
-                {self._signature.input_name: preprocessed.tensor},
-            )
+            with admission:
+                outputs = self._session.run(
+                    [self._signature.output_name],
+                    {self._signature.input_name: preprocessed.tensor},
+                )
         except Exception as exc:
-            raise InferenceError(f"Advanced ONNX inference failed: {exc}") from exc
+            raise InferenceError(
+                "Advanced ONNX inference failed on "
+                f"{self._runtime_metadata.get('device', 'cpu')}: {exc}"
+            ) from exc
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         if len(outputs) != 1:
             raise UnsupportedModelFormatError(
@@ -300,11 +314,15 @@ class _OnnxTensorProvider:
             "mean": list(self._signature.mean),
             "std": list(self._signature.std),
         }
-        return tensor, preprocessing, elapsed_ms
+        return tensor, preprocessing, elapsed_ms, self._runtime_metadata.copy()
 
     def close(self) -> None:
         self._session = None
+        if self._session_lease is not None:
+            self._session_lease.close()
+            self._session_lease = None
         self._model_path = None
+        self._runtime_metadata = {}
 
 
 class AnomalyDetectionProvider(_OnnxTensorProvider):
@@ -313,7 +331,7 @@ class AnomalyDetectionProvider(_OnnxTensorProvider):
     name = "anomaly"
 
     def predict(self, image: np.ndarray) -> AnomalyResult:
-        tensor, preprocessing, elapsed_ms = self._run(image)
+        tensor, preprocessing, elapsed_ms, runtime = self._run(image)
         score = float(tensor[0, 0])
         if not math.isfinite(score) or not 0.0 <= score <= 1.0:
             raise UnsupportedModelFormatError("Anomaly score must be in [0, 1].")
@@ -324,6 +342,7 @@ class AnomalyDetectionProvider(_OnnxTensorProvider):
             model_checksum=self._artifact.checksum,
             inference_time_ms=elapsed_ms,
             preprocessing=preprocessing,
+            runtime=runtime,
         )
 
 
@@ -333,7 +352,7 @@ class InstanceSegmentationProvider(_OnnxTensorProvider):
     name = "segmentation"
 
     def predict(self, image: np.ndarray) -> SegmentationResult:
-        tensor, preprocessing, elapsed_ms = self._run(image)
+        tensor, preprocessing, elapsed_ms, runtime = self._run(image)
         signature = self._signature
         if not isinstance(signature, SegmentationSignature):
             raise UnsupportedModelFormatError("Segmentation requires a segmentation signature.")
@@ -367,6 +386,7 @@ class InstanceSegmentationProvider(_OnnxTensorProvider):
             model_checksum=self._artifact.checksum,
             inference_time_ms=elapsed_ms,
             preprocessing=preprocessing,
+            runtime=runtime,
         )
 
 

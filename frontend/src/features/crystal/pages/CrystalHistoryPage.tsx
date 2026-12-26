@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { History, ScanEye } from "lucide-react";
 import { EmptyState, LoadingState } from "@/components/Feedback";
@@ -8,11 +9,17 @@ import { QueryBoundary } from "@/components/ui/QueryBoundary";
 import { ROUTES } from "@/lib/routePaths";
 import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
 import { HistoryTable } from "../components/HistoryComponents";
-import { useAllInspectionHistory } from "../hooks/useCrystalInspections";
+import { useInspectionHistory } from "../hooks/useCrystalInspections";
+
+const HISTORY_PAGE_SIZE = 50;
 
 export default function CrystalHistoryPage() {
-    const historyQuery = useAllInspectionHistory();
-    const items = historyQuery.data ?? [];
+    const [offset, setOffset] = useState(0);
+    const historyQuery = useInspectionHistory({ limit: HISTORY_PAGE_SIZE, offset });
+    const items = historyQuery.data?.items ?? [];
+    const total = historyQuery.data?.total ?? 0;
+    const hasPrevious = offset > 0;
+    const hasNext = offset + items.length < total;
     return (
         <PageShell width="wide">
             <Stack gap="lg">
@@ -38,9 +45,40 @@ export default function CrystalHistoryPage() {
                 >
                     <SectionCard title="Inspection history" description="Persisted operational inspection records.">
                         {!items.length ? (
-                            <EmptyState icon={<History aria-hidden="true" />} title="No inspections found" description="Start an inspection to populate history." />
+                            <EmptyState
+                                icon={<History aria-hidden="true" />}
+                                title="No inspections found"
+                                description="Start an inspection to populate history."
+                            />
                         ) : (
-                            <HistoryTable items={items} />
+                            <Stack gap="md">
+                                <HistoryTable items={items} />
+                                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                                    <span>
+                                        Showing {offset + 1}–{offset + items.length} of {total.toLocaleString()}
+                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            disabled={!hasPrevious || historyQuery.isFetching}
+                                            onClick={() => setOffset((prev) => Math.max(0, prev - HISTORY_PAGE_SIZE))}
+                                        >
+                                            Previous
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            disabled={!hasNext || historyQuery.isFetching}
+                                            onClick={() => setOffset((prev) => prev + HISTORY_PAGE_SIZE)}
+                                        >
+                                            Next
+                                        </Button>
+                                    </div>
+                                </div>
+                            </Stack>
                         )}
                     </SectionCard>
                 </QueryBoundary>

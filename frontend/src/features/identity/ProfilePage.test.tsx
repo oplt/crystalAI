@@ -12,7 +12,6 @@ vi.mock("./ProfileSections", () => ({
 }));
 vi.mock("./useProfileView", () => ({ useProfileView: vi.fn() }));
 
-
 describe("ProfilePage", () => {
     beforeEach(() => {
         vi.mocked(useProfileView).mockReturnValue({

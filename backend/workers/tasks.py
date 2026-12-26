@@ -11,15 +11,17 @@ def run_inspection_task(*, inspection_id: str) -> None:
 
 
 @celery_app.task(name="backend.workers.tasks.run_crystal_training_task")
-def run_crystal_training_task(*, job_id: str, event_id: str | None = None) -> None:
-    """Retire legacy deliveries; training submission and execution are disabled."""
+def run_crystal_training_task(
+    *, job_id: str, event_id: str | None = None, attempt: int | None = None
+) -> None:
+    """Execute one fenced generation; event_id correlates duplicate broker deliveries."""
     from backend.core.db.session import SessionLocal  # noqa: PLC0415
     from backend.modules.crystal.training import service  # noqa: PLC0415
     from backend.workers.async_dispatch import run_async_in_sync_context  # noqa: PLC0415
 
     async def execute() -> None:
         async with SessionLocal() as db:
-            await service.execute_job(db, job_id=job_id)
+            await service.execute_job(db, job_id=job_id, expected_attempt=attempt)
 
     del event_id
     run_async_in_sync_context(execute())
@@ -32,24 +34,36 @@ def recover_crystal_inspections_task(*, limit: int = 100) -> int:
     return recover_inspections_sync(limit=limit)
 
 
+@celery_app.task(name="backend.workers.tasks.dispatch_crystal_inspection_outbox_task")
+def dispatch_crystal_inspection_outbox_task(*, limit: int = 100) -> int:
+    from backend.core.db.session import SessionLocal  # noqa: PLC0415
+    from backend.modules.crystal.inspections.service import InspectionService  # noqa: PLC0415
+    from backend.workers.async_dispatch import run_async_in_sync_context  # noqa: PLC0415
+
+    async def dispatch() -> int:
+        async with SessionLocal() as db:
+            return await InspectionService(db).dispatch_inspection_outbox(limit=limit)
+
+    return run_async_in_sync_context(dispatch())
+
+
 @celery_app.task(name="backend.workers.tasks.recover_crystal_training_task")
 def recover_crystal_training_task(*, limit: int = 100) -> int:
-    """Recover expired training leases; training remains disabled."""
-    del limit
+    """Recover a bounded batch of expired leases and bound retry generations."""
     from backend.core.db.session import SessionLocal  # noqa: PLC0415
     from backend.modules.crystal.training import service  # noqa: PLC0415
     from backend.workers.async_dispatch import run_async_in_sync_context  # noqa: PLC0415
 
     async def recover() -> int:
         async with SessionLocal() as db:
-            return await service.recover_stale_jobs(db)
+            return await service.recover_stale_jobs(db, limit=limit)
 
     return run_async_in_sync_context(recover())
 
 
 @celery_app.task(name="backend.workers.tasks.dispatch_crystal_training_outbox_task")
 def dispatch_crystal_training_outbox_task(*, limit: int = 100) -> int:
-    """Durably republish training events until broker acknowledgement."""
+    """Claim and durably republish training events until broker acknowledgement."""
     from backend.core.db.session import SessionLocal  # noqa: PLC0415
     from backend.modules.crystal.training import service  # noqa: PLC0415
     from backend.workers.async_dispatch import run_async_in_sync_context  # noqa: PLC0415

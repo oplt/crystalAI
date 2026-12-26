@@ -9,15 +9,17 @@ import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+from backend.modules.crystal.inspections import service as inspection_service
 from backend.modules.crystal.inspections.runtime import (
     RuntimeContractError,
     RuntimeInferenceRequest,
     RuntimeInferenceResponse,
     SubprocessRuntimeClient,
 )
-from backend.modules.crystal.inspections.schemas import InspectionRuleSchema
+from backend.modules.crystal.inspections.schemas import InspectionRuleSchema, StageLineageError
 from backend.modules.crystal.inspections.service import validate_image_upload
 
 PNG_1X1 = base64.b64decode(
@@ -315,6 +317,51 @@ async def test_subprocess_accepts_legacy_response_without_version_id(monkeypatch
 
     assert response.model_version_id == "version-1"
     assert response.decision.value == "PASS"
+
+
+@pytest.mark.asyncio
+async def test_invalid_stage_evidence_precedes_terminal_status_update(monkeypatch) -> None:
+    save_result = AsyncMock(side_effect=StageLineageError("invalid stage evidence"))
+    update_result = AsyncMock()
+    monkeypatch.setattr(
+        inspection_service.repository.InspectionRepository,
+        "save_result",
+        save_result,
+    )
+    monkeypatch.setattr(
+        inspection_service.repository,
+        "update_inspection_result",
+        update_result,
+    )
+    inspection = SimpleNamespace(execution_status="RUNNING")
+    response = RuntimeInferenceResponse(
+        inspection_id="inspection-1",
+        model_version_id="version-1",
+        model_version="v1",
+        rule_evaluation={"decision": "PASS", "results": []},
+        stage_results=[{"provider": "measurement"}],
+    )
+
+    with pytest.raises(StageLineageError, match="invalid stage evidence"):
+        await inspection_service.persist_runtime_result(
+            AsyncMock(),
+            inspection,
+            response,
+            stage_manifest={"stages": [{"provider": "measurement"}]},
+        )
+
+    save_result.assert_awaited_once()
+    update_result.assert_not_awaited()
+
+
+def test_stage_manifest_does_not_override_configured_provider() -> None:
+    request = _runtime_request()
+    request.runtime["provider"] = "onnx"
+    request.stage_manifest = {"stages": [{"provider": "ocr", "options": {}}]}
+
+    provider = SubprocessRuntimeClient._provider_for_request(request.runtime, Path("model.onnx"))
+
+    assert provider == "onnx"
 
 
 def test_stage_response_contract_preserves_structured_results() -> None:

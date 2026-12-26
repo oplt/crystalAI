@@ -1,4 +1,6 @@
 import {
+    Activity,
+    Bot,
     Camera,
     Database,
     Factory,
@@ -70,6 +72,22 @@ export const NAVIGATION_REGISTRY: readonly NavigationItem[] = [
                 icon: History,
                 group: "workspace",
                 order: 40,
+            },
+            {
+                id: "analytics",
+                labelKey: "sidebar.analytics",
+                path: ROUTES.crystalAnalytics,
+                icon: Activity,
+                group: "workspace",
+                order: 45,
+            },
+            {
+                id: "robotics",
+                labelKey: "sidebar.robotics",
+                path: ROUTES.crystalRobotics,
+                icon: Bot,
+                group: "workspace",
+                order: 46,
             },
             {
                 id: "vision-studio",

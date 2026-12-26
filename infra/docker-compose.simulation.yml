@@ -1,0 +1,45 @@
+# Isolated factory PLC simulation stack (OPC UA server + MQTT broker).
+#
+# WARNING: This stack provides **simulated decision feedback only**.
+# It is NOT certified machine safety control and must never be wired to
+# physical machinery, safety PLCs, or emergency-stop interlocks.
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    ports:
+      - "127.0.0.1:${SIM_MQTT_PORT:-1883}:1883"
+    command:
+      - sh
+      - -c
+      - >-
+        printf 'listener 1883\nallow_anonymous true\npersistence false\n' > /tmp/mosquitto.conf
+        && exec mosquitto -c /tmp/mosquitto.conf
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 1883 || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  factory-simulator:
+    build:
+      context: ../services/factory-simulator
+      dockerfile: Dockerfile
+    environment:
+      SIM_OPCUA_ENDPOINT: ${SIM_OPCUA_ENDPOINT:-opc.tcp://0.0.0.0:4840/crystal/sim}
+      SIM_STATION_ID: ${SIM_STATION_ID:-sim-line-a}
+      SIM_ALLOW_INSECURE: ${SIM_ALLOW_INSECURE:-true}
+      SIM_OPCUA_USERNAME: ${SIM_OPCUA_USERNAME:-}
+      SIM_OPCUA_PASSWORD: ${SIM_OPCUA_PASSWORD:-}
+      SIM_TRIGGER_INTERVAL_SECONDS: ${SIM_TRIGGER_INTERVAL_SECONDS:-2.0}
+      SIM_HEARTBEAT_INTERVAL_SECONDS: ${SIM_HEARTBEAT_INTERVAL_SECONDS:-0.5}
+      SIM_MQTT_HOST: mosquitto
+      SIM_MQTT_PORT: "1883"
+      SIM_MQTT_TOPIC_PREFIX: ${SIM_MQTT_TOPIC_PREFIX:-crystal/simulator}
+      SIM_LOG_LEVEL: ${SIM_LOG_LEVEL:-INFO}
+    ports:
+      - "127.0.0.1:${SIM_OPCUA_PORT:-4840}:4840"
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    restart: "no"

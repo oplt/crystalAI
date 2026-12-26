@@ -10,6 +10,10 @@ Tests are organized by execution requirement first and domain second:
 
 Pytest discovery and marker definitions are centralized in `backend/pyproject.toml`. Fixtures are loaded as plugins but provision resources only when requested by a test.
 
+## Retained product scope
+
+The API composition tests cover the retained identity, Crystal, MCP, integrations, observability, settings, and admin routes. The general project, AI, RAG, calendar, and memory slices were intentionally removed; their old routes and RAG benchmark/evaluation entry points are not restored to satisfy stale tests. The RAG-named architecture module now smoke-tests retained application, worker, and benchmark entry points instead.
+
 Useful local commands:
 
 ```bash

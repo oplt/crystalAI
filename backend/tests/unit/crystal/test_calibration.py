@@ -211,9 +211,28 @@ def test_calibration_routes_are_registered() -> None:
     assert "/calibrations/{calibration_id}/review" in paths
 
 
-def test_calibration_migration_is_present() -> None:
-    versions = Path(__file__).resolve().parents[3] / "alembic" / "versions"
-    assert any("calibration" in path.name for path in versions.glob("*.py"))
+def test_calibration_schema_contract_is_present() -> None:
+    table = __import__(
+        "backend.modules.crystal.calibration.models",
+        fromlist=["CrystalCalibration"],
+    ).CrystalCalibration.__table__
+    assert {column.name for column in table.columns} >= {
+        "id",
+        "station_id",
+        "camera_id",
+        "lens_id",
+        "version",
+        "geometry_json",
+        "uncertainty_json",
+        "status",
+        "checksum",
+        "notes",
+        "approval_notes",
+    }
+    index_names = {index.name for index in table.indexes}
+    assert "ix_crystal_calibrations_station_camera" in index_names
+    assert "ix_crystal_calibrations_status" in index_names
+    assert "uq_crystal_calibrations_scope_version" in index_names
 
 
 def test_runtime_gold_calibration_checksum_matches_backend_contract() -> None:

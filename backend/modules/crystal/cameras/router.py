@@ -21,6 +21,18 @@ from backend.modules.crystal.cameras.schemas import (
 )
 from backend.modules.crystal.cameras.service import CameraService
 from backend.modules.crystal.dependencies import get_crystal_principal as get_current_principal
+from backend.modules.crystal.integrations import service as industrial_service
+from backend.modules.crystal.integrations.schemas import (
+    IndustrialBrokerAckRequest,
+    IndustrialConnectionReportRequest,
+    IndustrialDeliveryResponse,
+    IndustrialDownstreamAckRequest,
+    IndustrialIntegrationResponse,
+    IndustrialPendingDelivery,
+    IndustrialRuntimeConfigResponse,
+    IndustrialRuntimeTriggerRequest,
+    IndustrialTriggerResponse,
+)
 from backend.modules.identity.public import Principal
 
 router = APIRouter()
@@ -108,6 +120,115 @@ async def runtime_events(
     db: AsyncSession = Depends(get_db),
 ) -> RuntimeEventResponse:
     return await CameraService(db).ingest_event(camera, payload)
+
+
+@router.get(
+    "/cameras/runtime/industrial/config", response_model=IndustrialRuntimeConfigResponse
+)
+async def runtime_industrial_config(
+    camera: CrystalCamera = Depends(_runtime_camera),
+    db: AsyncSession = Depends(get_db),
+) -> IndustrialRuntimeConfigResponse:
+    return await industrial_service.runtime_integration_config(
+        db, station_id=camera.station_id
+    )
+
+
+@router.post(
+    "/cameras/runtime/industrial/connection",
+    response_model=IndustrialIntegrationResponse,
+)
+async def runtime_industrial_connection(
+    payload: IndustrialConnectionReportRequest,
+    camera: CrystalCamera = Depends(_runtime_camera),
+    db: AsyncSession = Depends(get_db),
+) -> IndustrialIntegrationResponse:
+    entity = await industrial_service.runtime_report_connection(
+        db,
+        user_id=camera.created_by_id,
+        station_id=camera.station_id,
+        payload=payload,
+    )
+    return IndustrialIntegrationResponse.model_validate(entity)
+
+
+@router.get(
+    "/cameras/runtime/industrial/deliveries",
+    response_model=list[IndustrialPendingDelivery],
+)
+async def runtime_industrial_deliveries(
+    limit: int = Query(default=20, ge=1, le=100),
+    camera: CrystalCamera = Depends(_runtime_camera),
+    db: AsyncSession = Depends(get_db),
+) -> list[IndustrialPendingDelivery]:
+    return await industrial_service.runtime_pending_deliveries(
+        db, station_id=camera.station_id, limit=limit
+    )
+
+
+@router.post(
+    "/cameras/runtime/industrial/deliveries/{delivery_id}/broker-ack",
+    response_model=IndustrialDeliveryResponse,
+)
+async def runtime_industrial_broker_ack(
+    delivery_id: str,
+    payload: IndustrialBrokerAckRequest,
+    camera: CrystalCamera = Depends(_runtime_camera),
+    db: AsyncSession = Depends(get_db),
+) -> IndustrialDeliveryResponse:
+    entity = await industrial_service.runtime_broker_ack(
+        db,
+        user_id=camera.created_by_id,
+        station_id=camera.station_id,
+        delivery_id=delivery_id,
+        payload=payload,
+    )
+    return IndustrialDeliveryResponse.model_validate(entity)
+
+
+@router.post(
+    "/cameras/runtime/industrial/ack", response_model=IndustrialDeliveryResponse
+)
+async def runtime_industrial_ack(
+    payload: IndustrialDownstreamAckRequest,
+    camera: CrystalCamera = Depends(_runtime_camera),
+    db: AsyncSession = Depends(get_db),
+) -> IndustrialDeliveryResponse:
+    entity = await industrial_service.runtime_acknowledge(
+        db,
+        user_id=camera.created_by_id,
+        station_id=camera.station_id,
+        payload=payload,
+    )
+    return IndustrialDeliveryResponse.model_validate(entity)
+
+
+@router.post(
+    "/cameras/runtime/industrial/trigger", response_model=IndustrialTriggerResponse
+)
+async def runtime_industrial_trigger(
+    payload: IndustrialRuntimeTriggerRequest,
+    camera: CrystalCamera = Depends(_runtime_camera),
+    db: AsyncSession = Depends(get_db),
+) -> IndustrialTriggerResponse:
+    trigger = await industrial_service.runtime_trigger(
+        db,
+        user_id=camera.created_by_id,
+        station_id=camera.station_id,
+        payload=payload,
+    )
+    return IndustrialTriggerResponse(
+        id=trigger.id,
+        integration_id=trigger.integration_id,
+        inspection_id=trigger.inspection_id,
+        sequence_id=trigger.sequence_id,
+        product_id=trigger.product_id,
+        batch_id=trigger.batch_id,
+        status=trigger.status,
+        error_message=trigger.error_message,
+        expires_at=trigger.expires_at,
+        created_at=trigger.created_at,
+    )
 
 
 @router.get("/cameras", response_model=list[CameraResponse])

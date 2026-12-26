@@ -20,10 +20,7 @@ const ALL_INSPECTIONS_PAGE_SIZE = 100;
 const INSPECTION_PAGE_CONCURRENCY = 4;
 
 async function listAllInspections(signal: AbortSignal) {
-    const first = await crystalApi.listInspectionHistory(
-        { limit: ALL_INSPECTIONS_PAGE_SIZE, offset: 0 },
-        signal,
-    );
+    const first = await crystalApi.listInspectionHistory({ limit: ALL_INSPECTIONS_PAGE_SIZE, offset: 0 }, signal);
     const pageCount = Math.max(1, Math.ceil(first.total / ALL_INSPECTIONS_PAGE_SIZE));
     const offsets = Array.from({ length: pageCount - 1 }, (_, index) => (index + 1) * ALL_INSPECTIONS_PAGE_SIZE);
     const pages: CrystalInspectionHistory[] = [];
@@ -31,10 +28,7 @@ async function listAllInspections(signal: AbortSignal) {
         const chunk = await Promise.all(
             offsets.slice(start, start + INSPECTION_PAGE_CONCURRENCY).map((offset) => {
                 signal.throwIfAborted();
-                return crystalApi.listInspectionHistory(
-                    { limit: ALL_INSPECTIONS_PAGE_SIZE, offset },
-                    signal,
-                );
+                return crystalApi.listInspectionHistory({ limit: ALL_INSPECTIONS_PAGE_SIZE, offset }, signal);
             }),
         );
         pages.push(...chunk);
@@ -96,8 +90,7 @@ export function useCrystalInspectionWorkspace(_projectId: string | undefined, ro
     const activeInspectionId = routeInspectionId ?? selection?.inspectionId ?? null;
     const detail = useInspectionDetail(activeInspectionId ?? "");
     const createMutation = useMutation({
-        mutationFn: (input: CrystalInspectionCreateInput) =>
-            crystalApi.createInspection(input),
+        mutationFn: (input: CrystalInspectionCreateInput) => crystalApi.createInspection(input),
         onSuccess: async (inspection) => {
             setSelection({ inspectionId: inspection.id });
             await Promise.all([
@@ -107,10 +100,7 @@ export function useCrystalInspectionWorkspace(_projectId: string | undefined, ro
             ]);
         },
     });
-    const selectInspection = useCallback(
-        (inspectionId: string) => setSelection({ inspectionId }),
-        [],
-    );
+    const selectInspection = useCallback((inspectionId: string) => setSelection({ inspectionId }), []);
 
     return {
         ...detail,

@@ -26,6 +26,7 @@ class CrystalModelVersionResponse(BaseModel):
     storage_key: str
     checksum: str
     metadata_json: dict[str, Any]
+    provenance_json: dict[str, Any] = Field(default_factory=dict)
     status: str
     validation_error: str | None
     created_by_id: str
@@ -116,6 +117,26 @@ class SegmentationSignatureMetadata(_AdvancedSignatureMetadata):
         return self
 
 
+class TrainingProvenanceMetadata(BaseModel):
+    """Typed lineage for artifacts produced by the training subsystem."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: str = Field(min_length=1, max_length=36)
+    provider: Literal["local", "external"]
+    dataset_version_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
+    seed: int = Field(ge=0, le=2**31 - 1)
+    dependency_versions: dict[str, str] = Field(default_factory=dict)
+    held_out_evaluation: dict[str, float] = Field(default_factory=dict)
+
+    @field_validator("held_out_evaluation")
+    @classmethod
+    def finite_evaluation(cls, value: dict[str, float]) -> dict[str, float]:
+        if any(not math.isfinite(item) for item in value.values()):
+            raise ValueError("Training evaluation values must be finite.")
+        return value
+
+
 class ModelInferenceMetadata(BaseModel):
     """Validated inference options accepted from model metadata."""
 
@@ -170,3 +191,7 @@ def parse_model_inference_metadata(
     if metadata.task != "object_detection" and metadata.provider != "onnx":
         raise ValueError("Advanced tasks require an ONNX artifact.")
     return metadata.model_dump(mode="json", exclude_unset=True)
+
+
+def parse_training_provenance(value: dict[str, Any]) -> dict[str, Any]:
+    return TrainingProvenanceMetadata.model_validate(value).model_dump(mode="json")

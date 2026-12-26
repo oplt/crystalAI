@@ -1,0 +1,495 @@
+"""Factory-local MQTT edge connector with bounded, validated connectivity.
+
+The connector owns MQTT transport only: TLS/auth setup, exact-topic
+subscriptions, payload-size limits, typed payload validation, bounded
+reconnect/backoff, publishing of final decisions, and reporting of observed
+broker acknowledgements. Business configuration, permissions and audit stay in
+the backend control plane, which is also the durable source of truth for
+inspection state.
+"""
+
+from __future__ import annotations
+
+import json
+import ssl
+import tempfile
+import threading
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Protocol
+
+import paho.mqtt.client as mqtt
+from paho.mqtt.enums import CallbackAPIVersion
+
+from crystal_runtime.communication.api_client import RuntimeAPIClient
+from crystal_runtime.exceptions import CrystalRuntimeError
+from crystal_runtime.industrial import contracts
+from crystal_runtime.industrial.contracts import (
+    IndustrialConnectorConfig,
+    IndustrialConnectionReport,
+)
+from crystal_runtime.industrial.handshake import IndustrialHandshake
+
+CONNECT_TIMEOUT_SECONDS = 15.0
+PUBLISH_ACK_TIMEOUT_SECONDS = 5.0
+MAX_FAILURE_DETAILS = 50
+STATUS_DISCONNECTED = "disconnected"
+STATUS_CONNECTING = "connecting"
+STATUS_CONNECTED = "connected"
+STATUS_DEGRADED = "degraded"
+STATUS_ERROR = "error"
+
+
+class IndustrialControlPlane(Protocol):
+    """Backend control-plane port used by the factory-local connector."""
+
+    def submit_trigger(self, payload: dict[str, Any]) -> dict[str, Any]: ...
+
+    def pending_deliveries(self, limit: int = 10) -> list[dict[str, Any]]: ...
+
+    def report_broker_ack(self, delivery_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
+
+    def report_downstream_ack(self, payload: dict[str, Any]) -> dict[str, Any]: ...
+
+    def report_connection(self, payload: dict[str, Any]) -> dict[str, Any]: ...
+
+
+class IndustrialHTTPControlPlane:
+    """Authenticated control-plane adapter for industrial runtime calls."""
+
+    def __init__(self, client: RuntimeAPIClient) -> None:
+        self.client = client
+
+    def get_industrial_config(self) -> dict[str, Any]:
+        payload = self.client.get_json("/cameras/runtime/industrial/config")
+        if not isinstance(payload, dict):
+            raise CrystalRuntimeError("Industrial runtime config must be an object")
+        return payload
+
+    def submit_trigger(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.client.post_json("/cameras/runtime/industrial/trigger", payload)
+
+    def pending_deliveries(self, limit: int = 10) -> list[dict[str, Any]]:
+        payload = self.client.get_json(
+            f"/cameras/runtime/industrial/deliveries?limit={max(1, min(int(limit), 100))}"
+        )
+        if not isinstance(payload, list):
+            raise CrystalRuntimeError("Industrial pending deliveries must be a list")
+        return payload
+
+    def report_broker_ack(self, delivery_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        identifier = str(delivery_id).strip()
+        if not identifier:
+            raise CrystalRuntimeError("Industrial delivery id is required")
+        return self.client.post_json(
+            f"/cameras/runtime/industrial/deliveries/{identifier}/broker-ack", payload
+        )
+
+    def report_downstream_ack(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.client.post_json("/cameras/runtime/industrial/ack", payload)
+
+    def report_connection(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.client.post_json("/cameras/runtime/industrial/connection", payload)
+
+
+class IndustrialMqttConnector:
+    """Bounded MQTT connectivity for one industrial integration."""
+
+    def __init__(
+        self,
+        *,
+        config: IndustrialConnectorConfig,
+        control_plane: IndustrialControlPlane,
+        handshake: IndustrialHandshake | None = None,
+        publish_ack_timeout_seconds: float = PUBLISH_ACK_TIMEOUT_SECONDS,
+    ) -> None:
+        if publish_ack_timeout_seconds <= 0:
+            raise ValueError("publish acknowledgement timeout must be greater than zero")
+        self.config = config
+        self.control_plane = control_plane
+        self.handshake = handshake or IndustrialHandshake(
+            integration_id=config.integration_id,
+            ledger_dir=Path(config.ledger_dir) if config.ledger_dir else None,
+        )
+        self.publish_ack_timeout_seconds = publish_ack_timeout_seconds
+        self.status = STATUS_DISCONNECTED
+        self.last_error: str | None = None
+        self._failure_details: list[str] = []
+        self._client: mqtt.Client | None = None
+        self._connected = threading.Event()
+        self._connect_failure: str | None = None
+        self._cert_files: list[Path] = []
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._reconnect_attempts = 0
+
+    # Observability -----------------------------------------------------
+
+    def failure_details(self) -> list[str]:
+        return list(self._failure_details)
+
+    def _record_failure(self, detail: str) -> None:
+        message = detail[:500]
+        self._failure_details.append(message)
+        if len(self._failure_details) > MAX_FAILURE_DETAILS:
+            del self._failure_details[:-MAX_FAILURE_DETAILS]
+        self.last_error = message
+
+    # Client construction and connection --------------------------------
+
+    def _build_client(self) -> mqtt.Client:
+        endpoint = self.config.validate_endpoint_policy()
+        client = mqtt.Client(
+            CallbackAPIVersion.VERSION2,
+            client_id=f"crystal-runtime-{self.config.integration_id[:24]}",
+            protocol=mqtt.MQTTv311,
+            clean_session=True,
+        )
+        client.on_connect = self._on_connect
+        client.on_disconnect = self._on_disconnect
+        client.on_message = self._on_message
+        credentials = self.config.credentials or {}
+        username = credentials.get("username")
+        if username:
+            client.username_pw_set(username, credentials.get("password"))
+        reconnect = self.config.reconnect
+        client.reconnect_delay_set(
+            min_delay=int(max(1, reconnect.initial_backoff_seconds)),
+            max_delay=int(max(1, reconnect.max_backoff_seconds)),
+        )
+        client.max_inflight_messages_set(self.config.qos.max_inflight_messages)
+        client.max_queued_messages_set(self.config.qos.max_queued_messages)
+        if endpoint.secure:
+            context = ssl.create_default_context(
+                cadata=self.config.ca_pem if self.config.ca_pem else None
+            )
+            self._load_client_certificate(context)
+            client.tls_set_context(context)
+        self._endpoint = endpoint
+        return client
+
+    def _load_client_certificate(self, context: ssl.SSLContext) -> None:
+        cert_pem = self.config.client_cert_pem
+        key_pem = self.config.client_key_pem
+        if not cert_pem or not key_pem:
+            return
+        certificate = Path(tempfile.mkstemp(prefix="mqtt-cert-", suffix=".pem")[1])
+        key = Path(tempfile.mkstemp(prefix="mqtt-key-", suffix=".pem")[1])
+        certificate.write_text(cert_pem, encoding="utf-8")
+        key.write_text(key_pem, encoding="utf-8")
+        certificate.chmod(0o600)
+        key.chmod(0o600)
+        self._cert_files.extend([certificate, key])
+        context.load_cert_chain(str(certificate), str(key))
+
+    def connect(self, *, timeout_seconds: float = CONNECT_TIMEOUT_SECONDS) -> (
+        IndustrialConnectionReport
+    ):
+        report = self._connect_once(timeout_seconds=timeout_seconds)
+        self._report_connection(report)
+        return report
+
+    def _connect_once(self, *, timeout_seconds: float) -> IndustrialConnectionReport:
+        self.status = STATUS_CONNECTING
+        self._connected.clear()
+        self._connect_failure = None
+        try:
+            client = self._build_client()
+        except Exception as exc:  # endpoint/TLS policy failures are terminal
+            self.status = STATUS_ERROR
+            self._record_failure(f"connector configuration rejected: {exc}")
+            return IndustrialConnectionReport(
+                connected=False,
+                detail=f"connector configuration rejected: {exc}",
+                error_type=type(exc).__name__,
+            )
+        self._client = client
+        try:
+            client.connect(self._endpoint.host, self._endpoint.port, keepalive=30)
+        except Exception as exc:
+            self.status = STATUS_ERROR
+            self._record_failure(f"broker connection failed: {exc}")
+            return IndustrialConnectionReport(
+                connected=False,
+                detail=f"broker connection failed: {exc}",
+                error_type=type(exc).__name__,
+            )
+        client.loop_start()
+        if not self._connected.wait(timeout_seconds):
+            client.disconnect()
+            client.loop_stop()
+            self._client = None
+            self.status = STATUS_ERROR
+            detail = self._connect_failure or "broker did not complete the MQTT handshake"
+            self._record_failure(detail)
+            return IndustrialConnectionReport(
+                connected=False, detail=detail, error_type="ConnectionRefused"
+            )
+        self._reconnect_attempts = 0
+        self.status = STATUS_CONNECTED
+        heartbeat_sent = self._publish_heartbeat_safe()
+        return IndustrialConnectionReport(
+            connected=True, heartbeat=heartbeat_sent, detail="MQTT broker connection established"
+        )
+
+    def disconnect(self) -> None:
+        client = self._client
+        self._connected.clear()
+        self.status = STATUS_DISCONNECTED
+        if client is not None:
+            try:
+                client.disconnect()
+            finally:
+                client.loop_stop()
+        self._client = None
+
+    # MQTT callbacks ----------------------------------------------------
+
+    def _on_connect(self, client, _userdata, _flags, reason_code, _properties) -> None:
+        if getattr(reason_code, "is_failure", False):
+            self._connect_failure = f"broker rejected the connection: {reason_code}"
+            self.status = STATUS_ERROR
+            return
+        topics = self.config.topics
+        subscriptions = [(topics.trigger_topic, self.config.qos.subscribe_qos)]
+        if topics.ack_topic:
+            subscriptions.append((topics.ack_topic, self.config.qos.subscribe_qos))
+        client.subscribe(subscriptions)
+        self._connected.set()
+        self.status = STATUS_CONNECTED
+
+    def _on_disconnect(self, _client, _userdata, _flags, reason_code, _properties) -> None:
+        self._connected.clear()
+        if self.status == STATUS_CONNECTED:
+            self.status = STATUS_DISCONNECTED
+        if getattr(reason_code, "is_failure", False):
+            self._record_failure(f"broker disconnected: {reason_code}")
+
+    def _on_message(self, _client, _userdata, message) -> None:
+        topics = self.config.topics
+        if message.topic not in topics.inbound_topics():
+            self._record_failure(f"ignored message on unexpected topic {message.topic}")
+            return
+        payload = bytes(message.payload or b"")
+        try:
+            contracts.assert_payload_size(payload, max_bytes=self.config.max_payload_bytes)
+            decoded = json.loads(payload.decode("utf-8"))
+            if not isinstance(decoded, dict):
+                raise ValueError("payload must be a JSON object")
+        except (UnicodeDecodeError, ValueError) as exc:
+            self._record_failure(f"invalid MQTT payload on {message.topic}: {exc}")
+            return
+        except contracts.PayloadTooLargeError as exc:
+            self._record_failure(f"oversized MQTT payload on {message.topic}: {exc}")
+            return
+        if message.topic == topics.trigger_topic:
+            self._handle_trigger(decoded, retained=bool(getattr(message, "retain", False)))
+        elif topics.ack_topic and message.topic == topics.ack_topic:
+            self._handle_ack(decoded)
+
+    def _handle_trigger(self, data: dict[str, Any], *, retained: bool) -> None:
+        try:
+            trigger = contracts.IndustrialTriggerMessage.model_validate(data)
+        except ValueError as exc:
+            self._record_failure(f"invalid trigger payload: {exc}")
+            return
+        disposition = self.handshake.observe_trigger(trigger, retained=retained)
+        if disposition != contracts.TriggerDisposition.ACCEPTED:
+            self._record_failure(
+                f"trigger {trigger.sequence_id} ignored ({disposition.value}, retained={retained})"
+            )
+            return
+        try:
+            response = self.control_plane.submit_trigger(trigger.to_trigger_payload())
+        except Exception as exc:
+            self.status = STATUS_DEGRADED
+            self._record_failure(f"trigger submission failed: {type(exc).__name__}: {exc}")
+            return
+        inspection_id = None
+        if isinstance(response, dict):
+            inspection_id = response.get("inspection_id")
+        self.handshake.mark_submitted(trigger.sequence_id, inspection_id)
+
+    def _handle_ack(self, data: dict[str, Any]) -> None:
+        try:
+            ack = contracts.IndustrialAckMessage.model_validate(data)
+        except ValueError as exc:
+            self._record_failure(f"invalid downstream acknowledgement: {exc}")
+            return
+        disposition = self.handshake.observe_ack(ack)
+        if disposition != contracts.AckDisposition.ACKNOWLEDGED:
+            self._record_failure(
+                f"downstream acknowledgement {ack.sequence_id} ignored ({disposition.value})"
+            )
+            return
+        try:
+            self.control_plane.report_downstream_ack(
+                {"sequence_id": ack.sequence_id, "product_id": ack.product_id}
+            )
+        except Exception as exc:
+            self.status = STATUS_DEGRADED
+            self._record_failure(f"acknowledgement report failed: {type(exc).__name__}: {exc}")
+
+    # Publishing --------------------------------------------------------
+
+    def _publish_heartbeat_safe(self) -> bool:
+        try:
+            self.publish_heartbeat()
+        except Exception as exc:
+            self._record_failure(f"heartbeat publish failed: {type(exc).__name__}: {exc}")
+            return False
+        return True
+
+    def publish_heartbeat(self) -> None:
+        payload = contracts.encode_payload_dict(
+            {
+                "schema_version": contracts.SCHEMA_VERSION,
+                "integration_id": self.config.integration_id,
+                "station_id": self.config.station_id,
+                "status": self.status,
+                "sent_at": datetime.now(UTC).isoformat(),
+            }
+        )
+        contracts.assert_payload_size(payload, max_bytes=self.config.max_payload_bytes)
+        self._publish(self.config.topics.heartbeat_topic, payload, qos=0)
+
+    def deliver_pending(self, *, limit: int = 10) -> int:
+        client = self._client
+        if client is None or not self._connected.is_set():
+            self._record_failure("result delivery skipped: broker connection is unavailable")
+            return 0
+        try:
+            pending = self.control_plane.pending_deliveries(limit=limit)
+        except Exception as exc:
+            self.status = STATUS_DEGRADED
+            self._record_failure(f"pending delivery fetch failed: {type(exc).__name__}: {exc}")
+            return 0
+        published = 0
+        for item in pending:
+            if not isinstance(item, dict):
+                self._record_failure("pending delivery entry must be an object")
+                continue
+            delivery_id = str(item.get("id") or "").strip()
+            sequence_id = str(item.get("sequence_id") or "").strip()
+            payload_data = item.get("payload")
+            if not delivery_id or not sequence_id or not isinstance(payload_data, dict):
+                self._record_failure("pending delivery entry is missing required fields")
+                continue
+            try:
+                payload = contracts.encode_payload_dict(payload_data)
+                contracts.assert_payload_size(
+                    payload, max_bytes=self.config.max_payload_bytes
+                )
+            except contracts.PayloadTooLargeError as exc:
+                self._record_failure(f"result payload for {sequence_id} rejected: {exc}")
+                continue
+            try:
+                info = self._publish(
+                    self.config.topics.result_topic, payload, qos=self.config.qos.publish_qos
+                )
+                self._await_publish_ack(info)
+            except Exception as exc:
+                self.status = STATUS_DEGRADED
+                self._record_failure(
+                    f"result publish for {sequence_id} failed: {type(exc).__name__}: {exc}"
+                )
+                continue
+            broker_message_id = str(getattr(info, "mid", ""))
+            self.handshake.record_broker_ack(sequence_id, broker_message_id)
+            try:
+                self.control_plane.report_broker_ack(
+                    delivery_id, {"broker_message_id": broker_message_id}
+                )
+            except Exception as exc:
+                self.status = STATUS_DEGRADED
+                self._record_failure(
+                    f"broker acknowledgement report for {sequence_id} failed: {type(exc).__name__}: {exc}"
+                )
+                continue
+            published += 1
+        return published
+
+    def _publish(self, topic: str, payload: bytes, *, qos: int):
+        client = self._client
+        if client is None or not self._connected.is_set():
+            raise ConnectionError("broker connection is unavailable")
+        return client.publish(topic, payload, qos=qos, retain=False)
+
+    def _await_publish_ack(self, info) -> None:
+        deadline = time.monotonic() + self.publish_ack_timeout_seconds
+        while not info.is_published():
+            if time.monotonic() >= deadline or not self._connected.is_set():
+                raise TimeoutError("broker acknowledgement was not observed in time")
+            time.sleep(0.02)
+
+    # Background loop ---------------------------------------------------
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(
+            target=self._run, name="crystal-industrial-mqtt", daemon=True
+        )
+        self._thread.start()
+
+    def stop(self, *, timeout: float = 5.0) -> None:
+        self._stop.set()
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=timeout)
+        self._thread = None
+        self.disconnect()
+        for path in self._cert_files:
+            path.unlink(missing_ok=True)
+
+    def _run(self) -> None:
+        heartbeat_deadline = 0.0
+        while not self._stop.is_set():
+            if not self._connected.is_set():
+                policy = self.config.reconnect
+                if self._reconnect_attempts >= policy.max_attempts:
+                    self.status = STATUS_DEGRADED
+                    self._record_failure("bounded reconnect attempts exhausted")
+                else:
+                    backoff = policy.backoff_seconds(self._reconnect_attempts)
+                    self._reconnect_attempts += 1
+                    self._stop.wait(backoff)
+                    if self._stop.is_set():
+                        break
+                    self._connect_once(timeout_seconds=CONNECT_TIMEOUT_SECONDS)
+                    self._report_connection(self._current_report())
+            else:
+                self.deliver_pending()
+            now = time.monotonic()
+            if now >= heartbeat_deadline and self._connected.is_set():
+                self._publish_heartbeat_safe()
+                heartbeat_deadline = now + self.config.heartbeat_interval_seconds
+            self._stop.wait(self.config.poll_interval_seconds)
+
+    def _current_report(self) -> IndustrialConnectionReport:
+        connected = self._connected.is_set()
+        return IndustrialConnectionReport(
+            connected=connected,
+            detail=None if connected else (self.last_error or "broker connection unavailable"),
+            error_type=None if connected else STATUS_ERROR,
+        )
+
+    def _report_connection(self, report: IndustrialConnectionReport) -> None:
+        try:
+            self.control_plane.report_connection(report.to_payload())
+        except Exception as exc:
+            self._record_failure(f"connection report failed: {type(exc).__name__}: {exc}")
+
+
+IndustrialConnector = IndustrialMqttConnector
+MqttIndustrialConnector = IndustrialMqttConnector
+
+__all__ = [
+    "IndustrialConnector",
+    "IndustrialControlPlane",
+    "IndustrialHTTPControlPlane",
+    "IndustrialMqttConnector",
+    "MqttIndustrialConnector",
+]

@@ -1,7 +1,9 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+MAX_IMAGE_BASE64_LENGTH = 4 * ((100 * 1024 * 1024 + 2) // 3) + 16
 
 
 class IndustrialIntegrationCreate(BaseModel):
@@ -27,6 +29,22 @@ class IndustrialIntegrationUpdate(BaseModel):
     certificate_pem: str | None = None
 
 
+class IndustrialCapability(BaseModel):
+    """Observed integration capability reported by the owning connector."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    protocol: Literal["mqtt", "opcua", "webhook"]
+    live_connection_supported: bool = False
+    connected: bool = False
+    heartbeat: bool = False
+    detail: str | None = Field(default=None, max_length=500)
+    failure_detail: str | None = Field(default=None, max_length=500)
+    error_type: str | None = Field(default=None, max_length=128)
+    reported_by: Literal["runtime_connector", "configuration_test"] = "runtime_connector"
+    reported_at: datetime | None = None
+
+
 class IndustrialIntegrationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -38,8 +56,10 @@ class IndustrialIntegrationResponse(BaseModel):
     handshake_json: dict[str, Any]
     timeout_settings_json: dict[str, Any]
     status: str
+    capability_json: dict[str, Any] = Field(default_factory=dict)
     last_heartbeat_at: datetime | None
     last_tested_at: datetime | None
+    last_report_at: datetime | None
     last_error: str | None
     created_by_id: str
     created_at: datetime
@@ -55,6 +75,7 @@ class IndustrialTriggerResponse(BaseModel):
     batch_id: str | None
     status: str
     error_message: str | None
+    expires_at: datetime | None = None
     created_at: datetime
 
 
@@ -67,6 +88,84 @@ class IndustrialDeliveryResponse(BaseModel):
     attempt_count: int
     next_attempt_at: datetime | None
     last_error: str | None
+    broker_message_id: str | None = None
+    broker_acked_at: datetime | None = None
     acknowledged_at: datetime | None
     delivered_at: datetime | None
     created_at: datetime
+
+
+class IndustrialRuntimeConfigResponse(BaseModel):
+    """Connector configuration handed to the authenticated runtime connector."""
+
+    integration_id: str
+    station_id: str | None = None
+    endpoint: str
+    topics: dict[str, str]
+    qos: dict[str, int]
+    reconnect: dict[str, float | int]
+    credentials: dict[str, str] = Field(default_factory=dict)
+    ca_pem: str | None = None
+    client_cert_pem: str | None = None
+    client_key_pem: str | None = None
+    allowed_hosts: list[str] = Field(default_factory=list)
+    max_payload_bytes: int = Field(gt=0)
+    trigger_expiry_seconds: int = Field(gt=0)
+    heartbeat_interval_seconds: float = Field(gt=0.0)
+    poll_interval_seconds: float = Field(gt=0.0)
+
+
+class IndustrialConnectionReportRequest(BaseModel):
+    """Runtime-reported observed MQTT connectivity with failure details."""
+
+    protocol: Literal["mqtt"] = "mqtt"
+    connected: bool = False
+    heartbeat: bool = False
+    detail: str | None = Field(default=None, max_length=500)
+    error_type: str | None = Field(default=None, max_length=128)
+
+
+class IndustrialPendingDelivery(BaseModel):
+    """Durable pending result delivery handed to the runtime connector."""
+
+    id: str
+    sequence_id: str
+    delivery_key: str
+    result_topic: str
+    payload_json: dict[str, Any]
+    attempt_count: int = 0
+
+
+class IndustrialBrokerAckRequest(BaseModel):
+    """Broker-level publish acknowledgement for one durable delivery."""
+
+    broker_message_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class IndustrialDownstreamAckRequest(BaseModel):
+    """Downstream application acknowledgement keyed by trigger sequence."""
+
+    sequence_id: str = Field(min_length=1, max_length=128)
+    product_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class IndustrialRuntimeTriggerRequest(BaseModel):
+    """Typed trigger payload submitted by the factory-local MQTT connector."""
+
+    schema_version: str = Field(default="1", pattern="^1$")
+    sequence_id: str = Field(min_length=1, max_length=128)
+    product_id: str | None = Field(default=None, min_length=1, max_length=128)
+    batch_id: str | None = Field(default=None, min_length=1, max_length=128)
+    filename: str | None = Field(default=None, min_length=1, max_length=256)
+    content_type: str | None = Field(default=None, min_length=1, max_length=128)
+    image_base64: str | None = Field(default=None, min_length=1, max_length=MAX_IMAGE_BASE64_LENGTH)
+    issued_at: datetime | None = None
+    expires_at: datetime | None = None
+
+    @property
+    def effective_content_type(self) -> str:
+        return self.content_type or "image/png"
+
+    @property
+    def effective_filename(self) -> str:
+        return self.filename or "industrial-trigger.png"

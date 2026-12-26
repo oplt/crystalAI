@@ -31,6 +31,7 @@ from backend.modules.mcp.service import McpService
 MAX_MCP_TOOLS = 32
 MAX_MODEL_SCHEMA_BYTES = 128 * 1024
 
+
 class ToolExecutionDenied(RuntimeError):
     pass
 

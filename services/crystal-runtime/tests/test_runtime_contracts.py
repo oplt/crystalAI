@@ -46,6 +46,14 @@ def test_configuration_rejects_invalid_provider_and_zero_std() -> None:
         RuntimeConfig(provider="not-a-provider")
     with pytest.raises(ValidationError):
         ModelMetadata(std=(0.0, 255.0, 255.0))
+    with pytest.raises(ValidationError, match="requires execution_profile"):
+        RuntimeConfig(gpu_cpu_fallback_policy="allow_cpu")
+    with pytest.raises(ValidationError, match="cannot exceed"):
+        RuntimeConfig(
+            execution_profile="gpu",
+            gpu_vram_budget_bytes=1024,
+            gpu_model_vram_reservation_bytes=2048,
+        )
 
 
 def test_mock_provider_supports_load_predict_and_close() -> None:

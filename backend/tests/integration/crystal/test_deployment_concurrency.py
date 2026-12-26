@@ -12,6 +12,7 @@ import pytest
 import pytest_asyncio
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from backend.modules.crystal.model_registry.models import CrystalModel, CrystalModelVersion
 from backend.modules.crystal.recipes import service
 from backend.modules.crystal.recipes.models import (
     CrystalDeployment,
@@ -20,7 +21,7 @@ from backend.modules.crystal.recipes.models import (
 )
 from backend.modules.crystal.stations.models import CrystalStation
 from fastapi import HTTPException
-from sqlalchemy import Column, MetaData, String, Table, func, select, text
+from sqlalchemy import MetaData, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -35,14 +36,39 @@ async def database(monkeypatch):
     schema = f"deployment_test_{uuid4().hex}"
     engine = create_async_engine(url, connect_args={"server_settings": {"search_path": schema}})
     metadata = MetaData()
-    Table("crystal_model_versions", metadata, Column("id", String(36), primary_key=True))
-    for model in (CrystalStation, CrystalRecipe, CrystalRecipeVersion, CrystalDeployment):
+    for model in (
+        CrystalStation,
+        CrystalRecipe,
+        CrystalModel,
+        CrystalModelVersion,
+        CrystalRecipeVersion,
+        CrystalDeployment,
+    ):
         model.__table__.to_metadata(metadata)
     async with engine.begin() as connection:
         await connection.execute(text(f'CREATE SCHEMA "{schema}"'))
         await connection.run_sync(metadata.create_all)
         await connection.execute(
-            metadata.tables["crystal_model_versions"].insert().values(id="model")
+            metadata.tables["crystal_models"]
+            .insert()
+            .values(
+                id="logical-model", name="model", task_type="object_detection", created_by_id="user"
+            )
+        )
+        await connection.execute(
+            metadata.tables["crystal_model_versions"]
+            .insert()
+            .values(
+                id="model",
+                model_id="logical-model",
+                version="1",
+                format="onnx",
+                storage_key="artifact.onnx",
+                checksum="a" * 64,
+                metadata_json={},
+                status="approved",
+                created_by_id="user",
+            )
         )
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(service, "authorize_crystal_operator", AsyncMock())
@@ -286,3 +312,80 @@ async def test_activation_racing_rollback_keeps_one_active(database):
         )
         assert len(active) == 1
         assert active[0].recipe_version_id == "version-2"
+
+
+@pytest.mark.asyncio
+async def test_archived_model_rejects_activation_without_replacing_active_deployment(database):
+    _, sessions = database
+    await activate(sessions, "version-0")
+    current = await activate(sessions, "version-1")
+    async with sessions() as db:
+        version = await db.get(CrystalModelVersion, "model")
+        version.status = "archived"
+        await db.commit()
+
+    with pytest.raises(HTTPException) as error:
+        await activate(sessions, "version-2")
+    assert error.value.status_code == 409
+    async with sessions() as db:
+        active = list(
+            (
+                await db.scalars(
+                    select(CrystalDeployment).where(CrystalDeployment.status == "active")
+                )
+            ).all()
+        )
+        assert len(active) == 1
+        assert active[0].id == current.id
+
+
+@pytest.mark.asyncio
+async def test_rollback_revalidates_archived_dependency_and_preserves_current(database):
+    _, sessions = database
+    await activate(sessions, "version-0")
+    current = await activate(sessions, "version-1")
+    async with sessions() as db:
+        version = await db.get(CrystalModelVersion, "model")
+        version.status = "archived"
+        await db.commit()
+
+    async with sessions() as db:
+        with pytest.raises(HTTPException) as error:
+            await service.rollback_deployment(db, user_id="user", deployment_id=current.id)
+    assert error.value.status_code == 409
+    async with sessions() as db:
+        active = list(
+            (
+                await db.scalars(
+                    select(CrystalDeployment).where(CrystalDeployment.status == "active")
+                )
+            ).all()
+        )
+        assert len(active) == 1
+        assert active[0].id == current.id
+
+
+@pytest.mark.asyncio
+async def test_rollback_rejects_unpublished_target_and_preserves_current(database):
+    _, sessions = database
+    await activate(sessions, "version-0")
+    current = await activate(sessions, "version-1")
+    async with sessions() as db:
+        target = await db.get(CrystalRecipeVersion, "version-0")
+        target.status = "draft"
+        await db.commit()
+
+    async with sessions() as db:
+        with pytest.raises(HTTPException) as error:
+            await service.rollback_deployment(db, user_id="user", deployment_id=current.id)
+    assert error.value.status_code == 409
+    async with sessions() as db:
+        active = list(
+            (
+                await db.scalars(
+                    select(CrystalDeployment).where(CrystalDeployment.status == "active")
+                )
+            ).all()
+        )
+        assert len(active) == 1
+        assert active[0].id == current.id

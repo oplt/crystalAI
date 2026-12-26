@@ -7,12 +7,22 @@ a separate process with bounded timeouts and JSON-only stdout.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
+import hashlib
 import json
+import re
 import shlex
+import socket
+import struct
 import subprocess
 import tempfile
+import time
+import uuid
 from pathlib import Path
 from typing import Any, Protocol
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.core.config import settings
 from backend.modules.crystal.inspections.schemas import (
@@ -24,6 +34,76 @@ from backend.modules.crystal.inspections.schemas import (
 
 RUNTIME_CONTRACT_VERSION = "1.0"
 MAX_STAGE_ARTIFACT_BYTES = 100 * 1024 * 1024
+
+# Persistent local IPC wire contract (length-delimited JSON over a Unix-domain
+# socket). The backend and the persistent runtime share this schema; the
+# backend never imports the runtime package.
+IPC_CONTRACT_VERSION = "1.0"
+IPC_MAX_FRAME_BYTES = 64 * 1024 * 1024
+IPC_FRAME_HEADER = "!I"
+DEFAULT_PERSISTENT_SOCKET = "/tmp/crystal-runtime.sock"
+
+class IPCInferenceRequest(BaseModel):
+    """Versioned inference request carried over the local IPC channel."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: str = Field(min_length=1)
+    inspection_id: str = Field(min_length=1)
+    contract_version: str = Field(default=IPC_CONTRACT_VERSION)
+    model_version_id: str = Field(min_length=1)
+    model_version: str = Field(min_length=1)
+    model_id: str | None = None
+    model_checksum: str = Field(min_length=1)
+    image_checksum: str = Field(min_length=1)
+    image_bytes: str
+    model_bytes: str | None = None
+    provider: str = "mock"
+    device: str = "cpu"
+    options: dict[str, Any] = Field(default_factory=dict)
+    rules: list[dict[str, Any]] = Field(default_factory=list)
+    stage_manifest: dict[str, Any] | None = None
+    stage_artifacts: dict[str, str] | None = None
+    attempt_generation: int = Field(ge=0, default=0)
+    deadline_ms: float | None = None
+    workspace: str | None = None
+
+
+class IPCInferenceResponse(BaseModel):
+    """Versioned inference response carried over the local IPC channel."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: str
+    inspection_id: str
+    contract_version: str = IPC_CONTRACT_VERSION
+    model_id: str | None = None
+    model_version_id: str = ""
+    model_version: str = ""
+    detections: list[dict[str, Any]] = Field(default_factory=list)
+    inference_time_ms: float = Field(default=0.0, ge=0)
+    runtime_latency_ms: float = Field(default=0.0, ge=0)
+    rule_evaluation: dict[str, Any] = Field(default_factory=dict)
+    error_message: str | None = None
+    error_code: str | None = None
+    stage_results: list[dict[str, Any]] = Field(default_factory=list)
+    lineage: dict[str, Any] = Field(default_factory=dict)
+    attempt_generation: int = Field(ge=0, default=0)
+    accepted: bool = True
+
+
+class IPCErrorCodes:
+    OVERLOAD = "OVERLOAD"
+    UNAUTHORIZED = "UNAUTHORIZED"
+    INVALID_REQUEST = "INVALID_REQUEST"
+    STALE_ATTEMPT = "STALE_ATTEMPT"
+    ATTEMPT_FENCED = "ATTEMPT_FENCED"
+    ARTIFACT_INVALID = "ARTIFACT_INVALID"
+    SESSION_LOAD_FAILED = "SESSION_LOAD_FAILED"
+    PROVIDER_DEVICE_UNSUPPORTED = "PROVIDER_DEVICE_UNSUPPORTED"
+    RUNTIME_TIMEOUT = "RUNTIME_TIMEOUT"
+    INFERENCE_FAILED = "INFERENCE_FAILED"
+    CONTRACT_INVALID = "CONTRACT_INVALID"
 
 
 class RuntimeContractError(RuntimeError):
@@ -43,8 +123,16 @@ class RuntimeClient(Protocol):
         image_bytes: bytes,
         model_bytes: bytes | None,
         stage_artifacts: dict[str, bytes] | None = None,
+        attempt_generation: int = 0,
+        deadline_seconds: float | None = None,
     ) -> RuntimeInferenceResponse:
-        """Execute one versioned inference request."""
+        """Execute one versioned inference request.
+
+        ``attempt_generation`` and ``deadline_seconds`` are carried for
+        attempt fencing against the persistent runtime; the subprocess adapter
+        accepts them for signature compatibility and uses the deadline to bound
+        its own subprocess timeout.
+        """
         ...
 
 
@@ -63,16 +151,24 @@ class SubprocessRuntimeClient:
         )
 
     @staticmethod
+    def _runtime_error_detail(stderr: str | None) -> str:
+        """Return only the bounded CLI error line, never raw stderr secrets."""
+        for line in reversed((stderr or "").splitlines()):
+            value = line.strip()
+            if not value.startswith("Error:"):
+                continue
+            detail = value.removeprefix("Error:").strip()
+            detail = re.sub(r"(?<=://)[^/\s@]+@", "***@", detail)
+            return detail[:300]
+        return ""
+
+    @staticmethod
     def _option(args: list[str], name: str, value: Any) -> None:
         if value is not None:
             args.extend([name, str(value)])
 
     @staticmethod
-    def _provider_for_request(
-        request: RuntimeInferenceRequest, runtime: dict[str, Any], model_path: Path | None
-    ) -> str:
-        if request.stage_manifest is not None:
-            return "mock"
+    def _provider_for_request(runtime: dict[str, Any], model_path: Path | None) -> str:
         provider = str(runtime.get("provider", "onnx"))
         if provider == "onnx" and model_path is None:
             raise RuntimeContractError(
@@ -115,7 +211,7 @@ class SubprocessRuntimeClient:
         artifact_dir: Path | None = None,
     ) -> list[str]:
         runtime = request.runtime
-        provider = self._provider_for_request(request, runtime, model_path)
+        provider = self._provider_for_request(runtime, model_path)
         args = [
             *self.command,
             "--image",
@@ -212,6 +308,8 @@ class SubprocessRuntimeClient:
         image_bytes: bytes,
         model_bytes: bytes | None,
         stage_artifacts: dict[str, bytes] | None = None,
+        attempt_generation: int = 0,
+        deadline_seconds: float | None = None,
     ) -> RuntimeInferenceResponse:
         try:
             completed = await asyncio.to_thread(
@@ -232,9 +330,13 @@ class SubprocessRuntimeClient:
             # CLI exit 1 denotes invalid input/model/output; repeating it cannot
             # repair the artifact. Infrastructure signals remain retryable.
             retryable = completed.returncode not in {1, 2}
+            detail = self._runtime_error_detail(completed.stderr)
+            message = f"Runtime inference failed with exit code {completed.returncode}."
+            if detail:
+                message = f"{message} {detail}"
             raise RuntimeContractError(
                 "RUNTIME_FAILED",
-                f"Runtime inference failed with exit code {completed.returncode}.",
+                message,
                 retryable=retryable,
             )
         try:
@@ -295,8 +397,236 @@ class SubprocessRuntimeClient:
             ) from exc
 
 
+def _encode_frame(payload: bytes) -> bytes:
+    return struct.pack(IPC_FRAME_HEADER, len(payload)) + payload
+
+
+async def _read_exact(reader: asyncio.StreamReader, n: int) -> bytes | None:
+    chunks: list[bytes] = []
+    remaining = n
+    while remaining > 0:
+        chunk = await reader.read(remaining)
+        if not chunk:
+            return None
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+async def _read_exact_frame(reader: asyncio.StreamReader) -> bytes | None:
+    header = await _read_exact(reader, 4)
+    if header is None:
+        return None
+    (length,) = struct.unpack(IPC_FRAME_HEADER, header)
+    if length < 0 or length > IPC_MAX_FRAME_BYTES:
+        raise RuntimeContractError(
+            IPCErrorCodes.INVALID_REQUEST, "IPC frame length is out of bounds."
+        )
+    return await _read_exact(reader, length)
+
+
+def _ipc_error_to_contract(error_code: str, message: str) -> tuple[str, bool]:
+    non_retryable = {
+        IPCErrorCodes.INVALID_REQUEST,
+        IPCErrorCodes.STALE_ATTEMPT,
+        IPCErrorCodes.ATTEMPT_FENCED,
+        IPCErrorCodes.ARTIFACT_INVALID,
+        IPCErrorCodes.PROVIDER_DEVICE_UNSUPPORTED,
+        IPCErrorCodes.CONTRACT_INVALID,
+        IPCErrorCodes.UNAUTHORIZED,
+    }
+    return error_code, error_code not in non_retryable
+
+
+class PersistentRuntimeClient:
+    """Client for the persistent local IPC runtime server.
+
+    Sends length-delimited JSON requests over a restricted Unix-domain socket
+    and carries attempt generation plus deadline for attempt fencing. It never
+    auto-retries an ambiguous timed-out request; a timeout surfaces as a
+    retryable ``RUNTIME_TIMEOUT`` and the caller controls any retry with a new
+    generation. When the server is unavailable it raises ``RUNTIME_UNAVAILABLE``
+    so the one-shot CLI rollback path can take over.
+    """
+
+    def __init__(
+        self,
+        socket_path: str | None = None,
+        timeout_seconds: float | None = None,
+    ) -> None:
+        self.socket_path = socket_path or getattr(
+            settings, "CRYSTAL_PERSISTENT_RUNTIME_SOCKET", DEFAULT_PERSISTENT_SOCKET
+        )
+        self.timeout_seconds = timeout_seconds or getattr(
+            settings, "CRYSTAL_RUNTIME_TIMEOUT_SECONDS", 30.0
+        )
+
+    async def infer(
+        self,
+        request: RuntimeInferenceRequest,
+        *,
+        image_bytes: bytes,
+        model_bytes: bytes | None,
+        stage_artifacts: dict[str, bytes] | None = None,
+        attempt_generation: int = 0,
+        deadline_seconds: float | None = None,
+    ) -> RuntimeInferenceResponse:
+        deadline_ms = None
+        if deadline_seconds is not None:
+            deadline_ms = (time.time() + deadline_seconds) * 1000.0
+        elif self.timeout_seconds is not None:
+            deadline_ms = (time.time() + self.timeout_seconds) * 1000.0
+
+        runtime = request.runtime
+        ipc_request = IPCInferenceRequest(
+            request_id=str(uuid.uuid4()),
+            inspection_id=request.inspection_id,
+            model_version_id=request.model_version_id,
+            model_version=request.model_version,
+            model_id=str(runtime.get("model_id", request.model_version_id)),
+            model_checksum=request.model_checksum,
+            image_checksum=request.image_checksum,
+            image_bytes=base64.b64encode(image_bytes).decode("ascii"),
+            model_bytes=(
+                base64.b64encode(model_bytes).decode("ascii") if model_bytes is not None else None
+            ),
+            provider=str(runtime.get("provider", "mock")),
+            device=str(runtime.get("device", "cpu")),
+            options=dict(runtime),
+            rules=list(request.rules),
+            stage_manifest=request.stage_manifest,
+            stage_artifacts=(
+                {
+                    name: base64.b64encode(content).decode("ascii")
+                    for name, content in (stage_artifacts or {}).items()
+                }
+                if stage_artifacts
+                else None
+            ),
+            attempt_generation=int(attempt_generation),
+            deadline_ms=deadline_ms,
+        )
+
+        reader: asyncio.StreamReader | None = None
+        writer: asyncio.StreamWriter | None = None
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_unix_connection(self.socket_path),
+                timeout=self.timeout_seconds,
+            )
+            payload = ipc_request.model_dump_json().encode("utf-8")
+            writer.write(_encode_frame(payload))
+            await writer.drain()
+
+            timeout = self.timeout_seconds
+            if deadline_ms is not None:
+                remaining = (deadline_ms - time.time() * 1000.0) / 1000.0
+                if remaining <= 0:
+                    raise RuntimeContractError(
+                        IPCErrorCodes.RUNTIME_TIMEOUT,
+                        "Request deadline expired before the runtime responded.",
+                        retryable=True,
+                    )
+                timeout = min(timeout, remaining)
+            frame = await asyncio.wait_for(_read_exact_frame(reader), timeout=timeout)
+            if frame is None:
+                raise RuntimeContractError(
+                    IPCErrorCodes.RUNTIME_UNAVAILABLE,
+                    "Persistent runtime closed the connection without a response.",
+                    retryable=True,
+                )
+            try:
+                response = IPCInferenceResponse.model_validate_json(frame)
+            except Exception as exc:
+                raise RuntimeContractError(
+                    IPCErrorCodes.CONTRACT_INVALID,
+                    f"Persistent runtime returned an invalid response: {exc}.",
+                ) from exc
+
+            if response.error_code:
+                code, retryable = _ipc_error_to_contract(response.error_code, response.error_message or "")
+                if response.error_code == IPCErrorCodes.ATTEMPT_FENCED or not response.accepted:
+                    retryable = False
+                raise RuntimeContractError(
+                    code,
+                    response.error_message or "Persistent runtime returned an error.",
+                    retryable=retryable,
+                )
+            if response.attempt_generation != attempt_generation:
+                raise RuntimeContractError(
+                    IPCErrorCodes.ATTEMPT_FENCED,
+                    "Response attempt generation does not match the request.",
+                    retryable=False,
+                )
+            return _ipc_response_to_contract(response)
+        except asyncio.TimeoutError as exc:
+            raise RuntimeContractError(
+                IPCErrorCodes.RUNTIME_TIMEOUT,
+                "Persistent runtime inference timed out.",
+                retryable=True,
+            ) from exc
+        except OSError as exc:
+            raise RuntimeContractError(
+                IPCErrorCodes.RUNTIME_UNAVAILABLE,
+                "Persistent runtime is unavailable; use the one-shot CLI rollback.",
+                retryable=True,
+            ) from exc
+        finally:
+            if writer is not None:
+                try:
+                    writer.close()
+                    await writer.wait_closed()
+                except (ConnectionResetError, OSError):
+                    pass
+
+
+def _ipc_response_to_contract(response: IPCInferenceResponse) -> RuntimeInferenceResponse:
+    detections = []
+    for item in response.detections:
+        detections.append(
+            RuntimeDetection(
+                class_id=int(item.get("class_id", 0)),
+                class_name=str(item.get("class_name", "")),
+                label=item.get("label"),
+                confidence=float(item.get("confidence", 0.0)),
+                bbox=list(item.get("bbox", [0.0, 0.0, 0.0, 0.0])),
+                mask=item.get("mask"),
+                anomaly_score=item.get("anomaly_score"),
+                heatmap=item.get("heatmap"),
+                area_px=item.get("area_px"),
+                measurements=item.get("measurements", {}) or {},
+                text=item.get("text"),
+                text_confidence=item.get("text_confidence"),
+            )
+        )
+    rule_evaluation = RuleEvaluationContract.model_validate(
+        {
+            "decision": (response.rule_evaluation or {}).get("decision", "PASS"),
+            "results": (response.rule_evaluation or {}).get("results", []),
+        }
+    )
+    return RuntimeInferenceResponse(
+        contract_version=response.contract_version,
+        inspection_id=response.inspection_id,
+        model_id=response.model_id or "",
+        model_version_id=response.model_version_id,
+        model_version=response.model_version,
+        detections=detections,
+        inference_latency_ms=response.inference_time_ms,
+        runtime_latency_ms=response.runtime_latency_ms,
+        rule_evaluation=rule_evaluation,
+        error_message=response.error_message,
+        stage_results=response.stage_results,
+        lineage=response.lineage,
+    )
+
+
 __all__ = [
     "RUNTIME_CONTRACT_VERSION",
+    "IPC_CONTRACT_VERSION",
+    "IPCInferenceRequest",
+    "IPCInferenceResponse",
+    "IPCErrorCodes",
     "RuleEvaluationContract",
     "RuntimeClient",
     "RuntimeContractError",
@@ -304,4 +634,5 @@ __all__ = [
     "RuntimeInferenceRequest",
     "RuntimeInferenceResponse",
     "SubprocessRuntimeClient",
+    "PersistentRuntimeClient",
 ]

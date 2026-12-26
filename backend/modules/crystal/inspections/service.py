@@ -180,55 +180,20 @@ async def _storage_delete(storage: Any, storage_key: str) -> None:
         target.unlink()
 
 
-async def _queue_inspection_after_commit(inspection_id: str) -> None:
-    """Dispatch after commit; a queued row remains recoverable if publish fails."""
+async def _publish_inspection(inspection_id: str) -> None:
+    """Publish one inspection after its dispatch outbox row is committed."""
     from backend.workers.crystal.batch_inference import queue_inspection  # noqa: PLC0415
 
+    await queue_inspection(inspection_id=inspection_id)
+
+
+async def _discard_uploaded_image(storage: Any, storage_key: str | None) -> None:
+    if storage_key is None:
+        return
     try:
-        await queue_inspection(inspection_id=inspection_id)
+        await _storage_delete(storage, storage_key)
     except Exception:
-        logger.exception("Inspection dispatch failed inspection_id=%s", inspection_id)
-
-
-async def _legacy_existing_inspection(
-    db: AsyncSession, idempotency_key: str | None
-) -> CrystalInspection | None:
-    if not idempotency_key:
-        return None
-    existing = await repository.get_by_idempotency_key(db, idempotency_key)
-    if (
-        existing is not None
-        and _value(existing, "status", "execution_status") == ExecutionStatus.QUEUED.value
-    ):
-        await _queue_inspection_after_commit(existing.id)
-    return existing
-
-
-async def _cleanup_failed_create(db: AsyncSession, storage: Any, storage_key: str) -> None:
-    await db.rollback()
-    await _storage_delete(storage, storage_key)
-
-
-async def _resolve_idempotency_conflict(
-    db: AsyncSession,
-    storage: Any,
-    storage_key: str,
-    *,
-    idempotency_key: str | None,
-    get_existing: Any,
-) -> CrystalInspection | None:
-    await _cleanup_failed_create(db, storage, storage_key)
-    if not idempotency_key:
-        return None
-    existing = await get_existing(idempotency_key)
-    if existing is None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Inspection idempotency key conflicts with an existing request.",
-        )
-    if _value(existing, "status", "execution_status") == ExecutionStatus.QUEUED.value:
-        await _queue_inspection_after_commit(existing.id)
-    return existing
+        logger.exception("Uncommitted inspection evidence cleanup failed")
 
 
 def _signature_matches(extension: str, content: bytes) -> bool:
@@ -296,10 +261,6 @@ async def store_runtime_evidence(storage: Any, content: bytes) -> str:
 async def discard_runtime_evidence(storage: Any, key: str) -> None:
     with contextlib.suppress(Exception):
         await _storage_delete(storage, key)
-
-
-async def _store_image(storage_key: str, content: bytes, content_type: str) -> None:
-    await _storage_put(ObjectStorage(), storage_key, content, content_type=content_type)
 
 
 def _rule_dict(rule: InspectionRuleSchema | dict[str, Any]) -> dict[str, Any]:
@@ -381,6 +342,25 @@ def _observe_execution_metrics(
         logger.warning("Inspection metrics export failed error_type=%s", type(exc).__name__)
 
 
+async def _record_industrial_result(
+    db: AsyncSession,
+    *,
+    inspection_id: str,
+    status_value: str,
+    decision: str,
+    error_message: str | None = None,
+) -> None:
+    from backend.modules.crystal.integrations import service as industrial_service  # noqa: PLC0415
+
+    await industrial_service.record_inspection_result(
+        db,
+        inspection_id=inspection_id,
+        status=status_value,
+        decision=decision,
+        error_message=error_message,
+    )
+
+
 def _validate_rule_evaluation(
     request: runtime_contracts.RuntimeInferenceRequest,
     response: RuntimeInferenceResponse,
@@ -436,90 +416,22 @@ async def create_inspection(  # noqa: PLR0913
     batch_id: str | None = None,
     industrial_sequence_id: str | None = None,
 ) -> CrystalInspection:
-    """Legacy functional creation API retained for existing callers."""
-    await authorize_crystal_operator(db, user_id, editor=True)
-    await validate_inspection_links(
-        db,
+    """Compatibility entry point; the service owns the creation transaction."""
+    return await InspectionService(db, version_getter=get_version).create_inspection(
+        user_id=user_id,
         model_version_id=model_version_id,
+        filename=filename,
+        content=content,
+        rules=rules,
+        idempotency_key=idempotency_key,
+        content_type=content_type,
         station_id=station_id,
         recipe_version_id=recipe_version_id,
         deployment_id=deployment_id,
+        product_id=product_id,
+        batch_id=batch_id,
+        industrial_sequence_id=industrial_sequence_id,
     )
-    idempotency_key = _normalize_idempotency_key(idempotency_key)
-    existing = await _legacy_existing_inspection(db, idempotency_key)
-    if existing is not None:
-        return existing
-
-    suffix = Path(filename).suffix.lower()
-    if suffix not in _ALLOWED_IMAGE_EXTS:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unsupported image extension '{suffix or 'none'}'.",
-        )
-    if not content:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded image is empty."
-        )
-
-    version = await get_version(db, model_version_id)
-    if version is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Model version not found."
-        )
-    if version.status != ModelVersionStatus.APPROVED.value:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Model version must be 'approved' (current: '{version.status}').",
-        )
-
-    try:
-        validated = validate_image_upload(content, content_type, filename)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
-    storage_key = f"crystal/inspections/{uuid4()}{validated.extension}"
-    await _store_image(storage_key, content, validated.content_type)
-    try:
-        entity = await repository.create_inspection(
-            db,
-            model_version_id=model_version_id,
-            idempotency_key=idempotency_key,
-            image_storage_key=storage_key,
-            image_checksum=validated.checksum,
-            rules_json=_validated_rule_dicts(rules),
-            created_by_id=user_id,
-        )
-        entity.original_filename = filename
-        entity.image_content_type = validated.content_type
-        entity.image_size_bytes = validated.size_bytes
-        entity.runtime_metadata_json = dict(getattr(version, "metadata_json", {}) or {})
-        entity.model_storage_key = version.storage_key
-        entity.model_checksum = version.checksum
-        entity.station_id = station_id
-        entity.recipe_version_id = recipe_version_id
-        entity.deployment_id = deployment_id
-        entity.product_id = product_id
-        entity.batch_id = batch_id
-        entity.industrial_sequence_id = industrial_sequence_id
-        await db.flush()
-        await db.commit()
-    except IntegrityError:
-        existing = await _resolve_idempotency_conflict(
-            db,
-            ObjectStorage(),
-            storage_key,
-            idempotency_key=idempotency_key,
-            get_existing=lambda key: repository.get_by_idempotency_key(db, key),
-        )
-        if existing is not None:
-            return existing
-        raise
-    except Exception:
-        await _cleanup_failed_create(db, ObjectStorage(), storage_key)
-        raise
-
-    await _queue_inspection_after_commit(entity.id)
-    return entity
 
 
 async def get_inspection(
@@ -541,6 +453,8 @@ async def persist_runtime_result(
     db: AsyncSession,
     inspection: CrystalInspection,
     response: RuntimeInferenceResponse,
+    *,
+    stage_manifest: dict | None = None,
 ) -> CrystalInspection:
     """Idempotently persist a legacy or versioned runtime response."""
     if inspection.execution_status in {
@@ -550,6 +464,19 @@ async def persist_runtime_result(
         return inspection
     is_error = response.decision == InspectionDecision.ERROR
     exec_status = ExecutionStatus.FAILED.value if is_error else ExecutionStatus.COMPLETED.value
+    result = await repository.InspectionRepository(db).save_result(
+        inspection=inspection,
+        decision=response.decision.value,
+        detections_json=_detection_dicts(response),
+        rule_results_json=response.rule_outcomes,
+        inference_latency_ms=response.inference_ms,
+        end_to_end_latency_ms=response.total_ms,
+        stage_results_json=response.stage_results,
+        lineage_json=response.lineage,
+        stage_manifest=stage_manifest,
+    )
+    if result is None:
+        return inspection
     updated = await repository.update_inspection_result(
         db,
         inspection,
@@ -560,36 +487,21 @@ async def persist_runtime_result(
         inference_ms=response.inference_ms,
         total_ms=response.total_ms,
         error_message=response.error_message,
+        error_code="RUNTIME_EXECUTION_ERROR" if is_error else None,
         completed_at=datetime.now(UTC),
     )
     updated.error_code = "RUNTIME_EXECUTION_ERROR" if is_error else None
     updated.error_message = (
         (response.error_message or "Runtime execution failed.") if is_error else None
     )
-    await repository.InspectionRepository(db).save_result(
-        inspection=updated,
+    await _record_industrial_result(
+        db,
+        inspection_id=updated.id,
+        status_value="failed" if is_error else "completed",
         decision=response.decision.value,
-        detections_json=_detection_dicts(response),
-        rule_results_json=response.rule_outcomes,
-        inference_latency_ms=response.inference_ms,
-        end_to_end_latency_ms=response.total_ms,
-        stage_results_json=response.stage_results,
-        lineage_json=response.lineage,
+        error_message=updated.error_message,
     )
     await db.commit()
-    try:
-        from backend.modules.crystal.integrations import service as industrial_service  # noqa: PLC0415
-
-        await industrial_service.record_inspection_result(
-            db,
-            inspection_id=updated.id,
-            status="completed" if exec_status == ExecutionStatus.COMPLETED.value else "failed",
-            decision=response.decision.value,
-            error_message=updated.error_message,
-        )
-        await db.commit()
-    except Exception:
-        logger.exception("Industrial result buffering failed inspection_id=%s", updated.id)
     _observe_execution_metrics(
         decision=response.decision.value,
         execution_status=exec_status,
@@ -621,20 +533,14 @@ async def mark_inspection_failed(
         completed_at=datetime.now(UTC),
     )
     updated.error_code = error_code
+    await _record_industrial_result(
+        db,
+        inspection_id=updated.id,
+        status_value="failed",
+        decision=InspectionDecision.ERROR.value,
+        error_message=error_message,
+    )
     await db.commit()
-    try:
-        from backend.modules.crystal.integrations import service as industrial_service  # noqa: PLC0415
-
-        await industrial_service.record_inspection_result(
-            db,
-            inspection_id=updated.id,
-            status="failed",
-            decision=InspectionDecision.ERROR.value,
-            error_message=error_message,
-        )
-        await db.commit()
-    except Exception:
-        logger.exception("Industrial failure buffering failed inspection_id=%s", updated.id)
     return updated
 
 
@@ -680,12 +586,19 @@ class InspectionService:
         repo: Any = None,
         storage: Any = None,
         runtime_client: Any = None,
+        version_getter: Any = None,
     ) -> None:
         self.db = db
         self.repo = repo or repository.InspectionRepository(db)
         self.storage = storage or ObjectStorage()
-        self.runtime_client = runtime_client or runtime_contracts.SubprocessRuntimeClient()
+        if runtime_client is not None:
+            self.runtime_client = runtime_client
+        elif settings.CRYSTAL_PERSISTENT_RUNTIME_ENABLED:
+            self.runtime_client = runtime_contracts.PersistentRuntimeClient()
+        else:
+            self.runtime_client = runtime_contracts.SubprocessRuntimeClient()
         self.registry_repository = registry_repository
+        self.version_getter = version_getter or registry_repository.get_version
 
     async def create_inspection(  # noqa: PLR0913
         self,
@@ -704,6 +617,74 @@ class InspectionService:
         batch_id: str | None = None,
         industrial_sequence_id: str | None = None,
     ) -> CrystalInspection:
+        idempotency_key = _normalize_idempotency_key(idempotency_key)
+        storage_key: str | None = None
+        inspection: CrystalInspection | None = None
+        try:
+            inspection, storage_key = await self.create_inspection_in_transaction(
+                user_id=user_id,
+                model_version_id=model_version_id,
+                filename=filename,
+                content=content,
+                content_type=content_type,
+                rules=rules,
+                idempotency_key=idempotency_key,
+                station_id=station_id,
+                recipe_version_id=recipe_version_id,
+                deployment_id=deployment_id,
+                product_id=product_id,
+                batch_id=batch_id,
+                industrial_sequence_id=industrial_sequence_id,
+            )
+            if inspection.execution_status == ExecutionStatus.QUEUED.value:
+                await self.repo.ensure_dispatch_event(inspection.id)
+            await self.db.commit()
+        except IntegrityError as exc:
+            await self.db.rollback()
+            await self.discard_uncommitted_upload(storage_key)
+            existing = (
+                await self.repo.get_by_idempotency_key(idempotency_key) if idempotency_key else None
+            )
+            if existing is None:
+                if idempotency_key:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Inspection idempotency key conflicts with an existing request.",
+                    ) from exc
+                raise
+            inspection = existing
+            if _value(existing, "status", "execution_status") == ExecutionStatus.QUEUED.value:
+                await self.repo.ensure_dispatch_event(existing.id)
+                await self.db.commit()
+        except BaseException:
+            await self.db.rollback()
+            await self.discard_uncommitted_upload(storage_key)
+            raise
+
+        if inspection is None:
+            raise RuntimeError("Inspection creation completed without an inspection record.")
+        if inspection.execution_status == ExecutionStatus.QUEUED.value:
+            await self.dispatch_inspection_outbox(inspection_id=inspection.id)
+        return inspection
+
+    async def create_inspection_in_transaction(  # noqa: PLR0913
+        self,
+        *,
+        user_id: str,
+        model_version_id: str,
+        filename: str,
+        content: bytes,
+        rules: Sequence[InspectionRuleSchema | dict[str, Any]],
+        content_type: str = "application/octet-stream",
+        idempotency_key: str | None = None,
+        station_id: str | None = None,
+        recipe_version_id: str | None = None,
+        deployment_id: str | None = None,
+        product_id: str | None = None,
+        batch_id: str | None = None,
+        industrial_sequence_id: str | None = None,
+    ) -> tuple[CrystalInspection, str | None]:
+        """Validate, upload and flush an inspection without owning its transaction."""
         await authorize_crystal_operator(self.db, user_id, editor=True)
         await validate_inspection_links(
             self.db,
@@ -716,15 +697,14 @@ class InspectionService:
         if idempotency_key:
             existing = await self.repo.get_by_idempotency_key(idempotency_key)
             if existing is not None:
-                if _value(existing, "status", "execution_status") == ExecutionStatus.QUEUED.value:
-                    await _queue_inspection_after_commit(existing.id)
-                return existing
+                return existing, None
         try:
             validated = validate_image_upload(content, content_type, filename)
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-        version = await self.registry_repository.get_version(self.db, model_version_id)
+        rules_json = _validated_rule_dicts(rules)
+        version = await self.version_getter(self.db, model_version_id)
         if version is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -755,30 +735,53 @@ class InspectionService:
                 original_filename=filename,
                 image_content_type=validated.content_type,
                 image_size_bytes=validated.size_bytes,
-                rules_json=_validated_rule_dicts(rules),
+                rules_json=rules_json,
                 runtime_metadata_json=dict(getattr(version, "metadata_json", {}) or {}),
                 model_storage_key=version.storage_key,
                 model_checksum=version.checksum,
                 created_by_id=user_id,
             )
-            await self.db.commit()
-        except IntegrityError:
-            existing = await _resolve_idempotency_conflict(
-                self.db,
-                self.storage,
-                storage_key,
-                idempotency_key=idempotency_key,
-                get_existing=self.repo.get_by_idempotency_key,
-            )
-            if existing is not None:
-                return existing
-            raise
-        except Exception:
-            await _cleanup_failed_create(self.db, self.storage, storage_key)
+            await self.db.flush()
+        except BaseException:
+            await _discard_uploaded_image(self.storage, storage_key)
             raise
 
-        await _queue_inspection_after_commit(entity.id)
-        return entity
+        return entity, storage_key
+
+    async def discard_uncommitted_upload(self, storage_key: str | None) -> None:
+        if storage_key is None:
+            return
+        try:
+            referenced = await self.db.scalar(
+                workspace_select(CrystalInspection)
+                .where(CrystalInspection.image_storage_key == storage_key)
+                .limit(1)
+            )
+        except Exception:
+            logger.exception("Could not verify inspection evidence before cleanup")
+            return
+        if referenced is None:
+            await _discard_uploaded_image(self.storage, storage_key)
+
+    async def dispatch_inspection_outbox(
+        self, *, limit: int = 100, inspection_id: str | None = None
+    ) -> int:
+        """Publish durable inspection dispatch events; failed publishes remain retryable."""
+        events = await self.repo.claim_dispatch_events(limit=limit, inspection_id=inspection_id)
+        if not events:
+            return 0
+        published = 0
+        for event in events:
+            try:
+                await _publish_inspection(event.inspection_id)
+            except Exception as exc:
+                await self.repo.defer_dispatch(event, error_type=type(exc).__name__)
+                logger.exception("Inspection dispatch failed inspection_id=%s", event.inspection_id)
+            else:
+                await self.repo.mark_dispatch_published(event)
+                published += 1
+        await self.db.commit()
+        return published
 
     async def get_inspection(self, *, user_id: str, inspection_id: str) -> CrystalInspection:
         await authorize_crystal_operator(self.db, user_id)
@@ -857,6 +860,13 @@ class InspectionService:
                         error_code="RETRY_EXHAUSTED",
                         error_message="Worker lost after the final inspection attempt.",
                     )
+                    await _record_industrial_result(
+                        self.db,
+                        inspection_id=inspection.id,
+                        status_value="failed",
+                        decision=InspectionDecision.ERROR.value,
+                        error_message="Worker lost after the final inspection attempt.",
+                    )
                     continue
                 await self.repo.requeue(
                     inspection,
@@ -866,12 +876,11 @@ class InspectionService:
             elif current_status != ExecutionStatus.QUEUED.value:
                 continue
             pending.append(inspection.id)
+            await self.repo.requeue_dispatch_event(inspection.id)
 
-        # The durable row is committed before any broker side effect. If publish
-        # fails, the next recovery pass can publish this row again.
         await self.db.commit()
-        for inspection_id in pending:
-            await _queue_inspection_after_commit(inspection_id)
+        if pending:
+            await self.dispatch_inspection_outbox(limit=limit)
         return len(pending)
 
     async def _execution_error(
@@ -888,6 +897,13 @@ class InspectionService:
             await self.db.commit()
             return InspectionExecutionOutcome(inspection=claimed, retry_delay_seconds=delay)
         await self.repo.mark_failed(claimed, error_code=error.code, error_message=str(error))
+        await _record_industrial_result(
+            self.db,
+            inspection_id=claimed.id,
+            status_value="failed",
+            decision=InspectionDecision.ERROR.value,
+            error_message=str(error),
+        )
         await self.db.commit()
         return InspectionExecutionOutcome(inspection=claimed)
 
@@ -917,12 +933,26 @@ class InspectionService:
                     error_code="MODEL_VERSION_NOT_FOUND",
                     error_message="Referenced model version not found.",
                 )
+                await _record_industrial_result(
+                    self.db,
+                    inspection_id=claimed.id,
+                    status_value="failed",
+                    decision=InspectionDecision.ERROR.value,
+                    error_message="Referenced model version not found.",
+                )
                 await self.db.commit()
                 return InspectionExecutionOutcome(inspection=claimed)
             if version.status != ModelVersionStatus.APPROVED.value:
                 await self.repo.mark_failed(
                     claimed,
                     error_code="MODEL_VERSION_NOT_APPROVED",
+                    error_message="Referenced model version is not approved.",
+                )
+                await _record_industrial_result(
+                    self.db,
+                    inspection_id=claimed.id,
+                    status_value="failed",
+                    decision=InspectionDecision.ERROR.value,
                     error_message="Referenced model version is not approved.",
                 )
                 await self.db.commit()
@@ -990,6 +1020,8 @@ class InspectionService:
                     request,
                     image_bytes=image_bytes,
                     model_bytes=model_bytes,
+                    attempt_generation=attempt_count,
+                    deadline_seconds=float(settings.CRYSTAL_RUNTIME_TIMEOUT_SECONDS),
                 )
             else:
                 response = await self.runtime_client.infer(
@@ -997,6 +1029,8 @@ class InspectionService:
                     image_bytes=image_bytes,
                     model_bytes=model_bytes,
                     stage_artifacts=stage_artifacts,
+                    attempt_generation=attempt_count,
+                    deadline_seconds=float(settings.CRYSTAL_RUNTIME_TIMEOUT_SECONDS),
                 )
             expected_model_id = str(request.runtime.get("model_id", request.model_version_id))
             if (
@@ -1025,6 +1059,7 @@ class InspectionService:
                     end_to_end_latency_ms=end_to_end_ms,
                     stage_results_json=response.stage_results,
                     lineage_json=response.lineage,
+                    stage_manifest=stage_manifest,
                 )
                 if result is None:
                     return InspectionExecutionOutcome(
@@ -1036,8 +1071,13 @@ class InspectionService:
                     error_message=error_message,
                     inference_latency_ms=response.inference_latency_ms,
                     end_to_end_latency_ms=end_to_end_ms,
-                    stage_results_json=response.stage_results,
-                    lineage_json=response.lineage,
+                )
+                await _record_industrial_result(
+                    self.db,
+                    inspection_id=claimed.id,
+                    status_value="failed",
+                    decision=decision.value,
+                    error_message=error_message,
                 )
                 await self.db.commit()
                 _observe_execution_metrics(
@@ -1058,6 +1098,9 @@ class InspectionService:
                 ],
                 inference_latency_ms=response.inference_latency_ms,
                 end_to_end_latency_ms=end_to_end_ms,
+                stage_results_json=response.stage_results,
+                lineage_json=response.lineage,
+                stage_manifest=stage_manifest,
             )
             if result is None:
                 return InspectionExecutionOutcome(
@@ -1070,6 +1113,12 @@ class InspectionService:
                 end_to_end_latency_ms=end_to_end_ms,
                 error_code=None,
                 error_message=None,
+            )
+            await _record_industrial_result(
+                self.db,
+                inspection_id=claimed.id,
+                status_value="completed",
+                decision=decision.value,
             )
             await self.db.commit()
             _observe_execution_metrics(

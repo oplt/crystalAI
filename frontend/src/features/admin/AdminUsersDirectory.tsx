@@ -12,10 +12,7 @@ type AdminUsersDirectoryProps = {
     isUpdating: boolean;
     currentUserId?: string;
     onStatusChange: (userId: string, isActive: boolean) => void;
-    onPermissionsChange: (
-        userId: string,
-        permissions: Pick<AdminUser, "is_admin" | "crystal_role">,
-    ) => void;
+    onPermissionsChange: (userId: string, permissions: Pick<AdminUser, "is_admin" | "crystal_role">) => void;
 };
 
 function selectedCrystalRole(value: string): AdminUser["crystal_role"] {
@@ -32,11 +29,7 @@ const CRYSTAL_ROLE_OPTIONS = [
 ] as const;
 
 function isAdminSwitchDisabled(user: AdminUser, currentUserId: string | undefined, disabled: boolean) {
-    return (
-        disabled ||
-        (currentUserId === user.id && user.is_admin) ||
-        (!user.is_active && !user.is_admin)
-    );
+    return disabled || (currentUserId === user.id && user.is_admin) || (!user.is_active && !user.is_admin);
 }
 
 function isPermissionSaveDisabled(
@@ -166,9 +159,7 @@ function MobileUserCard({
     isUpdating: boolean;
     currentUserId?: string;
     onStatusChange: (isActive: boolean) => void;
-    onPermissionsChange: (
-        permissions: Pick<AdminUser, "is_admin" | "crystal_role">,
-    ) => void;
+    onPermissionsChange: (permissions: Pick<AdminUser, "is_admin" | "crystal_role">) => void;
 }) {
     return (
         <article className="rounded-xl border border-border p-4">

@@ -122,11 +122,26 @@ class StageExecutionManifest(BaseModel):
 
     contract_version: Literal["1.0"] = "1.0"
     recipe_version_id: str = Field(min_length=1, max_length=36)
+    recipe_checksum: str | None = Field(default=None, max_length=256)
+    attempt_generation: int | None = Field(default=None, ge=0)
+    transforms: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
     model_id: str = Field(min_length=1, max_length=128)
     model_version: str = Field(min_length=1, max_length=128)
     model_version_id: str = Field(min_length=1, max_length=36)
     model_checksum: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     stages: list[StageManifest] = Field(min_length=1, max_length=MAX_STAGES)
+
+    @field_validator("transforms")
+    @classmethod
+    def _bounded_transforms(cls, value: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        size = len(
+            json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode(
+                "utf-8"
+            )
+        )
+        if size > MAX_STAGE_JSON_BYTES:
+            raise ValueError("Stage transforms exceed the serialized size limit.")
+        return value
 
     @model_validator(mode="after")
     def _unique_artifact_keys(self) -> "StageExecutionManifest":
@@ -150,6 +165,9 @@ class StageRunResult(BaseModel):
     model_checksum: str | None = None
     calibration_version_id: str | None = None
     calibration_checksum: str | None = None
+    inference_time_ms: float = Field(default=0.0, ge=0.0)
+    stage_time_ms: float = Field(default=0.0, ge=0.0)
+    runtime: dict[str, Any] = Field(default_factory=dict)
 
 
 class StageExecutionResult(BaseModel):
@@ -174,6 +192,9 @@ def manifest_from_recipe(recipe: Any) -> StageExecutionManifest:
         {
             "contract_version": "1.0",
             "recipe_version_id": recipe.recipe_version_id,
+            "recipe_checksum": getattr(recipe, "checksum", None),
+            "attempt_generation": getattr(recipe, "attempt_generation", None),
+            "transforms": getattr(recipe, "transforms", None) or [],
             "model_id": model_id,
             "model_version": model_version,
             "model_version_id": recipe.model_version_id,

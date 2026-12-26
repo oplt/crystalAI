@@ -71,6 +71,10 @@ async def queue_inspection(*, inspection_id: str, countdown: float | None = None
         job_name="crystal-inspection",
         countdown=countdown,
     )
+    if not settings.CELERY_TASK_ALWAYS_EAGER:
+        from backend.workers.dev_worker_supervisor import signal_worker_start  # noqa: PLC0415
+
+        await signal_worker_start("crystal-inference")
     logger.info("Queued Crystal inspection %s", inspection_id)
 
 

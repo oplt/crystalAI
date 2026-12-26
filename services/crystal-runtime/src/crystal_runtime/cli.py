@@ -1,16 +1,27 @@
 """Command-line interface for one-shot and continuous Crystal runtime inference."""
 
 import argparse
+import asyncio
+import hashlib
 import json
 import sys
+import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
+import structlog
+
+from crystal_runtime.acquisition.confined_rtsp import (
+    ConfinedRTSPCameraSource,
+    ConfinedRTSPPolicy,
+)
 from crystal_runtime.acquisition.image import LocalImageSource
 from crystal_runtime.acquisition.rtsp import RTSPCameraSource
 from crystal_runtime.acquisition.usb import USBCameraSource
 from crystal_runtime.acquisition.video import VideoSource
 from crystal_runtime.artifact_resolver import LocalArtifactResolver, RemoteArtifactResolver
+from crystal_runtime.capabilities import prepare_runtime_directories, probe_runtime
 from crystal_runtime.communication.api_client import RecipeSynchronizer, RuntimeAPIClient
 from crystal_runtime.communication.event_publisher import EventPublisher
 from crystal_runtime.communication.heartbeat import HeartbeatSender
@@ -26,7 +37,12 @@ from crystal_runtime.contracts import (
     RuntimeRegistrationRequest,
     SourceType,
 )
-from crystal_runtime.exceptions import CrystalRuntimeError
+from crystal_runtime.exceptions import CrystalRuntimeError, InferenceError, OCRError
+from crystal_runtime.industrial import contracts as industrial_contracts
+from crystal_runtime.industrial.mqtt import (
+    IndustrialHTTPControlPlane,
+    IndustrialMqttConnector,
+)
 from crystal_runtime.inference import MockInferenceProvider, OnnxObjectDetectionProvider
 from crystal_runtime.logging import configure_logging
 from crystal_runtime.pipeline.continuous import ContinuousPipeline
@@ -49,6 +65,18 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["mock", "onnx"],
         default="mock",
         help="Inference provider.",
+    )
+    parser.add_argument(
+        "--execution-profile",
+        choices=["cpu", "gpu"],
+        default=None,
+        help="ONNX execution profile; GPU fails closed unless an explicit fallback policy is set.",
+    )
+    parser.add_argument(
+        "--gpu-cpu-fallback-policy",
+        choices=["disabled", "allow_cpu"],
+        default=None,
+        help="Explicitly permit CPU execution for unsupported CUDA graph nodes.",
     )
     parser.add_argument("--model", type=Path, default=None, help="Path to an ONNX model.")
     parser.add_argument(
@@ -116,9 +144,31 @@ def build_parser() -> argparse.ArgumentParser:
     # Step 7 registration and continuous acquisition modes.
     parser.add_argument("--register", "--registration", dest="register", action="store_true")
     parser.add_argument("--continuous", action="store_true")
+    parser.add_argument(
+        "--tracking",
+        action="store_true",
+        help="Enable continuous ByteTrack IDs (install the runtime tracking extra).",
+    )
     parser.add_argument("--video", type=Path, default=None, help="Recorded MP4/video path.")
     parser.add_argument("--usb", type=int, default=None, help="USB camera device index.")
     parser.add_argument("--rtsp", default=None, help="RTSP/RTSPS camera URL.")
+    parser.add_argument(
+        "--rtsp-allowed-endpoint",
+        action="append",
+        default=None,
+        help="Exact allowlisted RTSP endpoint; repeat for multiple cameras.",
+    )
+    parser.add_argument(
+        "--rtsp-allowed-ip",
+        action="append",
+        default=None,
+        help="Approved private IP or CIDR for DNS-pinned camera addresses.",
+    )
+    parser.add_argument("--rtsp-egress-policy", default=None)
+    parser.add_argument("--rtsp-decoder", default=None)
+    parser.add_argument("--rtsp-connect-timeout", type=float, default=None)
+    parser.add_argument("--rtsp-read-timeout", type=float, default=None)
+    parser.add_argument("--rtsp-max-frame-bytes", type=int, default=None)
     parser.add_argument("--loop-video", action="store_true", help="Loop a finite video.")
     parser.add_argument(
         "--max-frames", type=int, default=None, help="Stop after N acquired frames."
@@ -142,9 +192,64 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--reconnect-max-backoff", type=float, default=None)
     parser.add_argument("--preview", dest="preview_enabled", action="store_true")
     parser.add_argument("--event-buffer-dir", type=Path, default=None)
+    parser.add_argument("--cache-dir", type=Path, default=None, help="Writable runtime cache.")
     parser.add_argument("--event-buffer-limit", type=int, default=None)
+    parser.add_argument(
+        "--capabilities",
+        action="store_true",
+        help="Print engine capability report with unavailable reasons and exit.",
+    )
+
+    # Factory-local industrial MQTT connectivity owned by this runtime.
+    parser.add_argument(
+        "--industrial",
+        action="store_true",
+        help="Run the factory-local industrial MQTT edge connector.",
+    )
+    parser.add_argument("--industrial-ledger-dir", type=Path, default=None)
+    parser.add_argument("--industrial-poll-interval", type=float, default=None)
+    parser.add_argument("--industrial-max-payload", type=int, default=None)
     parser.add_argument("--pretty", action="store_true", help="Pretty-print JSON output.")
+    parser.add_argument(
+        "--persistent-server",
+        action="store_true",
+        help="Run the persistent local IPC inference server instead of one-shot inference.",
+    )
+    parser.add_argument(
+        "--socket-path",
+        default=None,
+        help="Unix-domain socket path for the persistent IPC server.",
+    )
     return parser
+
+
+def _startup_capabilities(config: RuntimeConfig) -> Any:
+    prepare_runtime_directories(config)
+    capabilities = probe_runtime(config)
+    logger = structlog.get_logger("crystal_runtime.startup")
+    for name, capability in capabilities.engines.items():
+        if capability.available:
+            logger.info(
+                "runtime_capability",
+                engine=name,
+                available=True,
+                version=capability.version,
+            )
+        else:
+            logger.warning(
+                "runtime_capability_unavailable",
+                engine=name,
+                reason=capability.reason,
+            )
+    for name, capability in capabilities.storage.items():
+        if not capability.available:
+            logger.warning(
+                "runtime_storage_unavailable",
+                directory=name,
+                path=capability.path,
+                reason=capability.reason,
+            )
+    return capabilities
 
 
 def _create_provider(config: RuntimeConfig) -> Any:
@@ -162,6 +267,34 @@ def _create_provider(config: RuntimeConfig) -> Any:
         provider.load(config.model_path)
         return provider
     raise CrystalRuntimeError(f"Unsupported provider: {config.provider}")
+
+
+def _recipe_provider_factory(config: RuntimeConfig, api_client: Any) -> Any:
+    """Build a replacement provider from the exact recipe artifact identity."""
+
+    def factory(recipe: Any, metadata: ModelMetadata) -> Any:
+        if config.provider == "mock":
+            provider = MockInferenceProvider(metadata)
+            provider.load("")
+            return provider
+        if config.provider != "onnx":
+            raise CrystalRuntimeError(f"Unsupported provider: {config.provider}")
+        if api_client is None:
+            raise CrystalRuntimeError(
+                "Recipe model reload requires authenticated artifact delivery"
+            )
+        content = api_client.get_artifact_bytes(recipe.model_version_id)
+        checksum = recipe.model_checksum
+        if not checksum or hashlib.sha256(content).hexdigest() != checksum:
+            raise CrystalRuntimeError("Reloaded model artifact checksum does not match the recipe")
+        with tempfile.TemporaryDirectory(prefix="crystal-recipe-reload-") as directory:
+            path = Path(directory) / "model.onnx"
+            path.write_bytes(content)
+            provider = OnnxObjectDetectionProvider(metadata=metadata, config=config)
+            provider.load(path)
+            return provider
+
+    return factory
 
 
 def _parse_rules(raw_rules: str | None) -> list[InspectionRuleConfig] | None:
@@ -210,6 +343,45 @@ def _build_metadata(args: argparse.Namespace) -> ModelMetadata:
     return ModelMetadata(**values)
 
 
+def _rtsp_policy_from_args(
+    args: argparse.Namespace, config: RuntimeConfig
+) -> ConfinedRTSPPolicy | None:
+    endpoints = (
+        tuple(args.rtsp_allowed_endpoint)
+        if args.rtsp_allowed_endpoint is not None
+        else tuple(config.rtsp_allowed_endpoints)
+    )
+    networks = (
+        tuple(args.rtsp_allowed_ip)
+        if args.rtsp_allowed_ip is not None
+        else tuple(config.rtsp_allowed_ips)
+    )
+    egress_policy = args.rtsp_egress_policy or config.rtsp_egress_policy
+    if not endpoints and not egress_policy:
+        return None
+    return ConfinedRTSPPolicy(
+        allowed_endpoints=endpoints,
+        allowed_ips=networks,
+        egress_policy=egress_policy or "",
+        connect_timeout_seconds=(
+            config.rtsp_connect_timeout_seconds
+            if args.rtsp_connect_timeout is None
+            else args.rtsp_connect_timeout
+        ),
+        read_timeout_seconds=(
+            config.rtsp_read_timeout_seconds
+            if args.rtsp_read_timeout is None
+            else args.rtsp_read_timeout
+        ),
+        max_frame_bytes=(
+            config.rtsp_max_frame_bytes
+            if args.rtsp_max_frame_bytes is None
+            else args.rtsp_max_frame_bytes
+        ),
+        decoder_path=args.rtsp_decoder or config.rtsp_decoder_path,
+    )
+
+
 def _source_from_args(args: argparse.Namespace, config: RuntimeConfig) -> Any:
     selected = [args.video is not None, args.usb is not None, args.rtsp is not None]
     if sum(selected) > 1:
@@ -236,6 +408,14 @@ def _source_from_args(args: argparse.Namespace, config: RuntimeConfig) -> Any:
     if args.usb is not None:
         return USBCameraSource(args.usb, **reconnect)
     if args.rtsp is not None:
+        policy = _rtsp_policy_from_args(args, config)
+        if policy is not None:
+            return ConfinedRTSPCameraSource(
+                args.rtsp,
+                policy=policy,
+                camera_id=args.camera_id or config.camera_id,
+                **reconnect,
+            )
         return RTSPCameraSource(args.rtsp, **reconnect)
     return None
 
@@ -292,7 +472,10 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
         raise ValueError("--api-token is required when --api-url is used for publishing")
     config = RuntimeConfig(
         provider=args.provider,
+        execution_profile=args.execution_profile or base.execution_profile,
+        gpu_cpu_fallback_policy=(args.gpu_cpu_fallback_policy or base.gpu_cpu_fallback_policy),
         model_path=args.model,
+        tracking_enabled=args.tracking or base.tracking_enabled,
         confidence_threshold=args.confidence,
         iou_threshold=args.iou,
         max_detections=args.max_detections,
@@ -301,6 +484,7 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
         model_metadata=metadata,
         api_base_url=api_url,
         api_token=api_token,
+        camera_id=args.camera_id or base.camera_id,
         api_timeout_seconds=(
             base.api_timeout_seconds if args.api_timeout is None else args.api_timeout
         ),
@@ -328,11 +512,15 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
         event_buffer_dir=(
             base.event_buffer_dir if args.event_buffer_dir is None else args.event_buffer_dir
         ),
+        cache_dir=base.cache_dir if args.cache_dir is None else args.cache_dir,
         event_buffer_limit=(
             base.event_buffer_limit if args.event_buffer_limit is None else args.event_buffer_limit
         ),
     )
     configure_logging(level=config.log_level, json_logs=config.log_json)
+    capabilities = _startup_capabilities(config)
+    if config.provider == "onnx" and not capabilities.engines["onnx"].available:
+        raise InferenceError(capabilities.engines["onnx"].reason or "ONNX engine unavailable.")
     provider = None
     pipeline = None
     stage_executor = None
@@ -370,7 +558,11 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
             if args.artifact_dir is not None
             else None
         )
-        stage_executor = StageExecutor(resolver, allow_test_artifacts=args.allow_test_artifacts)
+        stage_executor = StageExecutor(
+            resolver,
+            allow_test_artifacts=args.allow_test_artifacts,
+            config=config,
+        )
         pipeline = ContinuousPipeline(
             config=config,
             provider=provider,
@@ -381,6 +573,7 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
             stage_executor=stage_executor,
             rules=parsed_rules or [],
             max_frames=args.max_frames,
+            provider_factory=_recipe_provider_factory(config, api_client),
         )
         pipeline.start()
         try:
@@ -397,16 +590,119 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
             stage_executor.close()
 
 
+def _industrial_main(args: argparse.Namespace) -> int:
+    base = RuntimeConfig()
+    api_token = args.api_token or base.api_token
+    if not api_token:
+        raise ValueError("industrial mode requires --api-token with a runtime token")
+    config = RuntimeConfig(
+        log_level=args.log_level,
+        log_json=not args.no_json_logs,
+        api_base_url=args.api_url or base.api_base_url,
+        api_token=api_token,
+        api_timeout_seconds=(
+            base.api_timeout_seconds if args.api_timeout is None else args.api_timeout
+        ),
+        industrial_ledger_dir=(
+            base.industrial_ledger_dir
+            if args.industrial_ledger_dir is None
+            else args.industrial_ledger_dir
+        ),
+        industrial_poll_interval_seconds=(
+            base.industrial_poll_interval_seconds
+            if args.industrial_poll_interval is None
+            else args.industrial_poll_interval
+        ),
+        industrial_max_payload_bytes=(
+            base.industrial_max_payload_bytes
+            if args.industrial_max_payload is None
+            else args.industrial_max_payload
+        ),
+    )
+    configure_logging(level=config.log_level, json_logs=config.log_json)
+    api_client = RuntimeAPIClient(
+        config.api_base_url,
+        token=config.api_token,
+        timeout_seconds=config.api_timeout_seconds,
+    )
+    control_plane = IndustrialHTTPControlPlane(api_client)
+    raw_config = control_plane.get_industrial_config()
+    raw_config.setdefault(
+        "max_payload_bytes", config.industrial_max_payload_bytes
+    )
+    raw_config.setdefault("ledger_dir", str(config.industrial_ledger_dir))
+    raw_config.setdefault("poll_interval_seconds", config.industrial_poll_interval_seconds)
+    raw_config.setdefault("heartbeat_interval_seconds", config.heartbeat_interval_seconds)
+    raw_config.setdefault("reconnect", {})
+    raw_config.setdefault("qos", {})
+    connector_config = industrial_contracts.IndustrialConnectorConfig.model_validate(
+        raw_config
+    )
+    connector = IndustrialMqttConnector(
+        config=connector_config, control_plane=control_plane
+    )
+    connector.start()
+    try:
+        while True:
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        connector.stop()
+    return 0
+
+
+def _persistent_server_main(args: argparse.Namespace) -> int:
+    from crystal_runtime.config import RuntimeConfig
+    from crystal_runtime.server import serve
+
+    config = RuntimeConfig()
+    socket_path = args.socket_path or config.persistent_socket
+    return asyncio.run(
+        serve(
+            socket_path=socket_path,
+            cache_dir=config.persistent_cache_dir,
+            max_sessions=config.persistent_max_sessions,
+            max_memory_bytes=config.persistent_max_memory_bytes,
+            max_queue=config.persistent_max_queue,
+            log_level=args.log_level,
+            log_json=not args.no_json_logs,
+        )
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.capabilities:
+        try:
+            config = RuntimeConfig()
+            if args.event_buffer_dir is not None:
+                config = config.model_copy(update={"event_buffer_dir": args.event_buffer_dir})
+            if args.cache_dir is not None:
+                config = config.model_copy(update={"cache_dir": args.cache_dir})
+            capabilities = probe_runtime(config)
+        except (CrystalRuntimeError, ValueError, OSError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        print(
+            json.dumps(
+                capabilities.model_dump(mode="json"),
+                indent=2 if args.pretty else None,
+            )
+        )
+        return 0
     try:
         if args.register:
             return _registration_main(args)
+        if args.persistent_server:
+            return _persistent_server_main(args)
+        if args.industrial:
+            return _industrial_main(args)
         source = None
         if args.video is not None or args.usb is not None or args.rtsp is not None:
             source = _source_from_args(args, RuntimeConfig())
-        if args.continuous or source is not None:
+        if args.continuous or source is not None or args.tracking:
             return _continuous_main(args, source)
     except (CrystalRuntimeError, ValueError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
@@ -424,8 +720,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         parsed_rules = _parse_rules(args.rules)
         metadata = _build_metadata(args)
+        base = RuntimeConfig()
         config = RuntimeConfig(
             provider=args.provider,
+            execution_profile=args.execution_profile or base.execution_profile,
+            gpu_cpu_fallback_policy=(args.gpu_cpu_fallback_policy or base.gpu_cpu_fallback_policy),
             model_path=args.model,
             confidence_threshold=args.confidence,
             iou_threshold=args.iou,
@@ -433,20 +732,36 @@ def main(argv: list[str] | None = None) -> int:
             log_level=args.log_level,
             log_json=not args.no_json_logs,
             model_metadata=metadata,
+            event_buffer_dir=(
+                base.event_buffer_dir if args.event_buffer_dir is None else args.event_buffer_dir
+            ),
+            cache_dir=base.cache_dir if args.cache_dir is None else args.cache_dir,
         )
         configure_logging(level=config.log_level, json_logs=config.log_json)
+        capabilities = _startup_capabilities(config)
         stage_manifest = _parse_stage_manifest(args.stage_manifest)
         if stage_manifest is not None:
+            needs_ocr = any(stage.provider == "ocr" for stage in stage_manifest.stages)
+            if needs_ocr and not capabilities.engines["ocr"].available:
+                raise OCRError(capabilities.engines["ocr"].reason or "OCR engine unavailable.")
             resolver = (
                 LocalArtifactResolver(args.artifact_dir) if args.artifact_dir is not None else None
             )
-            stage_executor = StageExecutor(resolver, allow_test_artifacts=args.allow_test_artifacts)
+            stage_executor = StageExecutor(
+                resolver,
+                allow_test_artifacts=args.allow_test_artifacts,
+                config=config,
+            )
             result = stage_executor.run_frame(
                 LocalImageSource(image_path).acquire(),
                 stage_manifest,
                 include_rule_candidates=bool(parsed_rules),
             )
         else:
+            if config.provider == "onnx" and not capabilities.engines["onnx"].available:
+                raise InferenceError(
+                    capabilities.engines["onnx"].reason or "ONNX engine unavailable."
+                )
             provider = _create_provider(config)
             result = SequentialPipeline(config=config, provider=provider).run(
                 LocalImageSource(image_path),

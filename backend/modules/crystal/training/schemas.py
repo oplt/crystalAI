@@ -1,7 +1,107 @@
+import math
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+APPROVED_BASE_MODELS = frozenset(
+    {"yolo11n.pt", "yolo11s.pt", "yolo11m.pt", "yolo11l.pt", "yolo11x.pt"}
+)
+APPROVED_DEVICES = frozenset({"cpu", "cuda:0", "cuda:1", "cuda:2", "cuda:3"})
+
+
+class TrainingQualityGates(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    map50: float | None = Field(default=None, ge=0.0, le=1.0)
+    map50_95: float | None = Field(default=None, ge=0.0, le=1.0)
+    precision: float | None = Field(default=None, ge=0.0, le=1.0)
+    recall: float | None = Field(default=None, ge=0.0, le=1.0)
+
+    @field_validator("map50", "map50_95", "precision", "recall")
+    @classmethod
+    def finite_gate(cls, value: float | None) -> float | None:
+        if value is not None and not math.isfinite(value):
+            raise ValueError("Quality gate values must be finite.")
+        return value
+
+    @model_validator(mode="after")
+    def at_least_one_gate(self) -> "TrainingQualityGates":
+        if not any(
+            value is not None for value in (self.map50, self.map50_95, self.precision, self.recall)
+        ):
+            raise ValueError("Quality gates require at least one metric threshold.")
+        return self
+
+
+class TrainingConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_model: (
+        Literal[
+            "yolo11n.pt",
+            "yolo11s.pt",
+            "yolo11m.pt",
+            "yolo11l.pt",
+            "yolo11x.pt",
+        ]
+        | None
+    ) = None
+    device: str | None = None
+    quality_gates: TrainingQualityGates | None = None
+
+    @field_validator("device")
+    @classmethod
+    def approved_device(cls, value: str) -> str:
+        if value not in APPROVED_DEVICES:
+            raise ValueError("Training device must be cpu or an approved CUDA device.")
+        return value
+
+
+class ValidatedTrainingConfig(BaseModel):
+    """The only training options persisted for execution by a worker."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    epochs: int = Field(ge=1, le=1000)
+    batch_size: int = Field(ge=1, le=1024)
+    image_size: int = Field(ge=32, le=4096)
+    learning_rate: float = Field(gt=0.0, le=1.0, allow_inf_nan=False)
+    seed: int = Field(ge=0, le=2**31 - 1)
+    base_model: Literal["yolo11n.pt", "yolo11s.pt", "yolo11m.pt", "yolo11l.pt", "yolo11x.pt"]
+    device: Literal["cpu", "cuda:0", "cuda:1", "cuda:2", "cuda:3"]
+    quality_gates: TrainingQualityGates | None = None
+
+
+class TrainingExecutionLimits(BaseModel):
+    timeout_seconds: int = Field(ge=60, le=86400)
+    max_items: int = Field(ge=1, le=100000)
+
+
+class HeldOutEvaluation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    map50: float = Field(ge=0.0, le=1.0)
+    map50_95: float = Field(ge=0.0, le=1.0)
+    precision: float = Field(ge=0.0, le=1.0)
+    recall: float = Field(ge=0.0, le=1.0)
+
+    @field_validator("map50", "map50_95", "precision", "recall")
+    @classmethod
+    def finite_metric(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("Held-out metrics must be finite.")
+        return value
+
+
+class ExternalTrainingImport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dataset_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
+    evaluation: HeldOutEvaluation
+    model_name: str | None = Field(default=None, min_length=1, max_length=128)
+    model_id: str | None = Field(default=None, min_length=1, max_length=36)
+    version: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class TrainingJobCreate(BaseModel):
@@ -14,10 +114,68 @@ class TrainingJobCreate(BaseModel):
     image_size: int = Field(default=640, ge=32, le=4096)
     learning_rate: float = Field(default=0.001, gt=0.0, le=1.0)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
-    config: dict[str, Any] = Field(default_factory=dict)
+    config: TrainingConfig = Field(default_factory=TrainingConfig)
+    base_model: Literal[
+        "yolo11n.pt",
+        "yolo11s.pt",
+        "yolo11m.pt",
+        "yolo11l.pt",
+        "yolo11x.pt",
+    ] = "yolo11n.pt"
+    device: str = "cpu"
+    quality_gates: TrainingQualityGates | None = None
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
     timeout_seconds: int = Field(default=1800, ge=60, le=86400)
     max_items: int = Field(default=10000, ge=1, le=100000)
+
+    @field_validator("device")
+    @classmethod
+    def approved_device(cls, value: str) -> str:
+        if value not in APPROVED_DEVICES:
+            raise ValueError("Training device must be cpu or an approved CUDA device.")
+        return value
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_nested_controlled_overrides(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        config = value.get("config")
+        if config is None:
+            return value
+        if not isinstance(config, dict):
+            raise ValueError("Training config must be a JSON object.")
+        controlled = {
+            "epochs",
+            "batch_size",
+            "image_size",
+            "learning_rate",
+            "seed",
+            "timeout_seconds",
+            "max_items",
+        }
+        overridden = controlled.intersection(config)
+        if overridden:
+            raise ValueError(
+                "Nested training config cannot override top-level limits: "
+                + ", ".join(sorted(overridden))
+            )
+        return value
+
+    @model_validator(mode="after")
+    def synchronize_operator_choices(self) -> "TrainingJobCreate":
+        nested = self.config
+        if nested.base_model is not None and nested.base_model != self.base_model:
+            raise ValueError("Nested base_model conflicts with the top-level base_model.")
+        if nested.device is not None and nested.device != self.device:
+            raise ValueError("Nested device conflicts with the top-level device.")
+        if nested.quality_gates is not None and (
+            self.quality_gates is not None
+            and nested.quality_gates.model_dump(mode="json")
+            != self.quality_gates.model_dump(mode="json")
+        ):
+            raise ValueError("Nested quality_gates conflict with top-level quality_gates.")
+        return self
 
 
 class TrainingJobResponse(BaseModel):
@@ -51,3 +209,78 @@ class TrainingJobResponse(BaseModel):
     seed: int = 42
     timeout_seconds: int = 1800
     max_items: int = 10000
+
+
+def normalize_training_config(  # noqa: PLR0913
+    config: dict[str, Any] | TrainingConfig | None,
+    *,
+    epochs: int,
+    batch_size: int,
+    image_size: int,
+    learning_rate: float,
+    seed: int,
+    base_model: str,
+    device: str,
+    quality_gates: TrainingQualityGates | dict[str, Any] | None,
+    allow_validated_controlled: bool = False,
+) -> dict[str, Any]:
+    raw = (
+        config.model_dump(mode="json", exclude_none=True)
+        if isinstance(config, TrainingConfig)
+        else dict(config or {})
+    )
+    controlled = {
+        "epochs",
+        "batch_size",
+        "image_size",
+        "learning_rate",
+        "seed",
+        "timeout_seconds",
+        "max_items",
+    }
+    overridden = controlled.intersection(raw)
+    if overridden and not allow_validated_controlled:
+        raise ValueError(
+            "Nested training config cannot override top-level limits: "
+            + ", ".join(sorted(overridden))
+        )
+    if overridden and allow_validated_controlled:
+        validated_values = {
+            "epochs": epochs,
+            "batch_size": batch_size,
+            "image_size": image_size,
+            "learning_rate": learning_rate,
+            "seed": seed,
+            "timeout_seconds": None,
+            "max_items": None,
+        }
+        for key in overridden:
+            if key in {"timeout_seconds", "max_items"}:
+                raise ValueError("Nested training config cannot override top-level limits: " + key)
+            if raw[key] != validated_values[key]:
+                raise ValueError("Nested training config cannot override top-level limits: " + key)
+    nested = TrainingConfig.model_validate(raw)
+    gates = (
+        quality_gates
+        if isinstance(quality_gates, TrainingQualityGates)
+        else TrainingQualityGates.model_validate(quality_gates)
+        if quality_gates is not None
+        else nested.quality_gates
+    )
+    resolved_base = nested.base_model or base_model
+    resolved_device = nested.device or device
+    if resolved_base not in APPROVED_BASE_MODELS:
+        raise ValueError("Base model is not operator-approved.")
+    if resolved_device not in APPROVED_DEVICES:
+        raise ValueError("Training device is not operator-approved.")
+    resolved = {
+        "epochs": epochs,
+        "batch_size": batch_size,
+        "image_size": image_size,
+        "learning_rate": learning_rate,
+        "seed": seed,
+        "base_model": resolved_base,
+        "device": resolved_device,
+        "quality_gates": gates.model_dump(mode="json", exclude_none=True) if gates else None,
+    }
+    return ValidatedTrainingConfig.model_validate(resolved).model_dump(mode="json")

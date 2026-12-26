@@ -5,19 +5,31 @@ from backend.modules.admin.dependencies import get_admin_user
 from backend.modules.integrations import models as integration_models  # noqa: F401
 
 
-def test_application_routes_are_registered() -> None:
+def test_application_routes_match_retained_product_scope() -> None:
     paths = {route.path for route in build_api_router().routes}
-    for path in (
+    supported_paths = {
+        "/api/v1/auth/me",
+        "/api/v1/users/directory",
+        "/api/v1/mcp/connections",
+        "/api/v1/crystal/overview",
+        "/api/v1/organizations",
+        "/api/v1/observability/status",
+        "/api/v1/settings/config",
+        "/api/v1/admin/users",
+        "/api/v1/integrations/api-keys",
+    }
+    assert supported_paths <= paths
+
+    # These general-purpose slices were intentionally removed. The Crystal
+    # control plane must not re-register them to satisfy pre-removal tests.
+    removed_paths = {
         "/api/v1/projects",
         "/api/v1/ai/documents",
         "/api/v1/rag/documents",
         "/api/v1/calendar/items",
         "/api/v1/memory",
-        "/api/v1/mcp/connections",
-        "/api/v1/admin/users",
-        "/api/v1/settings/config",
-    ):
-        assert path in paths
+    }
+    assert removed_paths.isdisjoint(paths)
     assert "/api/v1/capabilities" not in paths
 
 

@@ -1,5 +1,3 @@
-import hashlib
-import json
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
@@ -11,6 +9,8 @@ from backend.core.audit import AuditRepository
 from backend.modules.crystal.model_registry.models import ModelVersionStatus
 from backend.modules.crystal.model_registry.repository import get_version
 from backend.modules.crystal.permissions import authorize_crystal_operator
+from backend.modules.crystal.recipes.checksum import recipe_version_checksum
+from backend.modules.crystal.recipes.eligibility import validate_recipe_eligibility
 from backend.modules.crystal.recipes.models import (
     CrystalDeployment,
     CrystalRecipe,
@@ -122,22 +122,23 @@ async def create_version(  # noqa: PLR0913
         raise HTTPException(
             status_code=409, detail="Recipe versions require an approved model version."
         )
-    _require_available_stages(stages or [])
+    try:
+        normalized_stages = validate_available_stages(stages or [])
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     normalized_rules = [
         rule.model_dump(mode="json") if hasattr(rule, "model_dump") else dict(rule)
         for rule in rules
     ]
-    payload = {
-        "model_version_id": model_version_id,
-        "preprocessing": preprocessing,
-        "regions": regions,
-        "rules": normalized_rules,
-        "timeout": timeout_settings,
-        "evidence": evidence_retention,
-    }
-    checksum = hashlib.sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
+    checksum = recipe_version_checksum(
+        model_version_id=model_version_id,
+        preprocessing=preprocessing,
+        regions=regions,
+        rules=normalized_rules,
+        timeout=timeout_settings,
+        evidence=evidence_retention,
+        stages=normalized_stages,
+    )
     entity = CrystalRecipeVersion(
         recipe_id=recipe_id,
         version=version,
@@ -147,10 +148,13 @@ async def create_version(  # noqa: PLR0913
         rules_json=normalized_rules,
         timeout_settings_json=timeout_settings,
         evidence_retention_json=evidence_retention,
-        stages_json=stages or [],
+        stages_json=normalized_stages,
         checksum=checksum,
         created_by_id=user_id,
     )
+    # Drafts may be edited while runtime policies are being developed. The
+    # publication/eligibility boundary below rejects unsupported settings.
+    await validate_recipe_eligibility(db, entity, lock=True, enforce_runtime_policy=False)
     db.add(entity)
     try:
         await db.flush()
@@ -175,11 +179,24 @@ async def publish_version(
     db: AsyncSession, *, user_id: str, version_id: str
 ) -> CrystalRecipeVersion:
     await authorize_crystal_operator(db, user_id, editor=True)
-    entity = await workspace_get(db, CrystalRecipeVersion, version_id)
+    entity = await db.scalar(
+        workspace_select(CrystalRecipeVersion)
+        .where(CrystalRecipeVersion.id == version_id)
+        .with_for_update()
+    )
     if entity is None:
         raise HTTPException(status_code=404, detail="Recipe version not found.")
-    recipe = await get_recipe(db, user_id=user_id, recipe_id=entity.recipe_id)
     _require_available_stages(entity.stages_json or [])
+    recipe = await db.scalar(
+        workspace_select(CrystalRecipe)
+        .where(CrystalRecipe.id == entity.recipe_id)
+        .with_for_update()
+    )
+    if recipe is None:
+        raise HTTPException(status_code=404, detail="Recipe not found.")
+    if recipe.status == RecipeStatus.ARCHIVED.value:
+        raise HTTPException(status_code=409, detail="Archived recipes cannot be published.")
+    await validate_recipe_eligibility(db, entity, lock=True)
     if entity.status == RecipeVersionStatus.PUBLISHED.value:
         return entity
     entity.status = RecipeVersionStatus.PUBLISHED.value
@@ -240,15 +257,25 @@ async def activate_deployment(
     async with _deployment_transaction(db):
         await authorize_crystal_operator(db, user_id, editor=True)
         await _lock_station(db, station_id)
-        version = await workspace_get(db, CrystalRecipeVersion, recipe_version_id)
+        version = await db.scalar(
+            workspace_select(CrystalRecipeVersion)
+            .where(CrystalRecipeVersion.id == recipe_version_id)
+            .with_for_update()
+        )
         if version is None or version.status != RecipeVersionStatus.PUBLISHED.value:
             raise HTTPException(
                 status_code=409, detail="Only published recipe versions can be activated."
             )
-        _require_available_stages(version.stages_json or [])
-        recipe = await workspace_get(db, CrystalRecipe, version.recipe_id)
+        await validate_recipe_eligibility(db, version, station_id=station_id, lock=True)
+        recipe = await db.scalar(
+            workspace_select(CrystalRecipe)
+            .where(CrystalRecipe.id == version.recipe_id)
+            .with_for_update()
+        )
         if recipe is None:
             raise HTTPException(status_code=404, detail="Recipe version not found.")
+        if recipe.status == RecipeStatus.ARCHIVED.value:
+            raise HTTPException(status_code=409, detail="Archived recipes cannot be activated.")
 
         async with db.begin_nested():
             existing = (
@@ -305,10 +332,27 @@ async def rollback_deployment(
             raise HTTPException(
                 status_code=409, detail="No previous recipe version is available to roll back to."
             )
-        previous = await workspace_get(db, CrystalRecipeVersion, entity.previous_recipe_version_id)
+        previous = await db.scalar(
+            workspace_select(CrystalRecipeVersion)
+            .where(CrystalRecipeVersion.id == entity.previous_recipe_version_id)
+            .with_for_update()
+        )
         if previous is None:
             raise HTTPException(status_code=409, detail="Previous recipe version is unavailable.")
-        _require_available_stages(previous.stages_json or [])
+        if previous.status != RecipeVersionStatus.PUBLISHED.value:
+            raise HTTPException(
+                status_code=409, detail="Previous recipe version is no longer published."
+            )
+        previous_recipe = await db.scalar(
+            workspace_select(CrystalRecipe)
+            .where(CrystalRecipe.id == previous.recipe_id)
+            .with_for_update()
+        )
+        if previous_recipe is None or previous_recipe.status == RecipeStatus.ARCHIVED.value:
+            raise HTTPException(
+                status_code=409, detail="Previous recipe is archived or unavailable."
+            )
+        await validate_recipe_eligibility(db, previous, station_id=entity.station_id, lock=True)
         entity.status = DeploymentStatus.ROLLED_BACK.value
         entity.rolled_back_at = datetime.now(UTC)
         await db.flush()

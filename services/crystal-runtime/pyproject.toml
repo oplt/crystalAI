@@ -5,13 +5,19 @@ description = "Standalone computer vision inference runtime for Crystal."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "asyncua>=1.1.0,<2.0.0",
     "numpy>=1.26.0,<3.0.0",
-    "onnxruntime>=1.17.0,<2.0.0",
     "opencv-python-headless>=4.9.0,<5.0.0",
+    "paho-mqtt>=2.2.0,<3.0.0",
     "pydantic>=2.0.0,<3.0.0",
     "pydantic-settings>=2.0.0,<3.0.0",
     "structlog>=24.0.0,<26.0.0",
 ]
+
+[project.optional-dependencies]
+cpu = ["onnxruntime==1.30.0"]
+gpu = ["onnxruntime-gpu[cuda,cudnn]==1.30.0"]
+tracking = ["trackers==2.7.1"]
 
 [project.scripts]
 crystal-runtime = "crystal_runtime.cli:main"
@@ -26,12 +32,16 @@ dev = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.uv]
+conflicts = [[{ extra = "cpu" }, { extra = "gpu" }]]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/crystal_runtime"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = ["gpu: requires an NVIDIA GPU and the locked ONNX Runtime GPU profile"]
 
 [tool.ruff]
 target-version = "py311"

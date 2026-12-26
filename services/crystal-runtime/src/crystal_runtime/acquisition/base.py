@@ -84,6 +84,12 @@ class OpenCVSource:
         self._sleep = sleep or time.sleep
         self._capture: Any = None
         self._frame_number = 0
+        self._stream_generation = 0
+
+    @property
+    def stream_generation(self) -> int:
+        """Incremented whenever a reconnect or video rewind starts a new stream."""
+        return self._stream_generation
 
     @property
     def source(self) -> str:
@@ -127,6 +133,7 @@ class OpenCVSource:
         setter = getattr(self._capture, "set", None)
         if not callable(setter) or not setter(cv2.CAP_PROP_POS_FRAMES, 0):
             raise ImageAcquisitionError(f"Cannot rewind source: {self.source}")
+        self._stream_generation += 1
 
     def _read_error(self, message: str) -> ImageAcquisitionError:
         return ImageAcquisitionError(message)
@@ -177,6 +184,7 @@ class OpenCVSource:
         for attempt in range(attempts):
             try:
                 self.open()
+                self._stream_generation += 1
                 return
             except ImageAcquisitionError as exc:
                 last_error = exc

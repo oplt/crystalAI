@@ -122,6 +122,7 @@ class SequentialPipeline:
             image_width=frame.width,
             image_height=frame.height,
             inference_time_ms=latency.inference_ms,
+            runtime=inference_result.metadata.copy(),
             detections=detections,
             rule_detections=rule_detections,
             latency=latency,

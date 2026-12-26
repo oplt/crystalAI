@@ -3,6 +3,7 @@ import sys
 from logging.config import fileConfig
 from pathlib import Path
 
+from backend.alembic.support import reject_unsupported_revision
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
@@ -19,6 +20,7 @@ from backend.core.db.base import Base
 from backend.modules.admin import models as admin_models  # noqa: F401
 from backend.modules.admin.settings import models as settings_models  # noqa: F401
 from backend.modules.crystal import models as crystal_workspace_models  # noqa: F401
+from backend.modules.crystal.analytics import models as crystal_analytics_models  # noqa: F401
 from backend.modules.crystal.calibration import models as crystal_calibration_models  # noqa: F401
 from backend.modules.crystal.cameras import models as crystal_cameras_models  # noqa: F401
 from backend.modules.crystal.datasets import models as crystal_datasets_models  # noqa: F401
@@ -26,6 +28,7 @@ from backend.modules.crystal.inspections import models as crystal_inspections_mo
 from backend.modules.crystal.integrations import models as crystal_industrial_integrations_models  # noqa: F401
 from backend.modules.crystal.model_registry import models as crystal_model_registry_models  # noqa: F401
 from backend.modules.crystal.recipes import models as crystal_recipes_models  # noqa: F401
+from backend.modules.crystal.robotics import models as crystal_robotics_models  # noqa: F401
 from backend.modules.crystal.stations import models as crystal_stations_models  # noqa: F401
 from backend.modules.crystal.training import models as crystal_training_models  # noqa: F401
 from backend.modules.identity import models as identity_models  # noqa: F401
@@ -47,6 +50,7 @@ if config.config_file_name is not None:
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
 target_metadata = Base.metadata
+
 
 config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
@@ -87,6 +91,8 @@ def do_run_migrations(connection: Connection) -> None:
         compare_type=True,
         compare_server_default=True,
     )
+    current = context.get_context().get_current_revision()
+    reject_unsupported_revision(current)
 
     with context.begin_transaction():
         context.run_migrations()

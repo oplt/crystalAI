@@ -34,11 +34,7 @@ export function useCrystalCamera(cameraId: string) {
     });
 }
 
-export function useCrystalCameraHealth(
-    cameraId: string,
-    enabled: boolean,
-    status?: string,
-) {
+export function useCrystalCameraHealth(cameraId: string, enabled: boolean, status?: string) {
     return useQuery({
         queryKey: queryKeys.crystal.cameraHealth(undefined, cameraId),
         queryFn: ({ signal }) => crystalApi.getCameraHealth(cameraId, signal),
@@ -49,10 +45,7 @@ export function useCrystalCameraHealth(
     });
 }
 
-export function useCrystalCameraPreview(
-    cameraId: string,
-    previewUpdatedAt: string | null | undefined,
-) {
+export function useCrystalCameraPreview(cameraId: string, previewUpdatedAt: string | null | undefined) {
     return useQuery({
         queryKey: [...queryKeys.crystal.cameraPreview(undefined, cameraId), previewUpdatedAt],
         queryFn: ({ signal }) => crystalApi.getCameraPreview(cameraId, signal),
