@@ -21,7 +21,7 @@ def production_readiness() -> dict[str, Any]:
         ReadinessCheck(
             "tenant_authorization",
             "implemented",
-            "Project membership is enforced by Crystal services.",
+            "Explicit owner/editor/viewer membership controls the shared Crystal workspace.",
         ),
         ReadinessCheck(
             "runtime_authentication",

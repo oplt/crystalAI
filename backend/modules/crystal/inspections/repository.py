@@ -11,6 +11,8 @@ from backend.modules.crystal.inspections.models import (
     ExecutionStatus,
     InspectionDecision,
 )
+from backend.modules.crystal.models import CRYSTAL_WORKSPACE_ID
+from backend.modules.crystal.repository import workspace_get, workspace_select
 
 
 async def create_inspection(  # noqa: PLR0913
@@ -38,7 +40,11 @@ async def create_inspection(  # noqa: PLR0913
 
 
 async def get_inspection(db: AsyncSession, inspection_id: str) -> CrystalInspection | None:
-    stmt = select(CrystalInspection).where(CrystalInspection.id == inspection_id)
+    stmt = (
+        workspace_select(CrystalInspection)
+        .where(CrystalInspection.id == inspection_id)
+        .execution_options(populate_existing=True)
+    )
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
 
@@ -46,7 +52,7 @@ async def get_inspection(db: AsyncSession, inspection_id: str) -> CrystalInspect
 async def get_by_idempotency_key(
     db: AsyncSession, idempotency_key: str
 ) -> CrystalInspection | None:
-    stmt = select(CrystalInspection).where(
+    stmt = workspace_select(CrystalInspection).where(
         CrystalInspection.idempotency_key == idempotency_key,
     )
     result = await db.execute(stmt)
@@ -55,7 +61,7 @@ async def get_by_idempotency_key(
 
 async def list_inspections(db: AsyncSession, *, limit: int = 100) -> list[CrystalInspection]:
     stmt = (
-        select(CrystalInspection)
+        workspace_select(CrystalInspection)
         .order_by(CrystalInspection.created_at.desc())
         .limit(limit)
     )
@@ -155,20 +161,32 @@ class InspectionRepository:
     async def get_by_id(self, inspection_id: str) -> CrystalInspection | None:
         return await get_inspection(self.db, inspection_id)
 
-    async def get_by_idempotency_key(
-        self, idempotency_key: str
+    async def get_for_station(
+        self, inspection_id: str, station_id: str
     ) -> CrystalInspection | None:
+        statement = (
+            workspace_select(CrystalInspection)
+            .where(
+                CrystalInspection.id == inspection_id, CrystalInspection.station_id == station_id
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return (await self.db.execute(statement)).scalar_one_or_none()
+
+    async def get_by_idempotency_key(self, idempotency_key: str) -> CrystalInspection | None:
         return await get_by_idempotency_key(self.db, idempotency_key)
 
     async def claim(self, inspection_id: str) -> CrystalInspection | None:
         """Atomically claim one queued inspection for execution."""
         stmt = (
-            select(CrystalInspection)
+            workspace_select(CrystalInspection)
             .where(
                 CrystalInspection.id == inspection_id,
                 CrystalInspection.execution_status == ExecutionStatus.QUEUED.value,
             )
             .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
         )
         entity = (await self.db.execute(stmt)).scalar_one_or_none()
         if entity is None:
@@ -183,6 +201,22 @@ class InspectionRepository:
         entity.error_message = None
         await self.db.flush()
         return entity
+
+    async def get_current_attempt(
+        self, inspection_id: str, attempt_count: int
+    ) -> CrystalInspection | None:
+        """Reload and lock the original attempt after rollback expires ORM state."""
+        statement = (
+            workspace_select(CrystalInspection)
+            .where(
+                CrystalInspection.id == inspection_id,
+                CrystalInspection.execution_status == ExecutionStatus.RUNNING.value,
+                CrystalInspection.attempt_count == attempt_count,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return (await self.db.execute(statement)).scalar_one_or_none()
 
     async def list_recoverable(
         self, *, stale_before: datetime, limit: int = 100
@@ -203,7 +237,7 @@ class InspectionRepository:
             <= stale_before,
         )
         stmt = (
-            select(CrystalInspection)
+            workspace_select(CrystalInspection)
             .where(or_(queued_stale, running_stale))
             .order_by(CrystalInspection.created_at.asc(), CrystalInspection.id.asc())
             .limit(limit)
@@ -224,7 +258,7 @@ class InspectionRepository:
         return inspection
 
     async def get_result(self, inspection_id: str) -> CrystalInspectionResult | None:
-        result = await self.db.get(CrystalInspectionResult, inspection_id)
+        result = await workspace_get(self.db, CrystalInspectionResult, inspection_id)
         if result is not None:
             return result
         # Read results written by the legacy flat representation as well.
@@ -241,6 +275,12 @@ class InspectionRepository:
             decision=inspection.decision,
             detections_json=inspection.detections_json,
             rule_results_json=inspection.rule_outcomes_json,
+            model_version_id=inspection.model_version_id,
+            model_checksum=inspection.model_checksum,
+            calibration_version_id=None,
+            calibration_checksum=None,
+            stage_results_json=[],
+            lineage_json={},
             inference_latency_ms=inspection.inference_ms,
             end_to_end_latency_ms=inspection.total_ms,
         )
@@ -253,7 +293,12 @@ class InspectionRepository:
                 select(
                     CrystalInspection.execution_status,
                     CrystalInspection.attempt_count,
-                ).where(CrystalInspection.id == inspection.id)
+                )
+                .where(
+                    CrystalInspection.id == inspection.id,
+                    CrystalInspection.workspace_id == CRYSTAL_WORKSPACE_ID,
+                )
+                .with_for_update()
             )
         ).one_or_none()
         if row is None:
@@ -273,7 +318,9 @@ class InspectionRepository:
         rule_results_json: list,
         inference_latency_ms: float | None = None,
         end_to_end_latency_ms: float | None = None,
-    ) -> CrystalInspectionResult:
+        stage_results_json: list | None = None,
+        lineage_json: dict | None = None,
+    ) -> CrystalInspectionResult | None:
         if inspection is None:
             if inspection_id is None:
                 raise ValueError("An inspection or inspection_id is required.")
@@ -283,24 +330,32 @@ class InspectionRepository:
             inspection_id = inspection.id
         else:
             inspection_id = inspection.id
-        result = await self.db.get(CrystalInspectionResult, inspection_id)
+        result = await workspace_get(self.db, CrystalInspectionResult, inspection_id)
         if not await self._attempt_is_current(inspection):
             if result is not None:
                 return result
-            return CrystalInspectionResult(
-                inspection_id=inspection_id,
-                decision=inspection.decision or InspectionDecision.ERROR.value,
-                detections_json=inspection.detections_json,
-                rule_results_json=inspection.rule_outcomes_json,
-                inference_latency_ms=inspection.inference_ms,
-                end_to_end_latency_ms=inspection.total_ms,
-            )
+            return None
         if result is None:
             result = CrystalInspectionResult(inspection_id=inspection_id)
             self.db.add(result)
         result.decision = decision
         result.detections_json = detections_json
         result.rule_results_json = rule_results_json
+        stage_results = stage_results_json or []
+        calibration_lineages = {
+            (stage.get("calibration_version_id"), stage.get("calibration_checksum"))
+            for stage in stage_results
+            if stage.get("calibration_version_id") is not None
+        }
+        calibration_id, calibration_checksum = (
+            next(iter(calibration_lineages)) if len(calibration_lineages) == 1 else (None, None)
+        )
+        result.model_version_id = inspection.model_version_id
+        result.model_checksum = inspection.model_checksum
+        result.calibration_version_id = calibration_id
+        result.calibration_checksum = calibration_checksum
+        result.stage_results_json = stage_results
+        result.lineage_json = lineage_json or {}
         result.inference_latency_ms = inference_latency_ms
         result.end_to_end_latency_ms = end_to_end_latency_ms
         result.updated_at = datetime.now(UTC)
@@ -366,7 +421,7 @@ class InspectionRepository:
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[CrystalInspection], int]:
-        conditions = []
+        conditions = [CrystalInspection.workspace_id == CRYSTAL_WORKSPACE_ID]
         if status is not None:
             conditions.append(CrystalInspection.execution_status == status)
         if decision is not None:
@@ -375,7 +430,7 @@ class InspectionRepository:
         count_stmt = select(func.count()).select_from(CrystalInspection).where(where)
         total = (await self.db.execute(count_stmt)).scalar_one()
         stmt = (
-            select(CrystalInspection)
+            workspace_select(CrystalInspection)
             .where(where)
             .order_by(CrystalInspection.created_at.desc(), CrystalInspection.id.desc())
             .limit(limit)

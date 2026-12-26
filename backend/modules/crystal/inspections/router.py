@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.db.dependencies import get_db
+from backend.modules.crystal.dependencies import get_crystal_principal as get_current_principal
 from backend.modules.crystal.inspections.models import ExecutionStatus, InspectionDecision
 from backend.modules.crystal.inspections.schemas import (
     MAX_RULES_JSON_BYTES,
@@ -35,7 +36,6 @@ from backend.modules.crystal.inspections.service import (
     cleanup_expired_evidence,
 )
 from backend.modules.crystal.uploads import read_bounded_upload
-from backend.modules.identity.dependencies import get_current_principal
 from backend.modules.identity.public import Principal
 
 router = APIRouter()

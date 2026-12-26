@@ -15,8 +15,8 @@ from backend.modules.crystal.datasets.schemas import (
     DatasetVersionCreate,
     DatasetVersionResponse,
 )
+from backend.modules.crystal.dependencies import get_crystal_principal as get_current_principal
 from backend.modules.crystal.uploads import read_bounded_upload
-from backend.modules.identity.dependencies import get_current_principal
 from backend.modules.identity.public import Principal
 
 router = APIRouter()

@@ -1,0 +1,194 @@
+"""Bounded, validated runtime stage manifests and lineage contracts."""
+
+import json
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from crystal_runtime.calibration import CalibrationSnapshot
+from crystal_runtime.contracts import Detection
+from crystal_runtime.providers.measurement import MeasurementResult
+from crystal_runtime.providers.ocr import OCRResult
+
+MAX_STAGES = 20
+MAX_ARTIFACTS_PER_STAGE = 4
+MAX_STAGE_JSON_BYTES = 64 * 1024
+
+
+def _bounded_json(value: dict[str, Any]) -> dict[str, Any]:
+    try:
+        size = len(
+            json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode(
+                "utf-8"
+            )
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Stage options must be a bounded JSON object.") from exc
+    if size > MAX_STAGE_JSON_BYTES:
+        raise ValueError("Stage options exceed the serialized size limit.")
+    return value
+
+
+class CalibrationReference(BaseModel):
+    """Reference resolved through the authenticated continuous-runtime endpoint."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    calibration_version_id: str = Field(min_length=1, max_length=36)
+    calibration_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
+    station_id: str | None = Field(default=None, max_length=36)
+    camera_id: str | None = Field(default=None, max_length=36)
+    lens_id: str | None = Field(default=None, max_length=128)
+
+
+class StageArtifact(BaseModel):
+    """Immutable model artifact reference and optional one-shot local name."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(default="model", min_length=1, max_length=64)
+    model_version_id: str = Field(min_length=1, max_length=36)
+    model_version: str = Field(min_length=1, max_length=128)
+    checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
+    storage_key: str | None = Field(default=None, max_length=512)
+    status: Literal["approved", "test_only"] = "approved"
+    test_only: bool = False
+    local_name: str | None = Field(default=None, max_length=255)
+
+    @field_validator("local_name")
+    @classmethod
+    def _safe_local_name(cls, value: str | None) -> str | None:
+        if value is not None and (not value or value in {".", ".."} or Path(value).name != value):
+            raise ValueError("Artifact local_name must be a plain filename.")
+        return value
+
+
+class StageManifest(BaseModel):
+    """One provider stage with explicit artifacts, calibration, and options."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["anomaly", "segmentation", "measurement", "ocr"]
+    artifacts: list[StageArtifact] = Field(default_factory=list, max_length=MAX_ARTIFACTS_PER_STAGE)
+    calibration: CalibrationSnapshot | CalibrationReference | None = None
+    signature: dict[str, Any] | None = None
+    request: dict[str, Any] = Field(default_factory=dict)
+    options: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_artifact_shape(cls, value: Any) -> Any:
+        if isinstance(value, dict) and "artifacts" not in value and "artifact" in value:
+            value = dict(value)
+            value["artifacts"] = [value.pop("artifact")]
+        if isinstance(value, dict) and isinstance(value.get("artifacts"), list):
+            value = dict(value)
+            value["artifacts"] = [
+                {"key": "model", **artifact} if isinstance(artifact, dict) else artifact
+                for artifact in value["artifacts"]
+            ]
+        return value
+
+    @field_validator("signature", "request", "options")
+    @classmethod
+    def _bounded_options(cls, value: Any) -> Any:
+        if value is not None:
+            _bounded_json(value)
+        return value
+
+    @model_validator(mode="after")
+    def _validate_provider_contract(self) -> "StageManifest":
+        if self.provider in {"anomaly", "segmentation"}:
+            if len(self.artifacts) != 1 or self.signature is None:
+                raise ValueError(f"{self.provider} requires one artifact and a tensor signature.")
+            if self.calibration is not None:
+                raise ValueError(f"{self.provider} does not accept calibration.")
+        elif self.provider == "measurement":
+            if self.artifacts or self.calibration is None or not self.request:
+                raise ValueError("Measurement requires calibration and a measurement request.")
+            if self.signature is not None:
+                raise ValueError("Measurement does not accept a tensor signature.")
+        else:
+            if self.artifacts or self.calibration is not None or self.signature is not None:
+                raise ValueError("OCR requires only bounded engine options.")
+        return self
+
+
+class StageExecutionManifest(BaseModel):
+    """Versioned manifest for one one-shot or continuous execution."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    contract_version: Literal["1.0"] = "1.0"
+    recipe_version_id: str = Field(min_length=1, max_length=36)
+    model_id: str = Field(min_length=1, max_length=128)
+    model_version: str = Field(min_length=1, max_length=128)
+    model_version_id: str = Field(min_length=1, max_length=36)
+    model_checksum: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    stages: list[StageManifest] = Field(min_length=1, max_length=MAX_STAGES)
+
+    @model_validator(mode="after")
+    def _unique_artifact_keys(self) -> "StageExecutionManifest":
+        keys = [artifact.key for stage in self.stages for artifact in stage.artifacts]
+        if len(keys) != len(set(keys)):
+            raise ValueError("Artifact keys must be unique within a stage manifest.")
+        return self
+
+
+class StageRunResult(BaseModel):
+    """Structured output and explicit lineage for one executed stage."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["anomaly", "segmentation", "measurement", "ocr"]
+    detections: list[Detection] = Field(default_factory=list)
+    measurements: list[MeasurementResult] = Field(default_factory=list)
+    ocr: list[OCRResult] = Field(default_factory=list)
+    model_version_id: str | None = None
+    model_version: str | None = None
+    model_checksum: str | None = None
+    calibration_version_id: str | None = None
+    calibration_checksum: str | None = None
+
+
+class StageExecutionResult(BaseModel):
+    """Aggregated detections plus per-stage results for persistence/API mapping."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    stages: list[StageRunResult] = Field(min_length=1)
+    detections: list[Detection] = Field(default_factory=list)
+
+
+def manifest_from_recipe(recipe: Any) -> StageExecutionManifest:
+    """Translate the existing active-recipe envelope into a validated manifest."""
+
+    metadata = getattr(recipe, "model_metadata", None) or {}
+    model_id = getattr(recipe, "model_id", None) or recipe.model_version_id
+    model_version = getattr(recipe, "model_version", None) or model_id
+    stages = getattr(recipe, "stages", None)
+    if stages is None:
+        stages = getattr(recipe, "stages_json", None) or []
+    return StageExecutionManifest.model_validate(
+        {
+            "contract_version": "1.0",
+            "recipe_version_id": recipe.recipe_version_id,
+            "model_id": model_id,
+            "model_version": model_version,
+            "model_version_id": recipe.model_version_id,
+            "model_checksum": metadata.get("model_checksum") or metadata.get("checksum"),
+            "stages": stages,
+        }
+    )
+
+
+__all__ = [
+    "CalibrationReference",
+    "StageArtifact",
+    "StageExecutionManifest",
+    "StageExecutionResult",
+    "StageManifest",
+    "StageRunResult",
+    "manifest_from_recipe",
+]

@@ -15,6 +15,9 @@ class TrainingJobCreate(BaseModel):
     learning_rate: float = Field(default=0.001, gt=0.0, le=1.0)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
     config: dict[str, Any] = Field(default_factory=dict)
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
+    timeout_seconds: int = Field(default=1800, ge=60, le=86400)
+    max_items: int = Field(default=10000, ge=1, le=100000)
 
 
 class TrainingJobResponse(BaseModel):
@@ -41,3 +44,10 @@ class TrainingJobResponse(BaseModel):
     created_at: datetime
     started_at: datetime | None
     completed_at: datetime | None
+    dataset_checksum: str | None
+    dataset_snapshot_json: dict[str, Any] = Field(default_factory=dict)
+    evaluation_json: dict[str, Any] = Field(default_factory=dict)
+    dependency_versions_json: dict[str, Any] = Field(default_factory=dict)
+    seed: int = 42
+    timeout_seconds: int = 1800
+    max_items: int = 10000

@@ -10,6 +10,7 @@ import type {
     InspectionDecision,
     InspectionHistoryResponse,
     InspectionResultResponse,
+    InspectionRuleSchema,
     InspectionStatusResponse,
 } from "@/lib/generated/types";
 
@@ -35,9 +36,7 @@ export type {
     CrystalRuntimeEventResult,
 } from "./crystalCameras";
 
-export type CrystalInspectionRuleType =
-    "object_presence" | "object_absence" | "object_count" | "confidence_threshold" | "max_defects"
-    | "anomaly_threshold" | "mask_area_limit" | "dimension_tolerance" | "text_validation";
+export type CrystalInspectionRuleType = InspectionRuleSchema["rule_type"];
 
 export interface CrystalInspectionRule {
     rule_type: CrystalInspectionRuleType;
@@ -69,111 +68,15 @@ export interface CrystalInspectionHistoryOptions {
     offset?: number;
 }
 
-export interface CrystalStation {
-    id: string;
-    project_id: string;
-    name: string;
-    description: string | null;
-    location: string | null;
-    status: "active" | "inactive" | "maintenance";
-    config_json: Record<string, unknown>;
-}
-
-export interface CrystalRecipe {
-    id: string;
-    project_id: string;
-    name: string;
-    description: string | null;
-    status: "draft" | "published" | "archived";
-}
-
-export interface CrystalRecipeVersion {
-    id: string;
-    recipe_id: string;
-    version: string;
-    model_version_id: string;
-    preprocessing_json: Record<string, unknown>;
-    regions_of_interest_json: Record<string, unknown>[];
-    rules_json: CrystalInspectionRule[];
-    timeout_settings_json: Record<string, unknown>;
-    evidence_retention_json: Record<string, unknown>;
-    status: "draft" | "published";
-    checksum: string;
-}
-
-export interface CrystalDeployment {
-    id: string;
-    project_id: string;
-    station_id: string;
-    recipe_version_id: string;
-    previous_recipe_version_id: string | null;
-    status: "active" | "inactive" | "rolled_back";
-}
-
-export interface CrystalDataset {
-    id: string;
-    project_id: string;
-    name: string;
-    description: string | null;
-}
-
-export interface CrystalDatasetClass {
-    id: string;
-    dataset_id: string;
-    class_id: number;
-    name: string;
-    color: string | null;
-}
-
-export interface CrystalDatasetVersion {
-    id: string;
-    dataset_id: string;
-    version: string;
-    status: "draft" | "validating" | "validated" | "published" | "rejected";
-    manifest_json: Record<string, unknown>;
-    checksum: string;
-    validation_error: string | null;
-    train_count: number;
-    validation_count: number;
-    test_count: number;
-}
-
-export interface CrystalTrainingJob {
-    id: string;
-    project_id: string;
-    dataset_version_id: string;
-    model_id: string | null;
-    model_version_id: string | null;
-    name: string;
-    provider: "local" | "external";
-    status: "queued" | "running" | "completed" | "failed" | "cancelled";
-    config_json: Record<string, unknown>;
-    progress: number;
-    current_epoch: number;
-    total_epochs: number;
-    metrics_json: Record<string, unknown>;
-    logs_json: string[];
-    portable_export_json: Record<string, unknown>;
-    export_storage_key: string | null;
-    export_checksum: string | null;
-    cancel_requested: boolean;
-}
-
-export interface CrystalIndustrialIntegration {
-    id: string;
-    project_id: string;
-    station_id: string | null;
-    name: string;
-    protocol: "opcua" | "mqtt" | "webhook";
-    endpoint: string;
-    node_mappings_json: Record<string, string>;
-    handshake_json: Record<string, unknown>;
-    timeout_settings_json: Record<string, unknown>;
-    status: "disconnected" | "connecting" | "connected" | "degraded" | "error";
-    last_heartbeat_at: string | null;
-    last_tested_at: string | null;
-    last_error: string | null;
-}
+export type CrystalStation = import("@/lib/generated/types").StationResponse;
+export type CrystalRecipe = import("@/lib/generated/types").RecipeResponse;
+export type CrystalRecipeVersion = import("@/lib/generated/types").RecipeVersionResponse;
+export type CrystalDeployment = import("@/lib/generated/types").DeploymentResponse;
+export type CrystalDataset = import("@/lib/generated/types").DatasetResponse;
+export type CrystalDatasetClass = import("@/lib/generated/types").DatasetClassResponse;
+export type CrystalDatasetVersion = import("@/lib/generated/types").DatasetVersionResponse;
+export type CrystalTrainingJob = import("@/lib/generated/types").TrainingJobResponse;
+export type CrystalIndustrialIntegration = import("@/lib/generated/types").IndustrialIntegrationResponse;
 
 export interface CrystalProductionReadiness {
     status: "hardened" | "unvalidated";
@@ -201,72 +104,136 @@ export const crystalApi = {
     productionReadiness: (signal?: AbortSignal) =>
         apiFetch<CrystalProductionReadiness>("/crystal/production-readiness", { signal, cache: "no-store" }),
     listIndustrialIntegrations: (projectId?: string, signal?: AbortSignal) =>
-        apiFetch<CrystalIndustrialIntegration[]>(`/crystal/industrial-integrations${query(projectId)}`, { signal, cache: "no-store" }),
-    createIndustrialIntegration: (payload: Record<string, unknown>) =>
-        apiFetch<CrystalIndustrialIntegration>("/crystal/industrial-integrations", { method: "POST", body: JSON.stringify(payload) }),
+        apiFetch<CrystalIndustrialIntegration[]>(`/crystal/industrial-integrations${query(projectId)}`, {
+            signal,
+            cache: "no-store",
+        }),
+    createIndustrialIntegration: (payload: import("@/lib/generated/types").IndustrialIntegrationCreate) =>
+        apiFetch<CrystalIndustrialIntegration>("/crystal/industrial-integrations", {
+            method: "POST",
+            body: JSON.stringify(payload),
+        }),
     updateIndustrialIntegration: (integrationId: string, payload: Record<string, unknown>) =>
-        apiFetch<CrystalIndustrialIntegration>(`/crystal/industrial-integrations/${encodeURIComponent(integrationId)}`, { method: "PATCH", body: JSON.stringify(payload) }),
+        apiFetch<CrystalIndustrialIntegration>(
+            `/crystal/industrial-integrations/${encodeURIComponent(integrationId)}`,
+            { method: "PATCH", body: JSON.stringify(payload) },
+        ),
     testIndustrialIntegration: (integrationId: string) =>
-        apiFetch<CrystalIndustrialIntegration>(`/crystal/industrial-integrations/${encodeURIComponent(integrationId)}/test`, { method: "POST" }),
+        apiFetch<CrystalIndustrialIntegration>(
+            `/crystal/industrial-integrations/${encodeURIComponent(integrationId)}/test`,
+            { method: "POST" },
+        ),
     heartbeatIndustrialIntegration: (integrationId: string) =>
-        apiFetch<CrystalIndustrialIntegration>(`/crystal/industrial-integrations/${encodeURIComponent(integrationId)}/heartbeat`, { method: "POST" }),
+        apiFetch<CrystalIndustrialIntegration>(
+            `/crystal/industrial-integrations/${encodeURIComponent(integrationId)}/heartbeat`,
+            { method: "POST" },
+        ),
     listDatasets: (projectId?: string, signal?: AbortSignal) =>
         apiFetch<CrystalDataset[]>(`/crystal/datasets${query(projectId)}`, { signal, cache: "no-store" }),
-    createDataset: (payload: { project_id: string; name: string; description?: string | null; license?: Record<string, unknown> }) =>
+    createDataset: (payload: import("@/lib/generated/types").DatasetCreate) =>
         apiFetch<CrystalDataset>("/crystal/datasets", { method: "POST", body: JSON.stringify(payload) }),
     listDatasetClasses: (datasetId: string, signal?: AbortSignal) =>
-        apiFetch<CrystalDatasetClass[]>(`/crystal/datasets/${encodeURIComponent(datasetId)}/classes`, { signal, cache: "no-store" }),
+        apiFetch<CrystalDatasetClass[]>(`/crystal/datasets/${encodeURIComponent(datasetId)}/classes`, {
+            signal,
+            cache: "no-store",
+        }),
     createDatasetClass: (datasetId: string, payload: { class_id: number; name: string; color?: string | null }) =>
-        apiFetch<CrystalDatasetClass>(`/crystal/datasets/${encodeURIComponent(datasetId)}/classes`, { method: "POST", body: JSON.stringify(payload) }),
+        apiFetch<CrystalDatasetClass>(`/crystal/datasets/${encodeURIComponent(datasetId)}/classes`, {
+            method: "POST",
+            body: JSON.stringify(payload),
+        }),
+    listDatasetItems: (datasetId: string, signal?: AbortSignal) =>
+        apiFetch<import("@/lib/generated/types").DatasetItemResponse[]>(
+            `/crystal/datasets/${encodeURIComponent(datasetId)}/items`,
+            { signal, cache: "no-store" },
+        ),
+    uploadDatasetItem: (datasetId: string, file: File, sequenceKey?: string) => {
+        const body = new FormData();
+        body.append("file", file);
+        body.append("annotations", "[]");
+        if (sequenceKey) body.append("sequence_key", sequenceKey);
+        return apiFetch<import("@/lib/generated/types").DatasetItemResponse>(
+            `/crystal/datasets/${encodeURIComponent(datasetId)}/items`,
+            { method: "POST", body },
+        );
+    },
     listDatasetVersions: (datasetId: string, signal?: AbortSignal) =>
-        apiFetch<CrystalDatasetVersion[]>(`/crystal/datasets/${encodeURIComponent(datasetId)}/versions`, { signal, cache: "no-store" }),
-    createDatasetVersion: (datasetId: string, payload: Record<string, unknown>) =>
-        apiFetch<CrystalDatasetVersion>(`/crystal/datasets/${encodeURIComponent(datasetId)}/versions`, { method: "POST", body: JSON.stringify(payload) }),
+        apiFetch<CrystalDatasetVersion[]>(`/crystal/datasets/${encodeURIComponent(datasetId)}/versions`, {
+            signal,
+            cache: "no-store",
+        }),
+    createDatasetVersion: (datasetId: string, payload: import("@/lib/generated/types").DatasetVersionCreate) =>
+        apiFetch<CrystalDatasetVersion>(`/crystal/datasets/${encodeURIComponent(datasetId)}/versions`, {
+            method: "POST",
+            body: JSON.stringify(payload),
+        }),
     publishDatasetVersion: (versionId: string) =>
-        apiFetch<CrystalDatasetVersion>(`/crystal/dataset-versions/${encodeURIComponent(versionId)}/publish`, { method: "POST" }),
+        apiFetch<CrystalDatasetVersion>(`/crystal/dataset-versions/${encodeURIComponent(versionId)}/publish`, {
+            method: "POST",
+        }),
     listTrainingJobs: (projectId?: string, signal?: AbortSignal) =>
         apiFetch<CrystalTrainingJob[]>(`/crystal/training/jobs${query(projectId)}`, { signal, cache: "no-store" }),
     createTrainingJob: (payload: Record<string, unknown>) =>
         apiFetch<CrystalTrainingJob>("/crystal/training/jobs", { method: "POST", body: JSON.stringify(payload) }),
     getTrainingJob: (jobId: string, signal?: AbortSignal) =>
-        apiFetch<CrystalTrainingJob>(`/crystal/training/jobs/${encodeURIComponent(jobId)}`, { signal, cache: "no-store" }),
+        apiFetch<CrystalTrainingJob>(`/crystal/training/jobs/${encodeURIComponent(jobId)}`, {
+            signal,
+            cache: "no-store",
+        }),
     exportTrainingJob: (jobId: string, signal?: AbortSignal) =>
-        apiFetch<{ job_id: string; dataset_version_id: string; portable_export: Record<string, unknown>; metrics: Record<string, unknown> }>(
-            `/crystal/training/jobs/${encodeURIComponent(jobId)}/export`,
-            { signal, cache: "no-store" },
-        ),
+        apiFetch<{
+            job_id: string;
+            dataset_version_id: string;
+            portable_export: Record<string, unknown>;
+            metrics: Record<string, unknown>;
+        }>(`/crystal/training/jobs/${encodeURIComponent(jobId)}/export`, { signal, cache: "no-store" }),
     cancelTrainingJob: (jobId: string) =>
         apiFetch<CrystalTrainingJob>(`/crystal/training/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" }),
     listStations: (projectId?: string, signal?: AbortSignal) =>
         apiFetch<CrystalStation[]>(`/crystal/stations${query(projectId)}`, { signal, cache: "no-store" }),
-    createStation: (payload: { project_id: string; name: string; description?: string | null; location?: string | null; status?: string; config?: Record<string, unknown> }) =>
+    createStation: (payload: import("@/lib/generated/types").StationCreate) =>
         apiFetch<CrystalStation>("/crystal/stations", { method: "POST", body: JSON.stringify(payload) }),
-    updateStation: (stationId: string, payload: Record<string, unknown>) =>
-        apiFetch<CrystalStation>(`/crystal/stations/${encodeURIComponent(stationId)}`, { method: "PATCH", body: JSON.stringify(payload) }),
+    updateStation: (stationId: string, payload: import("@/lib/generated/types").StationUpdate) =>
+        apiFetch<CrystalStation>(`/crystal/stations/${encodeURIComponent(stationId)}`, {
+            method: "PATCH",
+            body: JSON.stringify(payload),
+        }),
     deleteStation: (stationId: string) =>
         apiFetch<void>(`/crystal/stations/${encodeURIComponent(stationId)}`, { method: "DELETE" }),
     listRecipes: (projectId?: string, signal?: AbortSignal) =>
         apiFetch<CrystalRecipe[]>(`/crystal/recipes${query(projectId)}`, { signal, cache: "no-store" }),
-    createRecipe: (payload: { project_id: string; name: string; description?: string | null }) =>
+    createRecipe: (payload: import("@/lib/generated/types").RecipeCreate) =>
         apiFetch<CrystalRecipe>("/crystal/recipes", { method: "POST", body: JSON.stringify(payload) }),
     listRecipeVersions: (recipeId: string, signal?: AbortSignal) =>
-        apiFetch<CrystalRecipeVersion[]>(`/crystal/recipes/${encodeURIComponent(recipeId)}/versions`, { signal, cache: "no-store" }),
-    createRecipeVersion: (recipeId: string, payload: Record<string, unknown>) =>
-        apiFetch<CrystalRecipeVersion>(`/crystal/recipes/${encodeURIComponent(recipeId)}/versions`, { method: "POST", body: JSON.stringify(payload) }),
+        apiFetch<CrystalRecipeVersion[]>(`/crystal/recipes/${encodeURIComponent(recipeId)}/versions`, {
+            signal,
+            cache: "no-store",
+        }),
+    createRecipeVersion: (recipeId: string, payload: import("@/lib/generated/types").RecipeVersionCreate) =>
+        apiFetch<CrystalRecipeVersion>(`/crystal/recipes/${encodeURIComponent(recipeId)}/versions`, {
+            method: "POST",
+            body: JSON.stringify(payload),
+        }),
     publishRecipeVersion: (versionId: string) =>
-        apiFetch<CrystalRecipeVersion>(`/crystal/recipe-versions/${encodeURIComponent(versionId)}/publish`, { method: "POST" }),
-    testRecipeVersion: (versionId: string, projectId: string, file: File) => {
+        apiFetch<CrystalRecipeVersion>(`/crystal/recipe-versions/${encodeURIComponent(versionId)}/publish`, {
+            method: "POST",
+        }),
+    testRecipeVersion: (versionId: string, file: File) => {
         const formData = new FormData();
-        formData.append("project_id", projectId);
         formData.append("file", file);
-        return apiFetch<CrystalInspectionStatus>(`/crystal/recipe-versions/${encodeURIComponent(versionId)}/test`, { method: "POST", body: formData });
+        return apiFetch<CrystalInspectionStatus>(`/crystal/recipe-versions/${encodeURIComponent(versionId)}/test`, {
+            method: "POST",
+            body: formData,
+        });
     },
     listDeployments: (projectId?: string, signal?: AbortSignal) =>
         apiFetch<CrystalDeployment[]>(`/crystal/deployments${query(projectId)}`, { signal, cache: "no-store" }),
-    activateDeployment: (payload: { project_id: string; station_id: string; recipe_version_id: string }) =>
+    activateDeployment: (payload: import("@/lib/generated/types").DeploymentCreate) =>
         apiFetch<CrystalDeployment>("/crystal/deployments", { method: "POST", body: JSON.stringify(payload) }),
     rollbackDeployment: (deploymentId: string) =>
-        apiFetch<CrystalDeployment>(`/crystal/deployments/${encodeURIComponent(deploymentId)}/rollback`, { method: "POST" }),
+        apiFetch<CrystalDeployment>(`/crystal/deployments/${encodeURIComponent(deploymentId)}/rollback`, {
+            method: "POST",
+        }),
     overview: (projectId?: string, signal?: AbortSignal) =>
         apiFetch<CrystalOverview>(`/crystal/overview${query(projectId)}`, { signal, cache: "no-store" }),
     listModels: (projectId?: string, signal?: AbortSignal) =>

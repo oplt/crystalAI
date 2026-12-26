@@ -11,7 +11,8 @@ def run_inspection_task(*, inspection_id: str) -> None:
 
 
 @celery_app.task(name="backend.workers.tasks.run_crystal_training_task")
-def run_crystal_training_task(*, job_id: str) -> None:
+def run_crystal_training_task(*, job_id: str, event_id: str | None = None) -> None:
+    """Retire legacy deliveries; training submission and execution are disabled."""
     from backend.core.db.session import SessionLocal  # noqa: PLC0415
     from backend.modules.crystal.training import service  # noqa: PLC0415
     from backend.workers.async_dispatch import run_async_in_sync_context  # noqa: PLC0415
@@ -20,6 +21,7 @@ def run_crystal_training_task(*, job_id: str) -> None:
         async with SessionLocal() as db:
             await service.execute_job(db, job_id=job_id)
 
+    del event_id
     run_async_in_sync_context(execute())
 
 
@@ -28,3 +30,39 @@ def recover_crystal_inspections_task(*, limit: int = 100) -> int:
     from backend.workers.crystal.batch_inference import recover_inspections_sync  # noqa: PLC0415
 
     return recover_inspections_sync(limit=limit)
+
+
+@celery_app.task(name="backend.workers.tasks.recover_crystal_training_task")
+def recover_crystal_training_task(*, limit: int = 100) -> int:
+    """Recover expired training leases; training remains disabled."""
+    del limit
+    from backend.core.db.session import SessionLocal  # noqa: PLC0415
+    from backend.modules.crystal.training import service  # noqa: PLC0415
+    from backend.workers.async_dispatch import run_async_in_sync_context  # noqa: PLC0415
+
+    async def recover() -> int:
+        async with SessionLocal() as db:
+            return await service.recover_stale_jobs(db)
+
+    return run_async_in_sync_context(recover())
+
+
+@celery_app.task(name="backend.workers.tasks.dispatch_crystal_training_outbox_task")
+def dispatch_crystal_training_outbox_task(*, limit: int = 100) -> int:
+    """Durably republish training events until broker acknowledgement."""
+    from backend.core.db.session import SessionLocal  # noqa: PLC0415
+    from backend.modules.crystal.training import service  # noqa: PLC0415
+    from backend.workers.async_dispatch import run_async_in_sync_context  # noqa: PLC0415
+
+    async def dispatch() -> int:
+        async with SessionLocal() as db:
+            return await service.dispatch_training_outbox(
+                db,
+                publisher=lambda **kwargs: run_crystal_training_task.apply_async(
+                    kwargs=kwargs,
+                    task_id=kwargs["event_id"],
+                ),
+                limit=limit,
+            )
+
+    return run_async_in_sync_context(dispatch())

@@ -188,27 +188,16 @@ async def test_model_failed_version_insert_cleans_up_artifact(monkeypatch) -> No
 
 
 @pytest.mark.asyncio
-async def test_history_includes_projects_beyond_first_hundred(monkeypatch) -> None:
+async def test_history_uses_explicit_crystal_membership_instead_of_projects(monkeypatch) -> None:
     from backend.modules.crystal.inspections import service as inspection_service
 
-    class HistoryRepo:
-        def __init__(self) -> None:
-            self.project_ids = None
+    authorize = AsyncMock()
+    monkeypatch.setattr(inspection_service, "authorize_crystal_operator", authorize)
+    repo = SimpleNamespace(list_history=AsyncMock(return_value=([], 0)))
+    db = AsyncMock()
+    service = inspection_service.InspectionService(db, repo=repo)
 
-        async def list_history(self, project_ids, *, limit, offset):
-            self.project_ids = project_ids
-            return [], 0
+    await service.list_history(user_id="user-1", limit=37, offset=100)
 
-    first_page = [SimpleNamespace(id=f"project-{index}") for index in range(100)]
-    second_page = [SimpleNamespace(id="project-100")]
-    accessible = AsyncMock(
-        side_effect=[(first_page, 101), (second_page, 101)]
-    )
-    monkeypatch.setattr(inspection_service, "accessible_projects", accessible)
-    repo = HistoryRepo()
-    service = inspection_service.InspectionService(AsyncMock(), repo=repo)
-
-    await service.list_history(user_id="user-1")
-
-    assert repo.project_ids == [f"project-{index}" for index in range(101)]
-    assert accessible.await_count == 2
+    authorize.assert_awaited_once_with(db, "user-1")
+    repo.list_history.assert_awaited_once_with(limit=37, offset=100)

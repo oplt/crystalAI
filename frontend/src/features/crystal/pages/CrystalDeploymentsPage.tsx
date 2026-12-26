@@ -1,30 +1,122 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Rocket } from "lucide-react";
+import { z } from "zod";
 import { crystalApi } from "@/api/crystal";
-import { EmptyState, LoadingState } from "@/components/Feedback";
-import { PageHeader, PageShell, Stack } from "@/components/PageLayout";
 import { SectionCard } from "@/components/Section";
-import { QueryBoundary } from "@/components/ui/QueryBoundary";
-import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
+import { queryKeys } from "@/lib/queryKeys";
+import { OperationForm, RecordSelect } from "../configuration/OperationForm";
+import { recordId } from "../configuration/validation";
+import { ResourceBoundary, ResourceList, ResourcePage } from "../configuration/ResourceView";
+
+function selectedRecipeId(recipes: { id: string }[] = [], selected: string) {
+    return recipes.some((item) => item.id === selected) ? selected : (recipes[0]?.id ?? "");
+}
+
+function publishedVersions(versions: import("@/api/crystal").CrystalRecipeVersion[] = []) {
+    return versions.filter((version) => version.status === "published");
+}
 
 export default function CrystalDeploymentsPage() {
+    const [recipeId, setRecipeId] = useState("");
     const deployments = useQuery({
-        queryKey: ["crystal", "deployments"],
+        queryKey: queryKeys.crystal.deployments,
         queryFn: ({ signal }) => crystalApi.listDeployments(undefined, signal),
     });
+    const stations = useQuery({
+        queryKey: queryKeys.crystal.stations(),
+        queryFn: ({ signal }) => crystalApi.listStations(undefined, signal),
+    });
+    const recipes = useQuery({
+        queryKey: queryKeys.crystal.recipes,
+        queryFn: ({ signal }) => crystalApi.listRecipes(undefined, signal),
+    });
+    const activeId = selectedRecipeId(recipes.data, recipeId);
+    const versions = useQuery({
+        queryKey: queryKeys.crystal.recipeVersions(activeId),
+        queryFn: ({ signal }) => crystalApi.listRecipeVersions(activeId, signal),
+        enabled: !!activeId,
+    });
+    const published = publishedVersions(versions.data);
     return (
-        <PageShell width="wide">
-            <Stack gap="lg">
-                <CrystalWorkspaceNav />
-                <PageHeader title="Deployments" description="Activate independent recipe deployments." icon={<Rocket aria-hidden="true" />} />
-                <QueryBoundary isLoading={deployments.isLoading} isError={deployments.isError} error={deployments.error} errorTitle="Deployments unavailable" onRetry={() => void deployments.refetch()} loadingFallback={<LoadingState label="Loading deployments" />}>
-                    {deployments.data?.length ? (
-                        <SectionCard title="Deployment history">
-                            {deployments.data.map((item) => <p key={item.id} className="text-sm">{item.station_id} - {item.status}</p>)}
+        <ResourcePage
+            title="Deployments"
+            description="Activate a published recipe on a station. Activation replaces its current deployment."
+            icon={Rocket}
+        >
+            <ResourceBoundary query={deployments}>
+                <ResourceBoundary query={stations}>
+                    <ResourceBoundary query={recipes}>
+                        <SectionCard title="Activate deployment">
+                            <RecordSelect
+                                name="recipe"
+                                label="Recipe"
+                                options={recipes.data ?? []}
+                                value={activeId}
+                                onChange={(event) => setRecipeId(event.target.value)}
+                            />
+                            <ResourceBoundary query={versions}>
+                                <OperationForm
+                                    key={activeId}
+                                    schema={z.object({ station_id: recordId, recipe_version_id: recordId })}
+                                    mutationFn={crystalApi.activateDeployment}
+                                    invalidate={[queryKeys.crystal.deployments, queryKeys.crystal.camerasAll]}
+                                    label="Activate deployment"
+                                    disabled={!stations.data?.length || !published.length}
+                                >
+                                    <RecordSelect name="station_id" label="Station" options={stations.data ?? []} />
+                                    <RecordSelect
+                                        name="recipe_version_id"
+                                        label="Published recipe version"
+                                        options={published.map((version) => ({
+                                            id: version.id,
+                                            name: version.version,
+                                        }))}
+                                    />
+                                    {!stations.data?.length ? (
+                                        <p className="text-sm">Create a station before activation.</p>
+                                    ) : null}
+                                    {!published.length ? (
+                                        <p className="text-sm">Publish a recipe version before activation.</p>
+                                    ) : null}
+                                </OperationForm>
+                            </ResourceBoundary>
                         </SectionCard>
-                    ) : <EmptyState icon={<Rocket aria-hidden="true" />} title="No deployments" description="Activate a published recipe on a station." />}
-                </QueryBoundary>
-            </Stack>
-        </PageShell>
+                        <SectionCard title="Deployment history">
+                            <ResourceList
+                                items={deployments.data ?? []}
+                                render={(item) => (
+                                    <>
+                                        <p>
+                                            {stations.data?.find((station) => station.id === item.station_id)?.name ??
+                                                item.station_id}{" "}
+                                            — {item.status}
+                                        </p>
+                                        <p className="text-sm text-muted-foreground">
+                                            Recipe version: {item.recipe_version_id}
+                                        </p>
+                                        {item.status === "active" && item.previous_recipe_version_id ? (
+                                            <OperationForm
+                                                schema={z.object({})}
+                                                mutationFn={() => crystalApi.rollbackDeployment(item.id)}
+                                                invalidate={[
+                                                    queryKeys.crystal.deployments,
+                                                    queryKeys.crystal.camerasAll,
+                                                ]}
+                                                label="Roll back deployment"
+                                            >
+                                                <p className="text-sm">
+                                                    Restore the previous recipe version on this station.
+                                                </p>
+                                            </OperationForm>
+                                        ) : null}
+                                    </>
+                                )}
+                            />
+                        </SectionCard>
+                    </ResourceBoundary>
+                </ResourceBoundary>
+            </ResourceBoundary>
+        </ResourcePage>
     );
 }

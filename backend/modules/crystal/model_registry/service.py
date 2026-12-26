@@ -1,9 +1,10 @@
 """Service layer for Crystal model registry."""
 
+import asyncio
 import contextlib
 import hashlib
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -22,6 +23,7 @@ from backend.modules.crystal.model_registry.models import (
 from backend.modules.crystal.model_registry.schemas import parse_model_inference_metadata
 from backend.modules.crystal.model_registry.validation import (
     MAX_ARTIFACT_BYTES,
+    ArtifactValidationResult,
     validate_onnx_artifact_isolated,
     validate_upload_filename,
 )
@@ -94,11 +96,18 @@ async def _load_artifact(storage_key: str) -> bytes:
     if storage.is_configured:
         return await storage.download_bytes(storage_key)
     target = _local_artifact_path(storage_key)
-    if not target.exists():
+    try:
+        return await asyncio.to_thread(target.read_bytes)
+    except FileNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Model artifact not found in storage."
-        )
-    return target.read_bytes()
+        ) from exc
+
+
+async def load_model_artifact(storage_key: str) -> bytes:
+    """Load a registered artifact for an authenticated runtime delivery endpoint."""
+
+    return await _load_artifact(storage_key)
 
 
 async def create_model(
@@ -138,10 +147,10 @@ async def list_models(db: AsyncSession, *, user_id: str) -> list[CrystalModel]:
 async def get_model(
     db: AsyncSession, *, user_id: str, model_id: str, editor: bool = False
 ) -> CrystalModel:
+    await authorize_crystal_operator(db, user_id, editor=editor)
     model = await repository.get_model(db, model_id)
     if model is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found.")
-    await authorize_crystal_operator(db, user_id, editor=editor)
     return model
 
 
@@ -222,39 +231,80 @@ async def list_model_versions(
 async def _get_authorized_version(
     db: AsyncSession, *, user_id: str, version_id: str, editor: bool = False
 ) -> CrystalModelVersion:
+    await authorize_crystal_operator(db, user_id, editor=editor)
     entity = await repository.get_version(db, version_id)
     if entity is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Model version not found."
         )
-    await authorize_crystal_operator(db, user_id, editor=editor)
     return entity
+
+
+async def _update_version_status(db: AsyncSession, entity: CrystalModelVersion, **values):
+    try:
+        return await repository.update_version_status(db, entity, **values)
+    except repository.ModelVersionConflict as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409, detail="Model version changed; refresh and retry."
+        ) from exc
+
+
+def _validation_lease_expired(entity: CrystalModelVersion) -> bool:
+    updated_at = getattr(entity, "updated_at", None)
+    if updated_at is None:
+        return True
+    if updated_at.tzinfo is None:
+        updated_at = updated_at.replace(tzinfo=UTC)
+    return datetime.now(UTC) - updated_at >= timedelta(
+        seconds=settings.CRYSTAL_MODEL_VALIDATION_LEASE_SECONDS
+    )
 
 
 async def validate_model_version(
     db: AsyncSession, *, user_id: str, version_id: str
 ) -> CrystalModelVersion:
     entity = await _get_authorized_version(db, user_id=user_id, version_id=version_id, editor=True)
+    if entity.status == ModelVersionStatus.VALIDATING.value and _validation_lease_expired(entity):
+        entity = await _update_version_status(
+            db,
+            entity,
+            status=ModelVersionStatus.UPLOADED.value,
+            validation_error="Model artifact validation was interrupted; retry validation.",
+        )
+        await db.commit()
     if entity.status not in {ModelVersionStatus.UPLOADED.value, ModelVersionStatus.REJECTED.value}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Cannot validate version in '{entity.status}' state.",
         )
 
-    await repository.update_version_status(
+    await _update_version_status(
         db, entity, status=ModelVersionStatus.VALIDATING.value, validation_error=None
     )
     await db.commit()
 
-    artifact_bytes = await _load_artifact(entity.storage_key)
-    result = validate_onnx_artifact_isolated(artifact_bytes)
+    try:
+        artifact_bytes = await _load_artifact(entity.storage_key)
+        if hashlib.sha256(artifact_bytes).hexdigest() != entity.checksum:
+            result = ArtifactValidationResult(
+                valid=False, error="Model artifact checksum mismatch."
+            )
+        else:
+            result = await asyncio.to_thread(
+                validate_onnx_artifact_isolated, artifact_bytes, metadata=entity.metadata_json
+            )
+    except Exception:
+        result = ArtifactValidationResult(
+            valid=False, error="Model artifact validation unavailable."
+        )
 
     if result.valid:
-        updated = await repository.update_version_status(
+        updated = await _update_version_status(
             db, entity, status=ModelVersionStatus.READY.value, validation_error=None
         )
     else:
-        updated = await repository.update_version_status(
+        updated = await _update_version_status(
             db, entity, status=ModelVersionStatus.REJECTED.value, validation_error=result.error
         )
     await db.commit()
@@ -271,7 +321,7 @@ async def approve_model_version(
             detail="Only 'ready' model versions can be approved.",
         )
 
-    updated = await repository.update_version_status(
+    updated = await _update_version_status(
         db,
         entity,
         status=ModelVersionStatus.APPROVED.value,
@@ -292,8 +342,6 @@ async def archive_model_version(
             detail="Only 'ready' or 'approved' model versions can be archived.",
         )
 
-    updated = await repository.update_version_status(
-        db, entity, status=ModelVersionStatus.ARCHIVED.value
-    )
+    updated = await _update_version_status(db, entity, status=ModelVersionStatus.ARCHIVED.value)
     await db.commit()
     return updated

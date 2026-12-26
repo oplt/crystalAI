@@ -2,13 +2,12 @@ import inspect
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.audit import AuditRepository
 from backend.modules.crystal.inspections.service import InspectionService
-from backend.modules.crystal.integrations.adapters import get_adapter
+from backend.modules.crystal.integrations.adapters import MqttAdapter, OpcUaAdapter, get_adapter
 from backend.modules.crystal.integrations.models import (
     CrystalIndustrialDelivery,
     CrystalIndustrialIntegration,
@@ -22,6 +21,8 @@ from backend.modules.crystal.recipes.models import (
     CrystalRecipeVersion,
     DeploymentStatus,
 )
+from backend.modules.crystal.relations import require_station
+from backend.modules.crystal.repository import workspace_get, workspace_select
 from backend.modules.integrations.credentials import IntegrationSecretCipher
 
 MAX_TIMEOUT_MS = 300_000
@@ -31,7 +32,7 @@ async def list_integrations(
     db: AsyncSession, *, user_id: str
 ) -> list[CrystalIndustrialIntegration]:
     await authorize_crystal_operator(db, user_id)
-    stmt = select(CrystalIndustrialIntegration).order_by(
+    stmt = workspace_select(CrystalIndustrialIntegration).order_by(
         CrystalIndustrialIntegration.created_at.desc()
     )
     return list((await db.execute(stmt)).scalars().all())
@@ -40,10 +41,10 @@ async def list_integrations(
 async def get_integration(
     db: AsyncSession, *, user_id: str, integration_id: str
 ) -> CrystalIndustrialIntegration:
-    entity = await db.get(CrystalIndustrialIntegration, integration_id)
+    await authorize_crystal_operator(db, user_id)
+    entity = await workspace_get(db, CrystalIndustrialIntegration, integration_id)
     if entity is None:
         raise HTTPException(status_code=404, detail="Industrial integration not found.")
-    await authorize_crystal_operator(db, user_id)
     return entity
 
 
@@ -62,6 +63,7 @@ async def create_integration(  # noqa: PLR0913
     certificate_pem: str | None,
 ) -> CrystalIndustrialIntegration:
     await authorize_crystal_operator(db, user_id, editor=True)
+    await require_station(db, station_id)
     timeout_ms = timeout_settings.get("timeout_ms")
     if timeout_ms is not None and (
         not isinstance(timeout_ms, (int, float)) or timeout_ms <= 0 or timeout_ms > MAX_TIMEOUT_MS
@@ -102,8 +104,9 @@ async def create_integration(  # noqa: PLR0913
 async def update_integration(
     db: AsyncSession, *, user_id: str, integration_id: str, changes: dict
 ) -> CrystalIndustrialIntegration:
-    entity = await get_integration(db, user_id=user_id, integration_id=integration_id)
     await authorize_crystal_operator(db, user_id, editor=True)
+    entity = await get_integration(db, user_id=user_id, integration_id=integration_id)
+    await require_station(db, changes.get("station_id"))
     cipher = IntegrationSecretCipher()
     for key, value in changes.items():
         if value is None:
@@ -133,13 +136,18 @@ async def update_integration(
 async def test_integration(
     db: AsyncSession, *, user_id: str, integration_id: str
 ) -> CrystalIndustrialIntegration:
-    entity = await get_integration(db, user_id=user_id, integration_id=integration_id)
     await authorize_crystal_operator(db, user_id, editor=True)
+    entity = await get_integration(db, user_id=user_id, integration_id=integration_id)
     credentials = {}
     if entity.encrypted_credentials:
         credentials = IntegrationSecretCipher().decrypt(entity.encrypted_credentials)
     adapter = get_adapter(entity.protocol)
-    result = adapter.test_connection(
+    check = (
+        adapter.validate_configuration
+        if isinstance(adapter, (OpcUaAdapter, MqttAdapter))
+        else adapter.test_connection
+    )
+    result = check(
         endpoint=entity.endpoint,
         node_mappings=entity.node_mappings_json,
         handshake=entity.handshake_json,
@@ -149,13 +157,15 @@ async def test_integration(
     if inspect.isawaitable(result):
         result = await result
     entity.last_tested_at = datetime.now(UTC)
-    entity.last_heartbeat_at = datetime.now(UTC) if result.connected else entity.last_heartbeat_at
+    entity.last_heartbeat_at = datetime.now(UTC) if result.connected and result.heartbeat else None
     entity.status = (
         IndustrialConnectionStatus.CONNECTED.value
         if result.connected
+        else IndustrialConnectionStatus.CONFIG_VALID.value
+        if result.configuration_valid
         else IndustrialConnectionStatus.ERROR.value
     )
-    entity.last_error = None if result.connected else result.message
+    entity.last_error = None if result.connected or result.configuration_valid else result.message
     await db.flush()
     await AuditRepository(db).log(
         "crystal.integration.tested",
@@ -172,7 +182,13 @@ async def test_integration(
 async def heartbeat(
     db: AsyncSession, *, user_id: str, integration_id: str
 ) -> CrystalIndustrialIntegration:
+    await authorize_crystal_operator(db, user_id, editor=True)
     entity = await get_integration(db, user_id=user_id, integration_id=integration_id)
+    if entity.protocol in {"opcua", "mqtt"}:
+        raise HTTPException(
+            status_code=501,
+            detail="Live OPC UA/MQTT heartbeat verification is not implemented.",
+        )
     if entity.status != IndustrialConnectionStatus.ERROR.value:
         entity.status = IndustrialConnectionStatus.CONNECTED.value
     entity.last_heartbeat_at = datetime.now(UTC)
@@ -193,11 +209,11 @@ async def trigger_inspection(  # noqa: PLR0913
     content: bytes,
     content_type: str,
 ) -> tuple[CrystalIndustrialTrigger, object]:
-    integration = await get_integration(db, user_id=user_id, integration_id=integration_id)
     await authorize_crystal_operator(db, user_id, editor=True)
+    integration = await get_integration(db, user_id=user_id, integration_id=integration_id)
     existing = (
         await db.execute(
-            select(CrystalIndustrialTrigger).where(
+            workspace_select(CrystalIndustrialTrigger).where(
                 CrystalIndustrialTrigger.integration_id == integration_id,
                 CrystalIndustrialTrigger.sequence_id == sequence_id,
             )
@@ -210,7 +226,7 @@ async def trigger_inspection(  # noqa: PLR0913
     if integration.station_id:
         deployment = (
             await db.execute(
-                select(CrystalDeployment)
+                workspace_select(CrystalDeployment)
                 .where(
                     CrystalDeployment.station_id == integration.station_id,
                     CrystalDeployment.status == DeploymentStatus.ACTIVE.value,
@@ -233,7 +249,7 @@ async def trigger_inspection(  # noqa: PLR0913
         await db.refresh(trigger)
         return trigger, None
 
-    version = await db.get(CrystalRecipeVersion, deployment.recipe_version_id)
+    version = await workspace_get(db, CrystalRecipeVersion, deployment.recipe_version_id)
     if version is None:
         raise HTTPException(status_code=409, detail="Active recipe version is unavailable.")
     trigger = CrystalIndustrialTrigger(
@@ -289,16 +305,24 @@ async def trigger_inspection(  # noqa: PLR0913
 async def acknowledge_delivery(
     db: AsyncSession, *, user_id: str, delivery_id: str
 ) -> CrystalIndustrialDelivery:
-    delivery = await db.get(CrystalIndustrialDelivery, delivery_id)
+    await authorize_crystal_operator(db, user_id, editor=True)
+    delivery = await db.scalar(
+        workspace_select(CrystalIndustrialDelivery)
+        .where(CrystalIndustrialDelivery.id == delivery_id)
+        .with_for_update()
+    )
     if delivery is None:
         raise HTTPException(status_code=404, detail="Industrial delivery not found.")
-    trigger = await db.get(CrystalIndustrialTrigger, delivery.trigger_id)
+    trigger = await workspace_get(db, CrystalIndustrialTrigger, delivery.trigger_id)
     if trigger is None:
         raise HTTPException(status_code=404, detail="Industrial trigger not found.")
-    integration = await db.get(CrystalIndustrialIntegration, trigger.integration_id)
+    integration = await workspace_get(db, CrystalIndustrialIntegration, trigger.integration_id)
     if integration is None:
         raise HTTPException(status_code=404, detail="Industrial integration not found.")
-    await authorize_crystal_operator(db, user_id, editor=True)
+    if delivery.status == IndustrialDeliveryStatus.ACKNOWLEDGED.value:
+        return delivery
+    if delivery.status != IndustrialDeliveryStatus.DELIVERED.value:
+        raise HTTPException(status_code=409, detail="Delivery has not been sent.")
     delivery.status = IndustrialDeliveryStatus.ACKNOWLEDGED.value
     delivery.acknowledged_at = datetime.now(UTC)
     await db.commit()
@@ -309,10 +333,10 @@ async def acknowledge_delivery(
 async def replay_deliveries(
     db: AsyncSession, *, user_id: str, integration_id: str, limit: int = 100
 ) -> list[CrystalIndustrialDelivery]:
-    await get_integration(db, user_id=user_id, integration_id=integration_id)
     await authorize_crystal_operator(db, user_id, editor=True)
+    await get_integration(db, user_id=user_id, integration_id=integration_id)
     stmt = (
-        select(CrystalIndustrialDelivery)
+        workspace_select(CrystalIndustrialDelivery)
         .join(
             CrystalIndustrialTrigger,
             CrystalIndustrialTrigger.id == CrystalIndustrialDelivery.trigger_id,
@@ -328,14 +352,44 @@ async def replay_deliveries(
         )
         .order_by(CrystalIndustrialDelivery.created_at.asc())
         .limit(limit)
+        .with_for_update(of=CrystalIndustrialDelivery)
     )
     items = list((await db.execute(stmt)).scalars().all())
     for item in items:
         item.status = IndustrialDeliveryStatus.PENDING.value
         item.next_attempt_at = datetime.now(UTC)
-        item.attempt_count += 1
     await db.commit()
     return items
+
+
+async def list_triggers(
+    db: AsyncSession, *, user_id: str, integration_id: str
+) -> list[CrystalIndustrialTrigger]:
+    await get_integration(db, user_id=user_id, integration_id=integration_id)
+    stmt = (
+        workspace_select(CrystalIndustrialTrigger)
+        .where(CrystalIndustrialTrigger.integration_id == integration_id)
+        .order_by(CrystalIndustrialTrigger.created_at.desc())
+        .limit(100)
+    )
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def list_deliveries(
+    db: AsyncSession, *, user_id: str, integration_id: str
+) -> list[CrystalIndustrialDelivery]:
+    await get_integration(db, user_id=user_id, integration_id=integration_id)
+    stmt = (
+        workspace_select(CrystalIndustrialDelivery)
+        .join(
+            CrystalIndustrialTrigger,
+            CrystalIndustrialTrigger.id == CrystalIndustrialDelivery.trigger_id,
+        )
+        .where(CrystalIndustrialTrigger.integration_id == integration_id)
+        .order_by(CrystalIndustrialDelivery.created_at.desc())
+        .limit(100)
+    )
+    return list((await db.execute(stmt)).scalars().all())
 
 
 async def record_inspection_result(
@@ -347,7 +401,7 @@ async def record_inspection_result(
     error_message: str | None = None,
 ) -> None:
     trigger_result = await db.execute(
-        select(CrystalIndustrialTrigger).where(
+        workspace_select(CrystalIndustrialTrigger).where(
             CrystalIndustrialTrigger.inspection_id == inspection_id
         )
     )
@@ -357,7 +411,9 @@ async def record_inspection_result(
     if not isinstance(trigger, CrystalIndustrialTrigger):
         return
     delivery_result = await db.execute(
-        select(CrystalIndustrialDelivery).where(CrystalIndustrialDelivery.trigger_id == trigger.id)
+        workspace_select(CrystalIndustrialDelivery)
+        .where(CrystalIndustrialDelivery.trigger_id == trigger.id)
+        .with_for_update()
     )
     delivery = delivery_result.scalar_one_or_none()
     if inspect.isawaitable(delivery):
@@ -375,11 +431,10 @@ async def record_inspection_result(
             "ack_required": True,
         }
     )
+    if payload == delivery.payload_json:
+        return
     delivery.payload_json = payload
-    delivery.status = (
-        IndustrialDeliveryStatus.DELIVERED.value
-        if status in {"completed", "failed"}
-        else IndustrialDeliveryStatus.PENDING.value
-    )
-    delivery.delivered_at = datetime.now(UTC)
+    delivery.status = IndustrialDeliveryStatus.PENDING.value
+    delivery.delivered_at = None
+    delivery.acknowledged_at = None
     await db.flush()

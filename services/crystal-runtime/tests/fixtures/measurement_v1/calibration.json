@@ -1,0 +1,33 @@
+{
+  "calibration_version_id": "calibration-fixture-v1",
+  "version": "calibration-v1",
+  "station_id": "station-gold",
+  "camera_id": "camera-gold",
+  "lens_id": "lens-gold",
+  "geometry": {
+    "focal_length_mm": 5.0,
+    "pixel_size_mm": 0.005,
+    "working_distance_mm": 1000.0,
+    "principal_point_px": [
+      32.0,
+      24.0
+    ],
+    "distortion_coefficients": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "image_width_px": 64,
+    "image_height_px": 48
+  },
+  "uncertainty": {
+    "scale_factor": 0.01,
+    "translation_mm": 0.5,
+    "angular_deg": 0.1,
+    "coverage_probability": 0.95
+  },
+  "notes": "test-only gold fixture",
+  "status": "approved",
+  "checksum": "c7b4a3e0173abc89e2938f9a28680f97e5198eb54de0f6b001d135fb4d18c16b"
+}

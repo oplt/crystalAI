@@ -124,13 +124,25 @@ class OnnxObjectDetectionProvider:
                 )
             self._output_names = [self._metadata.output_name]
         else:
-            # The first output is the primary detection output. Callers with
-            # multi-output models can select one explicitly with output_name.
+            if len(outputs) != 1:
+                raise UnsupportedModelFormatError("Multi-output models require output_name.")
             self._output_names = [output_names[0]]
 
+        selected = next(output for output in outputs if output.name == self._output_names[0])
+        if selected.type != "tensor(float)" or len(selected.shape) not in {2, 3}:
+            raise UnsupportedModelFormatError("Expected a float32 detection output of rank 2 or 3.")
+        if (
+            len(selected.shape) == 3
+            and isinstance(selected.shape[0], int)
+            and selected.shape[0] != 1
+        ):
+            raise UnsupportedModelFormatError("Only single-image output batches are supported.")
+
     def _validate_input_shape(self, shape: list[object]) -> None:
+        if isinstance(shape[0], int) and shape[0] != 1:
+            raise UnsupportedModelFormatError("Only single-image ONNX batches are supported.")
         channels = _static_dimension(shape[1])
-        if channels is not None and channels != 3:
+        if channels != 3:
             raise UnsupportedModelFormatError(
                 f"Expected a three-channel NCHW input, found shape {shape}."
             )
@@ -138,6 +150,10 @@ class OnnxObjectDetectionProvider:
         for axis, field in ((2, "input_height"), (3, "input_width")):
             static_value = _static_dimension(shape[axis])
             if static_value is None:
+                if not self._dimensions_configured[field]:
+                    raise UnsupportedModelFormatError(
+                        f"Dynamic {field} requires an explicit configured dimension."
+                    )
                 continue
             configured = getattr(self._metadata, field)
             if self._dimensions_configured[field] and configured != static_value:
@@ -149,15 +165,12 @@ class OnnxObjectDetectionProvider:
 
     def _as_nchw(self, image: np.ndarray) -> np.ndarray:
         array = np.asarray(image)
+        if not np.isfinite(array).all():
+            raise InferenceError("ONNX input tensor must contain only finite values.")
         if array.size == 0:
             raise InferenceError("ONNX inference requires a non-empty image tensor.")
-        if array.ndim == 3:
-            if array.shape[0] == 3:
-                array = array[None, ...]
-            elif array.shape[-1] == 3:
-                array = np.transpose(array, (2, 0, 1))[None, ...]
-        if array.ndim == 4 and array.shape[1] != 3 and array.shape[-1] == 3:
-            array = np.transpose(array, (0, 3, 1, 2))
+        if array.dtype != np.float32:
+            raise InferenceError("ONNX input must be preprocessed float32 NCHW, not raw pixels.")
         if array.ndim != 4 or array.shape[0] != 1 or array.shape[1] != 3:
             raise InferenceError(f"Expected one NCHW image tensor, found shape {array.shape}.")
         if (

@@ -27,7 +27,14 @@ class OrganizationsRepository:
         result = await self.db.execute(
             select(Organization)
             .join(OrganizationMember, OrganizationMember.organization_id == Organization.id)
-            .where(Organization.id == organization_id, OrganizationMember.user_id == user_id)
+            .join(User, User.id == OrganizationMember.user_id)
+            .where(
+                Organization.id == organization_id,
+                Organization.is_active.is_(True),
+                OrganizationMember.user_id == user_id,
+                OrganizationMember.active.is_(True),
+                User.is_active.is_(True),
+            )
         )
         return result.scalar_one_or_none()
 
@@ -35,16 +42,28 @@ class OrganizationsRepository:
         result = await self.db.execute(
             select(Organization)
             .join(OrganizationMember, OrganizationMember.organization_id == Organization.id)
-            .where(OrganizationMember.user_id == user_id)
+            .join(User, User.id == OrganizationMember.user_id)
+            .where(
+                Organization.is_active.is_(True),
+                OrganizationMember.user_id == user_id,
+                OrganizationMember.active.is_(True),
+                User.is_active.is_(True),
+            )
             .order_by(Organization.created_at.asc())
         )
         return list(result.scalars().all())
 
     async def get_membership(self, organization_id: str, user_id: str) -> OrganizationMember | None:
         result = await self.db.execute(
-            select(OrganizationMember).where(
+            select(OrganizationMember)
+            .join(User, User.id == OrganizationMember.user_id)
+            .join(Organization, Organization.id == OrganizationMember.organization_id)
+            .where(
                 OrganizationMember.organization_id == organization_id,
                 OrganizationMember.user_id == user_id,
+                OrganizationMember.active.is_(True),
+                Organization.is_active.is_(True),
+                User.is_active.is_(True),
             )
         )
         return result.scalar_one_or_none()
@@ -53,7 +72,11 @@ class OrganizationsRepository:
         result = await self.db.execute(
             select(OrganizationMember, User)
             .join(User, User.id == OrganizationMember.user_id)
-            .where(OrganizationMember.organization_id == organization_id)
+            .where(
+                OrganizationMember.organization_id == organization_id,
+                OrganizationMember.active.is_(True),
+                User.is_active.is_(True),
+            )
             .order_by(OrganizationMember.created_at.asc())
         )
         return list(result.all())
@@ -66,3 +89,35 @@ class OrganizationsRepository:
 
     async def delete_member(self, member: OrganizationMember) -> None:
         await self.db.execute(delete(OrganizationMember).where(OrganizationMember.id == member.id))
+
+    async def get_membership_including_inactive(
+        self, organization_id: str, user_id: str
+    ) -> OrganizationMember | None:
+        result = await self.db.execute(
+            select(OrganizationMember).where(
+                OrganizationMember.organization_id == organization_id,
+                OrganizationMember.user_id == user_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def get_by_id(self, organization_id: str) -> Organization | None:
+        result = await self.db.execute(
+            select(Organization).where(Organization.id == organization_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def get_membership_for_administration(
+        self, organization_id: str, user_id: str
+    ) -> OrganizationMember | None:
+        result = await self.db.execute(
+            select(OrganizationMember)
+            .join(User, User.id == OrganizationMember.user_id)
+            .where(
+                OrganizationMember.organization_id == organization_id,
+                OrganizationMember.user_id == user_id,
+                OrganizationMember.active.is_(True),
+                User.is_active.is_(True),
+            )
+        )
+        return result.scalar_one_or_none()

@@ -15,8 +15,18 @@ import { useAuth } from "../identity/useAuth";
 export default function AdminUsersPage() {
     const isMobile = useIsMobile();
     const { currentUser } = useAuth();
-    const { search, setSearch, page, setPage, users, usersQuery, statusMutation, activeCount, verifiedCount } =
-        useAdminUsers();
+    const {
+        search,
+        setSearch,
+        page,
+        setPage,
+        users,
+        usersQuery,
+        statusMutation,
+        permissionsMutation,
+        activeCount,
+        verifiedCount,
+    } = useAdminUsers();
     const { data, isLoading, isError, error, refetch } = usersQuery;
 
     return (
@@ -24,7 +34,7 @@ export default function AdminUsersPage() {
             <AdministrationTabs />
             <PageHeader
                 title="Users"
-                description="Review workspace accounts, roles, verification, and access status."
+                description="Manage global administrator access, Crystal workspace roles, and account status."
             />
             <PageToolbar>
                 <div className="relative">
@@ -46,7 +56,7 @@ export default function AdminUsersPage() {
 
             <SectionCard
                 title="User directory"
-                description="Review roles, verification, and status changes from one place."
+                description="Grant or revoke administrator access and Crystal workspace roles. Changes are audited."
                 action={
                     <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="outline">Total users: {isLoading ? "—" : (data?.total ?? 0)}</Badge>
@@ -74,9 +84,12 @@ export default function AdminUsersPage() {
                     <AdminUsersDirectory
                         users={users}
                         isMobile={isMobile}
-                        isUpdating={statusMutation.isPending}
+                        isUpdating={statusMutation.isPending || permissionsMutation.isPending}
                         currentUserId={currentUser?.id}
                         onStatusChange={(id, is_active) => statusMutation.mutate({ id, is_active })}
+                        onPermissionsChange={(id, permissions) =>
+                            permissionsMutation.mutate({ id, permissions })
+                        }
                     />
                 </QueryBoundary>
                 <PaginationControls

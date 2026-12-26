@@ -5,6 +5,7 @@ from backend.core.db.dependencies import get_db
 from backend.modules.identity.dependencies import get_current_user
 from backend.modules.identity.models import User
 from backend.modules.identity.organizations.schemas import (
+    OrganizationActiveUpdate,
     OrganizationCreate,
     OrganizationMemberCreate,
     OrganizationMemberResponse,
@@ -76,3 +77,15 @@ async def add_member(
     current_user: User = Depends(get_current_user),
 ):
     return await OrganizationsService(db).add_member(organization_id, current_user.id, payload)
+
+
+@router.patch("/{organization_id}/active", response_model=OrganizationResponse)
+async def update_organization_active(
+    organization_id: str,
+    payload: OrganizationActiveUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return await OrganizationsService(db).update_active(
+        organization_id, current_user.id, payload
+    )

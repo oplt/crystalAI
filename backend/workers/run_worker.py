@@ -11,16 +11,7 @@ def worker_profiles() -> dict[str, tuple[str, ...]]:
     return {
         "general": (settings.CELERY_TASK_DEFAULT_QUEUE, settings.CELERY_EMAIL_QUEUE),
         "maintenance": (settings.CELERY_MAINTENANCE_QUEUE,),
-        "rag": (settings.CELERY_RAG_QUEUE,),
         "ai-batch": (settings.CELERY_AI_BATCH_QUEUE,),
-        "speech": (
-            settings.CELERY_SPEECH_INTERACTIVE_QUEUE,
-            settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,
-        ),
-        "speech-interactive": (settings.CELERY_SPEECH_INTERACTIVE_QUEUE,),
-        "speech-batch": (settings.CELERY_SPEECH_TRANSCRIBE_QUEUE,),
-        "meeting-speech": (settings.CELERY_SPEECH_MEETINGS_QUEUE,),
-        "meeting-analysis": (settings.CELERY_MEETING_ANALYSIS_QUEUE,),
         "crystal-inference": (settings.CELERY_CRYSTAL_INFERENCE_QUEUE,),
     }
 

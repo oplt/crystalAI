@@ -207,7 +207,7 @@ class RuntimeRegistrationRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    project_id: str = Field(min_length=1, max_length=128)
+    project_id: str | None = Field(default=None, exclude=True, min_length=1, max_length=128)
     station_id: str = Field(min_length=1, max_length=36)
     name: str = Field(min_length=1, max_length=128)
     source_type: SourceType
@@ -393,6 +393,10 @@ class ActiveRecipe(BaseModel):
     model_metadata: dict[str, Any] = Field(
         default_factory=dict,
         validation_alias=AliasChoices("model_metadata", "runtime", "model"),
+    )
+    stages: list[dict[str, Any]] = Field(
+        default_factory=list,
+        validation_alias=AliasChoices("stages", "stages_json"),
     )
 
     def rule_configs(self):

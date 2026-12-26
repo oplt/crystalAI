@@ -201,7 +201,6 @@ DEV_OPEN ?= 1
 DEV_KILL_PORTS ?= 0
 DEV_STOP_TIMEOUT ?= 30
 export DEV_STOP_TIMEOUT
-DEV_MESSAGING_WORKER ?= 0
 DEV_READY_TIMEOUT ?= 90
 BACKEND_RELOAD ?= 1
 # uv installs into the same environment used by Make.
@@ -236,7 +235,7 @@ E2E_FRONTEND_PORT ?= 15173
 PWA_PORT ?= 14173
 ARTIFACTS ?= .audit-artifacts
 ARTIFACT_DIR := $(abspath $(ARTIFACTS))
-export BACKEND_PYTHON BACKEND_PORT FRONTEND_PORT DEV_OPEN BACKEND_RELOAD DEV_MESSAGING_WORKER DEV_READY_TIMEOUT DEV_KILL_PORTS
+export BACKEND_PYTHON BACKEND_PORT FRONTEND_PORT DEV_OPEN BACKEND_RELOAD DEV_READY_TIMEOUT DEV_KILL_PORTS
 export PREVIOUS_DB_REVISION PREVIOUS_OPENAPI PRODUCTION_BASE_URL PRODUCTION_API_URL PRODUCTION_E2E_CONFIRM RAG_RECALL_MIN RAG_MRR_MIN RAG_NDCG_MIN
 
 # Public selectors are only for genuinely different operational actions.
@@ -416,7 +415,7 @@ $(dev_lifecycle); \
  [[ $$DEV_STOP_TIMEOUT =~ ^[1-9][0-9]{0,2}$$ ]] && ((DEV_STOP_TIMEOUT<=600)) || { echo 'DEV_STOP_TIMEOUT must be 1..600' >&2; exit 2; }; \
  if [[ "$(1)" == restart ]]; then if [[ $$(systemctl --user show -p LoadState --value "$$unit") != not-found ]]; then systemctl --user stop "$$unit"; fi; \
  elif systemctl --user is-active --quiet "$$unit"; then echo 'Development session already active' >&2; exit 73; fi; \
- env_args=(); for key in BACKEND_PYTHON BACKEND_PORT FRONTEND_PORT DEV_OPEN BACKEND_RELOAD DEV_MESSAGING_WORKER DEV_READY_TIMEOUT DEV_KILL_PORTS DEV_WORKER_MODE DEV_SPEECH_SPLIT PATH UV_PROJECT_ENVIRONMENT; do \
+ env_args=(); for key in BACKEND_PYTHON BACKEND_PORT FRONTEND_PORT DEV_OPEN BACKEND_RELOAD DEV_READY_TIMEOUT DEV_KILL_PORTS DEV_WORKER_MODE PATH UV_PROJECT_ENVIRONMENT; do \
    if [[ -v $$key ]]; then env_args+=("--setenv=$$key=$${!key}"); fi; \
  done; \
  systemd-run --user --unit="$$unit" --collect --service-type=exec --working-directory="$(CURDIR)" \
@@ -454,17 +453,10 @@ _dev-services:
 	+$(MAKE) _dev-storage
 	+$(MAKE) _dev-runtime
 	@case "$${DEV_WORKER_MODE:-isolated}" in \
-	 isolated) workers='worker-general worker-maintenance worker-crystal-inference worker-rag worker-ai-batch worker-speech worker-meeting-speech worker-meeting-analysis' ;; \
+	 isolated) workers='worker-general worker-maintenance worker-crystal-inference worker-ai-batch' ;; \
 	 shared) workers='worker' ;; \
 	 *) echo 'DEV_WORKER_MODE must be isolated|shared' >&2; exit 2;; esac; \
-	 case "$${DEV_SPEECH_SPLIT:-0}" in \
-	 0) : ;; \
-	 1) if [[ "$${DEV_WORKER_MODE:-isolated}" = isolated ]]; then workers="$${workers/worker-speech/worker-speech-interactive worker-speech-batch}"; fi ;; \
-	 *) echo 'DEV_SPEECH_SPLIT must be 0|1' >&2; exit 2;; esac; \
-	 case "$$DEV_MESSAGING_WORKER" in \
-	 0) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend $$workers beat ;; \
-	 1) exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend $$workers beat messaging-worker ;; \
-	 *) echo 'DEV_MESSAGING_WORKER must be 0|1' >&2; exit 2;; esac
+	 exec "$(VENV_BIN)/honcho" -e /dev/null -f Procfile.dev start backend frontend $$workers beat
 
 .PHONY: _dev-runtime
 _dev-runtime:
@@ -491,9 +483,6 @@ dev-storage-up: ## Start the optional private MinIO development service and veri
 dev-storage-check: ## Check MinIO liveness and the configured backend storage bucket.
 	@curl --noproxy '*' --fail --silent --show-error --max-time 5 http://127.0.0.1:$(MINIO_API_PORT)/minio/health/live >/dev/null
 	@"$(BACKEND_PYTHON)" -c 'import asyncio; from backend.core.storage import object_storage; status=asyncio.run(object_storage.check_connection_status()); print(f"Object storage: {status}"); raise SystemExit(0 if status == "ready" else 1)'
-
-messaging-worker: ## Run the optional messaging delivery worker (MESSAGING_ENABLED=true).
-	@exec "$(BACKEND_PYTHON)" -m backend.modules.messaging.worker
 
 infra: ## ACTION=up|down|check|status|logs; down preserves volumes.
 	@case "$$ACTION" in \
@@ -557,7 +546,7 @@ _local-ready:
 	@test -x frontend/node_modules/.bin/vite || { echo 'ERROR: Run make install first' >&2; exit 2; }
 
 _ports: _versions _local-ready _dev-config
-	@[[ $$DEV_OPEN = 0 || $$DEV_OPEN = 1 ]] && [[ $$DEV_MESSAGING_WORKER = 0 || $$DEV_MESSAGING_WORKER = 1 ]] && [[ $$BACKEND_RELOAD = 0 || $$BACKEND_RELOAD = 1 ]] || { echo "DEV_OPEN, DEV_MESSAGING_WORKER and BACKEND_RELOAD must be 0 or 1" >&2; exit 2; }
+	@[[ $$DEV_OPEN = 0 || $$DEV_OPEN = 1 ]] && [[ $$BACKEND_RELOAD = 0 || $$BACKEND_RELOAD = 1 ]] || { echo "DEV_OPEN and BACKEND_RELOAD must be 0 or 1" >&2; exit 2; }
 	@[[ $$DEV_READY_TIMEOUT =~ ^[1-9][0-9]{0,2}$$ ]] && ((DEV_READY_TIMEOUT<=600)) || { echo "DEV_READY_TIMEOUT must be 1..600 seconds" >&2; exit 2; }
 	@[[ $$DEV_KILL_PORTS = 0 || $$DEV_KILL_PORTS = 1 ]] || { echo 'DEV_KILL_PORTS must be 0 or 1' >&2; exit 2; }
 	@# Validate both configured development ports before sending any signals.

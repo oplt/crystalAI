@@ -8,6 +8,7 @@ from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text, UniqueCo
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.core.db.base import Base
+from backend.modules.crystal.models import WorkspaceScoped
 
 
 class ModelVersionStatus(StrEnum):
@@ -21,13 +22,11 @@ class ModelVersionStatus(StrEnum):
     ARCHIVED = "archived"
 
 
-class CrystalModel(Base):
+class CrystalModel(WorkspaceScoped, Base):
     """Logical AI model scoped to a Crystal project."""
 
     __tablename__ = "crystal_models"
-    __table_args__ = (
-        UniqueConstraint("name", name="uq_crystal_models_name"),
-    )
+    __table_args__ = (UniqueConstraint("name", name="uq_crystal_models_name"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     name: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -52,7 +51,7 @@ class CrystalModel(Base):
     )
 
 
-class CrystalModelVersion(Base):
+class CrystalModelVersion(WorkspaceScoped, Base):
     """Immutable versioned model artifact belonging to a CrystalModel."""
 
     __tablename__ = "crystal_model_versions"

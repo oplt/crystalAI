@@ -1,5 +1,6 @@
 """Camera management and standalone-runtime control-plane use cases."""
 
+import asyncio
 import base64
 import binascii
 import contextlib
@@ -9,6 +10,7 @@ import ipaddress
 import json
 import logging
 import secrets
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.audit import AuditRepository
 from backend.core.config import settings
 from backend.core.storage import ObjectStorage
+from backend.modules.crystal.calibration import service as calibration_service
 from backend.modules.crystal.cameras.models import (
     CameraSourceType,
     CameraStatus,
@@ -42,15 +45,22 @@ from backend.modules.crystal.cameras.schemas import (
     _validate_source_config,
 )
 from backend.modules.crystal.inspections.models import (
+    CrystalInspection,
     ExecutionStatus,
     InspectionDecision,
 )
 from backend.modules.crystal.inspections.repository import InspectionRepository
+from backend.modules.crystal.inspections.service import (
+    discard_runtime_evidence,
+    store_runtime_evidence,
+)
 from backend.modules.crystal.model_registry.models import (
     CrystalModel,
     CrystalModelVersion,
     ModelVersionStatus,
 )
+from backend.modules.crystal.model_registry.service import load_model_artifact
+from backend.modules.crystal.models import CRYSTAL_WORKSPACE_ID
 from backend.modules.crystal.permissions import authorize_crystal_operator
 from backend.modules.crystal.recipes.models import (
     CrystalDeployment,
@@ -59,6 +69,7 @@ from backend.modules.crystal.recipes.models import (
     DeploymentStatus,
     RecipeVersionStatus,
 )
+from backend.modules.crystal.repository import workspace_get, workspace_select
 from backend.modules.crystal.stations.models import CrystalStation
 
 logger = logging.getLogger(__name__)
@@ -66,6 +77,7 @@ logger = logging.getLogger(__name__)
 _PRIVATE_CACHE_CONTROL = "private, max-age=300"
 _MIN_JPEG_BYTES = 4
 _MAX_USB_DEVICE_INDEX = 255
+_MAX_RUNTIME_TOKEN_LENGTH = 256
 _LOCAL_PREVIEW_FALLBACK_DIR = Path(settings.STORAGE_LOCAL_ROOT) / "crystal-camera-previews"
 _CAMERA_COUNTER_METRICS = {
     "frames_acquired": "crystal_camera_frames_acquired_total",
@@ -170,8 +182,12 @@ async def _storage_put(
         )
         return
     target = _local_path(storage_key)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(content)
+
+    def write() -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+
+    await asyncio.to_thread(write)
 
 
 async def _storage_get(storage: Any, storage_key: str) -> bytes:
@@ -184,7 +200,7 @@ async def _storage_get(storage: Any, storage_key: str) -> bytes:
     target = _local_path(storage_key)
     if not target.exists():
         raise HTTPException(status_code=404, detail="Camera preview not found.")
-    return target.read_bytes()
+    return await asyncio.to_thread(target.read_bytes)
 
 
 async def _storage_delete(storage: Any, storage_key: str | None) -> None:
@@ -192,7 +208,9 @@ async def _storage_delete(storage: Any, storage_key: str | None) -> None:
         return
     with contextlib.suppress(Exception):
         _validate_storage_key(storage_key)
-        deleter = getattr(storage, "delete_object", None)
+        deleter = getattr(storage, "delete_object_or_raise", None) or getattr(
+            storage, "delete_object", None
+        )
         if deleter is not None:
             await deleter(storage_key)
             return
@@ -202,7 +220,7 @@ async def _storage_delete(storage: Any, storage_key: str | None) -> None:
                 await delete_or_raise(storage_key)
             return
         with contextlib.suppress(FileNotFoundError):
-            _local_path(storage_key).unlink()
+            await asyncio.to_thread(_local_path(storage_key).unlink)
 
 
 def _camera_status_from_runtime(value: str | None) -> str:
@@ -276,6 +294,13 @@ def _camera_source_config(  # noqa: C901
             raise HTTPException(
                 status_code=422, detail="RTSP source must remain on an approved private network."
             )
+        raise HTTPException(
+            status_code=501,
+            detail=(
+                "Live RTSP acquisition is unavailable until endpoint, DNS and redirect "
+                "restrictions can be enforced by a confined connector."
+            ),
+        )
     elif kind == CameraSourceType.MP4:
         path = str(config.get("path", "")).strip()
         if not path or "\x00" in path or ".." in Path(path).parts:
@@ -298,6 +323,8 @@ def _result_values(event: RuntimeEventRequest) -> dict[str, Any]:
         "rule_results_json": rule_results,
         "inference_latency_ms": result.inference_latency_ms,
         "end_to_end_latency_ms": result.end_to_end_latency_ms,
+        "stage_results_json": result.stage_results,
+        "lineage_json": result.lineage,
         "error_message": result.error_message,
     }
 
@@ -356,13 +383,13 @@ class CameraService:
         self.inspection_repo = inspection_repo or InspectionRepository(db)
 
     async def _station_for_project(self, station_id: str) -> CrystalStation:
-        station = await self.db.get(CrystalStation, station_id)
+        station = await workspace_get(self.db, CrystalStation, station_id)
         if station is None:
             raise HTTPException(status_code=404, detail="Station not found.")
         return station
 
     async def _station_for_camera(self, camera: CrystalCamera, *, required: bool) -> Any:
-        station = await self.db.get(CrystalStation, camera.station_id)
+        station = await workspace_get(self.db, CrystalStation, camera.station_id)
         if station is None:
             if required:
                 raise HTTPException(status_code=404, detail="Camera station not found.")
@@ -370,12 +397,12 @@ class CameraService:
         return station
 
     async def _load_model(self, version_id: str, *, required: bool) -> tuple[Any, Any] | None:
-        version = await self.db.get(CrystalModelVersion, version_id)
+        version = await workspace_get(self.db, CrystalModelVersion, version_id)
         if version is None:
             if required:
                 raise HTTPException(status_code=404, detail="Model version not found.")
             return None
-        model = await self.db.get(CrystalModel, version.model_id)
+        model = await workspace_get(self.db, CrystalModel, version.model_id)
         if model is None:
             if required:
                 raise HTTPException(status_code=404, detail="Model version not found.")
@@ -389,12 +416,12 @@ class CameraService:
         return version, model
 
     async def _load_recipe(self, version_id: str, *, required: bool) -> tuple[Any, Any] | None:
-        version = await self.db.get(CrystalRecipeVersion, version_id)
+        version = await workspace_get(self.db, CrystalRecipeVersion, version_id)
         if version is None:
             if required:
                 raise HTTPException(status_code=404, detail="Recipe version not found.")
             return None
-        recipe = await self.db.get(CrystalRecipe, version.recipe_id)
+        recipe = await workspace_get(self.db, CrystalRecipe, version.recipe_id)
         if recipe is None:
             if required:
                 raise HTTPException(status_code=404, detail="Recipe version not found.")
@@ -415,7 +442,7 @@ class CameraService:
             return None
         deployment = (
             await self.db.execute(
-                select(CrystalDeployment).where(
+                workspace_select(CrystalDeployment).where(
                     CrystalDeployment.station_id == camera.station_id,
                     CrystalDeployment.status == DeploymentStatus.ACTIVE.value,
                 )
@@ -427,15 +454,11 @@ class CameraService:
                     status_code=409, detail="Camera station has no active deployment."
                 )
             return None
-        loaded_recipe = await self._load_recipe(
-            deployment.recipe_version_id, required=required
-        )
+        loaded_recipe = await self._load_recipe(deployment.recipe_version_id, required=required)
         if loaded_recipe is None:
             return None
         recipe_version, recipe = loaded_recipe
-        loaded_model = await self._load_model(
-            recipe_version.model_version_id, required=required
-        )
+        loaded_model = await self._load_model(recipe_version.model_version_id, required=required)
         if loaded_model is None:
             return None
         model_version, model = loaded_model
@@ -452,7 +475,7 @@ class CameraService:
         self, _camera: CrystalCamera, event: RuntimeEventRequest
     ) -> tuple[Any, Any] | None:
         statement = (
-            select(CrystalModelVersion)
+            workspace_select(CrystalModelVersion)
             .where(
                 CrystalModelVersion.version == event.result.model_version,
                 or_(
@@ -554,15 +577,15 @@ class CameraService:
             raise HTTPException(status_code=409, detail="Camera could not be registered.") from exc
 
     async def get_camera(self, *, user_id: str, camera_id: str) -> CrystalCamera:
+        await authorize_crystal_operator(self.db, user_id)
         entity = await self.repo.get_by_id(camera_id)
         if entity is None:
             raise HTTPException(status_code=404, detail="Camera not found.")
-        await authorize_crystal_operator(self.db, user_id)
         return entity
 
     async def update_camera(self, *, user_id: str, camera_id: str, **changes: Any) -> CrystalCamera:
-        entity = await self.get_camera(user_id=user_id, camera_id=camera_id)
         await authorize_crystal_operator(self.db, user_id, editor=True)
+        entity = await self.get_camera(user_id=user_id, camera_id=camera_id)
         if changes.get("station_id") is not None:
             await self._station_for_project(changes["station_id"])
         for key, raw_value in changes.items():
@@ -589,8 +612,8 @@ class CameraService:
         return entity
 
     async def delete_camera(self, *, user_id: str, camera_id: str) -> None:
-        entity = await self.get_camera(user_id=user_id, camera_id=camera_id)
         await authorize_crystal_operator(self.db, user_id, editor=True)
+        entity = await self.get_camera(user_id=user_id, camera_id=camera_id)
         preview_key = entity.preview_storage_key
         await self.db.delete(entity)
         await AuditRepository(self.db).log(
@@ -600,10 +623,10 @@ class CameraService:
             resource_id=entity.id,
         )
         await self.db.commit()
-        await _storage_delete(self.storage, preview_key)
+        await self._discard_unreferenced_preview(preview_key)
 
     async def authenticate_runtime(self, token: str) -> CrystalCamera:
-        if not token:
+        if not token or len(token) > _MAX_RUNTIME_TOKEN_LENGTH:
             raise HTTPException(status_code=401, detail="Runtime authentication required.")
         token_hash = hash_runtime_token(token)
         camera = await self.repo.get_by_token_hash(token_hash)
@@ -615,6 +638,7 @@ class CameraService:
             raise HTTPException(status_code=401, detail="Invalid runtime token.")
         if camera.status == CameraStatus.INACTIVE.value:
             raise HTTPException(status_code=409, detail="Camera is inactive.")
+        await authorize_crystal_operator(self.db, camera.created_by_id, editor=True)
         return camera
 
     async def heartbeat(
@@ -655,6 +679,52 @@ class CameraService:
             model_metadata=dict(getattr(context.model_version, "metadata_json", None) or {}),
         )
 
+    @staticmethod
+    def _runtime_stage_values(context: _RecipeContext, key: str) -> list[dict]:
+        values: list[dict] = []
+        for stage in getattr(context.recipe_version, "stages_json", None) or []:
+            if key == "artifacts":
+                artifacts = stage.get("artifacts")
+                if artifacts is None and stage.get("artifact") is not None:
+                    artifacts = [stage["artifact"]]
+                values.extend(item for item in artifacts or [] if isinstance(item, dict))
+            elif isinstance(stage.get("calibration"), dict):
+                values.append(stage["calibration"])
+        return values
+
+    async def get_runtime_artifact(
+        self, camera: CrystalCamera, model_version_id: str
+    ) -> tuple[Any, bytes]:
+        """Deliver only an approved artifact referenced by the active recipe."""
+
+        context = await self._active_recipe(camera, required=True)
+        allowed = {context.model_version.id}
+        allowed.update(
+            artifact.get("model_version_id")
+            for artifact in self._runtime_stage_values(context, "artifacts")
+            if artifact.get("model_version_id")
+        )
+        if model_version_id not in allowed:
+            raise HTTPException(status_code=403, detail="Artifact is not in the active recipe.")
+        loaded = await self._load_model(model_version_id, required=True)
+        version, _model = loaded
+        content = await load_model_artifact(version.storage_key)
+        return version, content
+
+    async def get_runtime_calibration(self, camera: CrystalCamera, calibration_id: str):
+        """Deliver an approved calibration referenced by the active recipe."""
+
+        context = await self._active_recipe(camera, required=True)
+        allowed = {
+            value.get("calibration_version_id") or value.get("id")
+            for value in self._runtime_stage_values(context, "calibration")
+        }
+        if calibration_id not in allowed:
+            raise HTTPException(status_code=403, detail="Calibration is not in the active recipe.")
+        return await calibration_service.get_approved_calibration_record(
+            self.db, calibration_id=calibration_id
+        )
+
     async def get_health(self, camera: CrystalCamera) -> CameraHealthResponse:
         metrics = dict(camera.health_json or {})
         last_heartbeat = camera.last_heartbeat_at
@@ -664,7 +734,9 @@ class CameraService:
                 seconds=getattr(settings, "CRYSTAL_CAMERA_HEALTH_STALE_SECONDS", 120)
             )
             stale = _as_utc(last_heartbeat) < stale_before
-        get_latest_event = getattr(self.repo, "get_latest_event", None)
+        get_latest_event: Callable[[str], Awaitable[CrystalCameraEvent | None]] | None = getattr(
+            self.repo, "get_latest_event", None
+        )
         latest_event = await get_latest_event(camera.id) if callable(get_latest_event) else None
         latest_result = (
             RuntimeEventResult.model_validate(latest_event.result_json)
@@ -673,13 +745,30 @@ class CameraService:
         )
         return CameraHealthResponse(
             camera_id=camera.id,
-            status=str(metrics.get("status") or camera.status),
+            status=CameraStatus.OFFLINE.value
+            if stale
+            else str(metrics.get("status") or camera.status),
             last_heartbeat_at=last_heartbeat,
             metrics=metrics,
             stale=stale,
             latest_frame_number=latest_event.frame_number if latest_event is not None else None,
             latest_result=latest_result,
         )
+
+    async def _discard_unreferenced_preview(self, key: str | None) -> None:
+        if key is None:
+            return
+        referenced = await self.db.scalar(
+            select(CrystalInspection.id)
+            .where(
+                CrystalInspection.workspace_id == CRYSTAL_WORKSPACE_ID,
+                CrystalInspection.image_storage_key == key,
+                CrystalInspection.evidence_deleted_at.is_(None),
+            )
+            .limit(1)
+        )
+        if referenced is None:
+            await _storage_delete(self.storage, key)
 
     async def get_preview(self, camera: CrystalCamera) -> bytes:
         if not camera.preview_storage_key:
@@ -690,18 +779,19 @@ class CameraService:
         self, _camera: CrystalCamera, event: RuntimeEventRequest, inspection: Any
     ) -> _EventContext:
         context = _EventContext()
-        if event.model_version_id is not None:
-            context.model_version, context.model = await self._load_model(
-                event.model_version_id, required=True
-            )
-        elif inspection is not None:
-            context.model_version, context.model = await self._load_model(
-                inspection.model_version_id, required=True
-            )
+        model_id = event.model_version_id or (
+            inspection.model_version_id if inspection is not None else None
+        )
+        if model_id is not None:
+            loaded_model = await self._load_model(model_id, required=True)
+            if loaded_model is None:
+                raise HTTPException(status_code=409, detail="Model version is unavailable.")
+            context.model_version, context.model = loaded_model
         if event.recipe_version_id is not None:
-            context.recipe_version, context.recipe = await self._load_recipe(
-                event.recipe_version_id, required=True
-            )
+            loaded_recipe = await self._load_recipe(event.recipe_version_id, required=True)
+            if loaded_recipe is None:
+                raise HTTPException(status_code=409, detail="Recipe version is unavailable.")
+            context.recipe_version, context.recipe = loaded_recipe
         return context
 
     async def _fill_active_event_context(
@@ -756,7 +846,7 @@ class CameraService:
         if (
             event.recipe_version_id is not None
             and inspection.recipe_version_id is not None
-            and inspection.recipe_version_id != recipe_version.id
+            and (recipe_version is None or inspection.recipe_version_id != recipe_version.id)
         ):
             raise HTTPException(status_code=409, detail="Inspection recipe identity mismatch.")
 
@@ -766,7 +856,26 @@ class CameraService:
         event: RuntimeEventRequest,
         inspection: Any,
     ) -> tuple[Any, Any, Any, Any, Any]:
-        context = await self._load_explicit_event_context(camera, event, inspection)
+        if inspection is None:
+            active = await self._active_recipe(camera, required=True)
+            if active is None:
+                raise HTTPException(status_code=409, detail="Camera has no active deployment.")
+            if event.model_version_id not in {
+                None,
+                active.model_version.id,
+            } or event.recipe_version_id not in {None, active.recipe_version.id}:
+                raise HTTPException(
+                    status_code=403, detail="Event does not match the camera's active deployment."
+                )
+            context = _EventContext(
+                model_version=active.model_version,
+                model=active.model,
+                recipe_version=active.recipe_version,
+                recipe=active.recipe,
+                deployment=active.deployment,
+            )
+        else:
+            context = await self._load_explicit_event_context(camera, event, inspection)
         await self._fill_active_event_context(camera, inspection, context)
         await self._find_missing_event_model(camera, event, context)
         self._validate_event_context(camera, event, inspection, context)
@@ -779,18 +888,29 @@ class CameraService:
         )
 
     async def _load_event_inspection(
-        self, _camera: CrystalCamera, event: RuntimeEventRequest
+        self, camera: CrystalCamera, event: RuntimeEventRequest
     ) -> Any:
         if event.inspection_id is None:
             return None
-        inspection = await self.inspection_repo.get_by_id(event.inspection_id)
+        inspection = await self.inspection_repo.get_for_station(
+            event.inspection_id, camera.station_id
+        )
         if inspection is None:
             raise HTTPException(status_code=404, detail="Inspection not found.")
+        owner = (inspection.runtime_metadata_json or {}).get("camera_id")
+        if inspection.station_id != camera.station_id or (owner is not None and owner != camera.id):
+            raise HTTPException(
+                status_code=403, detail="Inspection does not belong to this camera station."
+            )
         if inspection.execution_status in {
             ExecutionStatus.COMPLETED.value,
             ExecutionStatus.FAILED.value,
         }:
             raise HTTPException(status_code=409, detail="Inspection already has a terminal result.")
+        if inspection.execution_status != ExecutionStatus.QUEUED.value:
+            raise HTTPException(
+                status_code=409, detail="Inspection was already claimed for execution."
+            )
         return inspection
 
     @staticmethod
@@ -802,14 +922,13 @@ class CameraService:
         preview_content: bytes | None,
         now: datetime,
     ) -> None:
-        if preview_key is not None and preview_content is not None:
+        captured = _as_utc(event.acquired_at)
+        fresh = camera.preview_updated_at is None or captured >= _as_utc(camera.preview_updated_at)
+        if preview_key is not None and preview_content is not None and fresh:
             camera.preview_storage_key = preview_key
             camera.preview_checksum = hashlib.sha256(preview_content).hexdigest()
             camera.preview_content_type = "image/jpeg"
-            camera.preview_updated_at = now
-        camera.last_heartbeat_at = now
-        camera.status = _camera_status_from_runtime(event.health.status)
-        camera.health_json = event.health.model_dump(mode="json")
+            camera.preview_updated_at = captured
         camera.updated_at = now
 
     @staticmethod
@@ -868,6 +987,15 @@ class CameraService:
     async def _save_runtime_result(self, inspection: Any, event: RuntimeEventRequest) -> None:
         values = _result_values(event)
         decision = values["decision"]
+        if decision != InspectionDecision.ERROR:
+            evaluation = event.result.rule_evaluation
+            expected = [rule["rule_type"] for rule in inspection.rules_json or []]
+            actual = [rule.rule_type for rule in evaluation.results] if evaluation else []
+            if expected != actual:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Runtime rule outcomes do not match the inspection recipe.",
+                )
         await self.inspection_repo.save_result(
             inspection=inspection,
             decision=decision.value,
@@ -875,6 +1003,8 @@ class CameraService:
             rule_results_json=values["rule_results_json"],
             inference_latency_ms=values["inference_latency_ms"],
             end_to_end_latency_ms=values["end_to_end_latency_ms"],
+            stage_results_json=values["stage_results_json"],
+            lineage_json=values["lineage_json"],
         )
         if decision == InspectionDecision.ERROR:
             await self.inspection_repo.mark_failed(
@@ -944,27 +1074,71 @@ class CameraService:
             raise
         return preview_key
 
+    async def _discard_event_uploads(
+        self, preview_key: str | None, evidence_key: str | None
+    ) -> None:
+        await _storage_delete(self.storage, preview_key)
+        if evidence_key is not None:
+            await discard_runtime_evidence(self.storage, evidence_key)
+
+    async def _refresh_event_camera(
+        self, camera_id: str, token_hash: str | None, station_id: str
+    ) -> CrystalCamera:
+        camera = await self.db.scalar(
+            workspace_select(CrystalCamera)
+            .where(CrystalCamera.id == camera_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if camera is None or camera.token_hash != token_hash:
+            raise HTTPException(
+                status_code=401, detail="Runtime identity changed during ingestion."
+            )
+        if camera.status == CameraStatus.INACTIVE.value or camera.station_id != station_id:
+            raise HTTPException(
+                status_code=409, detail="Camera assignment changed during ingestion."
+            )
+        return camera
+
+    async def _finish_preview(
+        self, camera: CrystalCamera, new_key: str | None, old_key: str | None
+    ) -> None:
+        if new_key is None:
+            return
+        obsolete = old_key if camera.preview_storage_key == new_key else new_key
+        if obsolete != camera.preview_storage_key:
+            await self._discard_unreferenced_preview(obsolete)
+
     async def ingest_event(
         self, camera: CrystalCamera, event: RuntimeEventRequest
     ) -> RuntimeEventResponse:
+        camera_id, token_hash, station_id = camera.id, camera.token_hash, camera.station_id
         payload_hash = event_payload_hash(event)
-        existing = await self.repo.get_event(camera.id, event.event_id, for_update=True)
+        existing = await self.repo.get_event(camera_id, event.event_id, for_update=True)
         duplicate = self._duplicate_event_response(existing, payload_hash)
         if duplicate is not None:
             _observe_camera_health(camera, dict(camera.health_json or {}), event_status="duplicate")
             return duplicate
 
         preview_content = self._decode_event_preview(event)
-        (
-            inspection,
-            model_version,
-            recipe_version,
-            deployment,
-        ) = await self._prepare_event_inspection(camera, event, preview_content)
         preview_key = None
-        old_preview_key = camera.preview_storage_key
+        evidence_key = None
+        old_preview_key = None
         try:
+            (
+                inspection,
+                model_version,
+                recipe_version,
+                deployment,
+            ) = await self._prepare_event_inspection(camera, event, preview_content)
             preview_key = await self._store_event_preview(camera, preview_content)
+            if inspection is None and preview_content is not None and model_version is not None:
+                evidence_key = await store_runtime_evidence(self.storage, preview_content)
+            # Do not hold the event's camera foreign-key lock during storage I/O.
+            # The unique constraint still serializes competing event identities.
+            event_entity = self._camera_event_entity(camera, event, None, payload_hash)
+            self.db.add(event_entity)
+            await self.db.flush()
             if inspection is None and preview_content is not None and model_version is not None:
                 inspection = await self._create_runtime_inspection(
                     camera,
@@ -972,12 +1146,14 @@ class CameraService:
                     model_version=model_version,
                     recipe_version=recipe_version,
                     deployment=deployment,
-                    preview_key=preview_key,
+                    preview_key=evidence_key,
                     preview_content=preview_content,
                 )
             if inspection is not None:
                 await self._save_runtime_result(inspection, event)
 
+            camera = await self._refresh_event_camera(camera_id, token_hash, station_id)
+            old_preview_key = camera.preview_storage_key
             previous_metrics = dict(camera.health_json or {})
             now = datetime.now(UTC)
             self._update_camera_for_event(
@@ -987,15 +1163,14 @@ class CameraService:
                 preview_content=preview_content,
                 now=now,
             )
-            self.db.add(self._camera_event_entity(camera, event, inspection, payload_hash))
+            event_entity.inspection_id = inspection.id if inspection is not None else None
             await self.db.flush()
             await self.db.commit()
             _observe_camera_health(camera, previous_metrics, event_status="accepted")
         except IntegrityError as exc:
             await self.db.rollback()
-            if preview_key is not None:
-                await _storage_delete(self.storage, preview_key)
-            existing = await self.repo.get_event(camera.id, event.event_id)
+            await self._discard_event_uploads(preview_key, evidence_key)
+            existing = await self.repo.get_event(camera_id, event.event_id)
             if existing is not None and hmac.compare_digest(existing.payload_hash, payload_hash):
                 return RuntimeEventResponse(
                     status="duplicate", inspection_id=existing.inspection_id
@@ -1005,12 +1180,10 @@ class CameraService:
             ) from exc
         except Exception:
             await self.db.rollback()
-            if preview_key is not None:
-                await _storage_delete(self.storage, preview_key)
+            await self._discard_event_uploads(preview_key, evidence_key)
             raise
 
-        if preview_key is not None and old_preview_key != preview_key:
-            await _storage_delete(self.storage, old_preview_key)
+        await self._finish_preview(camera, preview_key, old_preview_key)
         return RuntimeEventResponse(
             status="accepted", inspection_id=inspection.id if inspection is not None else None
         )

@@ -277,6 +277,7 @@ class Settings(BaseSettings):
     CRYSTAL_OVERVIEW_PROJECT_LIMIT: int = Field(default=100, ge=1, le=500)
     CRYSTAL_RUNTIME_COMMAND: str = "crystal-runtime"
     CRYSTAL_RUNTIME_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0, le=300)
+    CRYSTAL_MODEL_VALIDATION_LEASE_SECONDS: int = Field(default=60, ge=30, le=3600)
     CRYSTAL_INSPECTION_LEASE_SECONDS: int = Field(default=300, ge=30, le=3600)
     CRYSTAL_INSPECTION_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=5, le=300)
     CRYSTAL_ALLOW_MOCK_INFERENCE: bool = False

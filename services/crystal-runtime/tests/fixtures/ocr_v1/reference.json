@@ -1,0 +1,20 @@
+{
+  "fixture_version": "ocr-gold-v1",
+  "engine": "tesseract",
+  "language": "eng",
+  "images": {
+    "gold.png": {
+      "sha256": "c43f2afe00f2ac4bf78f942b623994f11bd40b16c7cb45772ca386b0921fac77",
+      "expected_text": "SN-123",
+      "minimum_confidence": 0.5
+    },
+    "blank.png": {
+      "sha256": "5ed64f330dc08f29bf08f15e56a231b496eef4358cdffb2df5c58ced6a1777bd",
+      "expected_text": ""
+    },
+    "corrupt.png": {
+      "sha256": "5464533c9647b67eb320c40ccc5959537c09102ae75388f6a7675b433e745c9d",
+      "expected_error": true
+    }
+  }
+}

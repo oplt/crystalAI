@@ -227,7 +227,7 @@ def test_publish_failure_does_not_publish_a_different_error_envelope() -> None:
         pipeline.close()
 
 
-def test_active_recipe_updates_model_identity_and_preprocessing() -> None:
+def test_active_recipe_cannot_relabel_an_unloaded_model() -> None:
     contracts = importlib.import_module("crystal_runtime.contracts")
     pipeline = _pipeline(FiniteSource([]))
     recipe = contracts.ActiveRecipe(
@@ -245,10 +245,12 @@ def test_active_recipe_updates_model_identity_and_preprocessing() -> None:
         preprocessing={"input_width": 32, "input_height": 32},
     )
     try:
-        pipeline.set_recipe(recipe)
-        assert pipeline._config.model_metadata.model_id == "model-from-recipe"
-        assert pipeline._config.model_metadata.model_version == "v2"
-        assert pipeline._config.model_metadata.input_width == 32
-        assert len(pipeline._rules) == 1
+        from crystal_runtime.exceptions import InferenceError
+
+        original = pipeline._config.model_metadata.model_dump()
+        with pytest.raises(InferenceError, match="artifact reload"):
+            pipeline.set_recipe(recipe)
+        assert pipeline._config.model_metadata.model_dump() == original
+        assert pipeline._recipe is None
     finally:
         pipeline.close()

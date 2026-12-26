@@ -5,7 +5,6 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +19,8 @@ from backend.modules.crystal.datasets.models import (
     DatasetVersionStatus,
 )
 from backend.modules.crystal.permissions import authorize_crystal_operator
+from backend.modules.crystal.relations import require_inspection
+from backend.modules.crystal.repository import workspace_get, workspace_select
 
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 
@@ -43,7 +44,7 @@ async def _put(storage_key: str, content: bytes, content_type: str) -> None:
 
 async def list_datasets(db: AsyncSession, *, user_id: str) -> list[CrystalDataset]:
     await authorize_crystal_operator(db, user_id)
-    stmt = select(CrystalDataset).order_by(CrystalDataset.created_at.desc())
+    stmt = workspace_select(CrystalDataset).order_by(CrystalDataset.created_at.desc())
     return list((await db.execute(stmt)).scalars().all())
 
 
@@ -76,16 +77,14 @@ async def create_dataset(
         return entity
     except IntegrityError as exc:
         await db.rollback()
-        raise HTTPException(
-            status_code=409, detail=f"Dataset '{name}' already exists."
-        ) from exc
+        raise HTTPException(status_code=409, detail=f"Dataset '{name}' already exists.") from exc
 
 
 async def get_dataset(db: AsyncSession, *, user_id: str, dataset_id: str) -> CrystalDataset:
-    entity = await db.get(CrystalDataset, dataset_id)
+    await authorize_crystal_operator(db, user_id)
+    entity = await workspace_get(db, CrystalDataset, dataset_id)
     if entity is None:
         raise HTTPException(status_code=404, detail="Dataset not found.")
-    await authorize_crystal_operator(db, user_id)
     return entity
 
 
@@ -94,7 +93,7 @@ async def list_classes(
 ) -> list[CrystalDatasetClass]:
     await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
     result = await db.execute(
-        select(CrystalDatasetClass)
+        workspace_select(CrystalDatasetClass)
         .where(CrystalDatasetClass.dataset_id == dataset_id)
         .order_by(CrystalDatasetClass.class_id)
     )
@@ -104,8 +103,8 @@ async def list_classes(
 async def add_class(
     db: AsyncSession, *, user_id: str, dataset_id: str, class_id: int, name: str, color: str | None
 ) -> CrystalDatasetClass:
-    await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
     await authorize_crystal_operator(db, user_id, editor=True)
+    await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
     entity = CrystalDatasetClass(dataset_id=dataset_id, class_id=class_id, name=name, color=color)
     db.add(entity)
     try:
@@ -131,7 +130,7 @@ async def list_items(
 ) -> list[CrystalDatasetItem]:
     await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
     result = await db.execute(
-        select(CrystalDatasetItem)
+        workspace_select(CrystalDatasetItem)
         .where(CrystalDatasetItem.dataset_id == dataset_id)
         .order_by(CrystalDatasetItem.created_at.desc())
     )
@@ -150,20 +149,42 @@ async def add_item(  # noqa: PLR0913
     sequence_key: str | None,
     inspection_id: str | None,
 ) -> CrystalDatasetItem:
-    await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
     await authorize_crystal_operator(db, user_id, editor=True)
+    await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
+    await require_inspection(db, inspection_id)
     suffix = Path(filename).suffix.lower()
     if suffix not in ALLOWED_IMAGE_EXTENSIONS or not content:
         raise HTTPException(
             status_code=400, detail="Dataset items require a supported, non-empty image."
         )
+    for annotation in annotations:
+        if not isinstance(annotation, dict):
+            raise HTTPException(status_code=400, detail="Dataset annotations must be objects.")
+        if set(("class_id", "x", "y", "width", "height")) - set(annotation):
+            raise HTTPException(
+                status_code=400, detail="Dataset annotation is missing required fields."
+            )
+        if not all(isinstance(annotation[k], (int, float)) for k in ("x", "y", "width", "height")):
+            raise HTTPException(
+                status_code=400, detail="Dataset annotation bounds must be numeric."
+            )
+        if not (
+            0 <= annotation["x"] <= 1
+            and 0 <= annotation["y"] <= 1
+            and 0 < annotation["width"] <= 1
+            and 0 < annotation["height"] <= 1
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Dataset annotation bounds are outside normalized YOLO limits.",
+            )
     class_ids = {
         row.class_id for row in await list_classes(db, user_id=user_id, dataset_id=dataset_id)
     }
     for annotation in annotations:
         if annotation["class_id"] not in class_ids:
             raise HTTPException(
-                status_code=400, detail=f"Unknown dataset class ID: {annotation['class_id']}"
+                status_code=400, detail=f"Invalid class ID in annotation: {annotation['class_id']}"
             )
     checksum = hashlib.sha256(content).hexdigest()
     storage_key = f"crystal/datasets/{dataset_id}/{uuid4()}{suffix}"
@@ -198,7 +219,7 @@ async def list_versions(
 ) -> list[CrystalDatasetVersion]:
     await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
     result = await db.execute(
-        select(CrystalDatasetVersion)
+        workspace_select(CrystalDatasetVersion)
         .where(CrystalDatasetVersion.dataset_id == dataset_id)
         .order_by(CrystalDatasetVersion.created_at.desc())
     )
@@ -223,7 +244,7 @@ def _split_for_key(
     return "test"
 
 
-async def create_version(  # noqa: PLR0913, C901
+async def create_version(  # noqa: PLR0913, C901, PLR0912
     db: AsyncSession,
     *,
     user_id: str,
@@ -234,8 +255,8 @@ async def create_version(  # noqa: PLR0913, C901
     test_ratio: float,
     seed: int,
 ) -> CrystalDatasetVersion:
-    await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
     await authorize_crystal_operator(db, user_id, editor=True)
+    await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
     if abs(train_ratio + validation_ratio + test_ratio - 1.0) > RATIO_TOLERANCE:
         raise HTTPException(
             status_code=400, detail="Train, validation and test ratios must sum to 1."
@@ -253,10 +274,11 @@ async def create_version(  # noqa: PLR0913, C901
                 status_code=400, detail="Only YOLO-format annotations are supported."
             )
         for annotation in item.annotations_json:
-            if annotation.get("class_id") not in {c.class_id for c in classes}:
+            if not isinstance(annotation, dict):
+                raise HTTPException(status_code=400, detail="Dataset annotations must be objects.")
+            if set(("class_id", "x", "y", "width", "height")) - set(annotation):
                 raise HTTPException(
-                    status_code=400,
-                    detail="The dataset contains an annotation for an unknown class.",
+                    status_code=400, detail="Dataset annotation is missing required fields."
                 )
 
     group_keys: dict[str, str] = {}
@@ -270,6 +292,29 @@ async def create_version(  # noqa: PLR0913, C901
         item.split = split
         counts[split] += 1
 
+    if any(counts[split] == 0 for split in ("train", "validation", "test")):
+        raise HTTPException(
+            status_code=400,
+            detail="Dataset version requires non-empty train, validation and test partitions.",
+        )
+
+    manifest_items = []
+    for item in items:
+        split = group_keys[item.sequence_key or item.checksum]
+        manifest_items.append(
+            {
+                "item_id": item.id,
+                "storage_key": item.storage_key,
+                "checksum": item.checksum,
+                "content_type": item.content_type,
+                "size_bytes": item.size_bytes,
+                "sequence_key": item.sequence_key,
+                "split": split,
+                "annotations": item.annotations_json,
+                "annotation_format": item.annotation_format,
+            }
+        )
+
     manifest = {
         "format": "yolo",
         "seed": seed,
@@ -277,6 +322,7 @@ async def create_version(  # noqa: PLR0913, C901
         "classes": [{"id": c.class_id, "name": c.name} for c in classes],
         "splits": {key: split for key, split in group_keys.items()},
         "item_count": len(items),
+        "items": manifest_items,
     }
     manifest_bytes = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
     checksum = hashlib.sha256(manifest_bytes).hexdigest()
@@ -313,11 +359,10 @@ async def create_version(  # noqa: PLR0913, C901
 async def publish_version(
     db: AsyncSession, *, user_id: str, version_id: str
 ) -> CrystalDatasetVersion:
-    entity = await db.get(CrystalDatasetVersion, version_id)
+    await authorize_crystal_operator(db, user_id, editor=True)
+    entity = await workspace_get(db, CrystalDatasetVersion, version_id)
     if entity is None:
         raise HTTPException(status_code=404, detail="Dataset version not found.")
-    await get_dataset(db, user_id=user_id, dataset_id=entity.dataset_id)
-    await authorize_crystal_operator(db, user_id, editor=True)
     entity.status = DatasetVersionStatus.PUBLISHED.value
     entity.published_by_id = user_id
     entity.published_at = datetime.now(UTC)

@@ -1,6 +1,37 @@
 {
   "components": {
     "schemas": {
+      "AdminPermissionsUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "crystal_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "owner",
+                  "editor",
+                  "viewer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crystal Role"
+          },
+          "is_admin": {
+            "title": "Is Admin",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_admin",
+          "crystal_role"
+        ],
+        "title": "AdminPermissionsUpdate",
+        "type": "object"
+      },
       "AdminUserListResponse": {
         "properties": {
           "items": {
@@ -38,6 +69,22 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "crystal_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "owner",
+                  "editor",
+                  "viewer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crystal Role"
           },
           "email": {
             "format": "email",
@@ -797,6 +844,329 @@
           "file"
         ],
         "title": "Body_upload_model_version_api_v1_crystal_models__model_id__versions_post",
+        "type": "object"
+      },
+      "CalibrationApproval": {
+        "additionalProperties": false,
+        "description": "Approval decision; approver identity comes from authentication.",
+        "properties": {
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "status": {
+            "default": "approved",
+            "enum": [
+              "approved",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "CalibrationApproval",
+        "type": "object"
+      },
+      "CalibrationCreate": {
+        "additionalProperties": false,
+        "description": "Immutable calibration content supplied by an operator.",
+        "properties": {
+          "camera_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Id"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/CalibrationGeometry"
+          },
+          "lens_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lens Id"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "station_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Station Id",
+            "type": "string"
+          },
+          "uncertainty": {
+            "$ref": "#/components/schemas/CalibrationUncertainty"
+          },
+          "version": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "station_id",
+          "geometry",
+          "uncertainty"
+        ],
+        "title": "CalibrationCreate",
+        "type": "object"
+      },
+      "CalibrationGeometry": {
+        "additionalProperties": false,
+        "description": "Pinhole-camera geometry needed for calibrated planar measurements.",
+        "properties": {
+          "distortion_coefficients": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 14,
+            "title": "Distortion Coefficients",
+            "type": "array"
+          },
+          "focal_length_mm": {
+            "exclusiveMinimum": 0.0,
+            "title": "Focal Length Mm",
+            "type": "number"
+          },
+          "image_height_px": {
+            "exclusiveMinimum": 0.0,
+            "title": "Image Height Px",
+            "type": "integer"
+          },
+          "image_width_px": {
+            "exclusiveMinimum": 0.0,
+            "title": "Image Width Px",
+            "type": "integer"
+          },
+          "pixel_size_mm": {
+            "exclusiveMinimum": 0.0,
+            "title": "Pixel Size Mm",
+            "type": "number"
+          },
+          "principal_point_px": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Principal Point Px",
+            "type": "array"
+          },
+          "working_distance_mm": {
+            "exclusiveMinimum": 0.0,
+            "title": "Working Distance Mm",
+            "type": "number"
+          }
+        },
+        "required": [
+          "focal_length_mm",
+          "pixel_size_mm",
+          "working_distance_mm",
+          "principal_point_px",
+          "image_width_px",
+          "image_height_px"
+        ],
+        "title": "CalibrationGeometry",
+        "type": "object"
+      },
+      "CalibrationRead": {
+        "additionalProperties": false,
+        "description": "Public calibration version and its integrity lineage.",
+        "properties": {
+          "approval_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Notes"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By Id"
+          },
+          "camera_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Id"
+          },
+          "checksum": {
+            "title": "Checksum",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_id": {
+            "title": "Created By Id",
+            "type": "string"
+          },
+          "geometry": {
+            "additionalProperties": true,
+            "title": "Geometry",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "lens_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lens Id"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "station_id": {
+            "title": "Station Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "uncertainty": {
+            "additionalProperties": true,
+            "title": "Uncertainty",
+            "type": "object"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "station_id",
+          "geometry",
+          "uncertainty",
+          "status",
+          "checksum",
+          "created_by_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "CalibrationRead",
+        "type": "object"
+      },
+      "CalibrationUncertainty": {
+        "additionalProperties": false,
+        "description": "Calibration uncertainty budget; values are propagated by measurement.",
+        "properties": {
+          "angular_deg": {
+            "minimum": 0.0,
+            "title": "Angular Deg",
+            "type": "number"
+          },
+          "coverage_probability": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Coverage Probability",
+            "type": "number"
+          },
+          "scale_factor": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Scale Factor",
+            "type": "number"
+          },
+          "translation_mm": {
+            "minimum": 0.0,
+            "title": "Translation Mm",
+            "type": "number"
+          }
+        },
+        "required": [
+          "scale_factor",
+          "translation_mm",
+          "angular_deg",
+          "coverage_probability"
+        ],
+        "title": "CalibrationUncertainty",
         "type": "object"
       },
       "CameraCreate": {
@@ -2971,6 +3341,28 @@
       "InspectionResultResponse": {
         "description": "persisted inference output and rule results.",
         "properties": {
+          "calibration_checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Checksum"
+          },
+          "calibration_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Version Id"
+          },
           "decision": {
             "$ref": "#/components/schemas/InspectionDecision"
           },
@@ -3007,11 +3399,46 @@
             "title": "Inspection Id",
             "type": "string"
           },
+          "lineage": {
+            "additionalProperties": true,
+            "title": "Lineage",
+            "type": "object"
+          },
+          "model_checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Checksum"
+          },
+          "model_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version Id"
+          },
           "rule_results": {
             "items": {
               "$ref": "#/components/schemas/RuleResultContract"
             },
             "title": "Rule Results",
+            "type": "array"
+          },
+          "stage_results": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Stage Results",
             "type": "array"
           }
         },
@@ -3687,6 +4114,20 @@
         "title": "ObservabilityToolLink",
         "type": "object"
       },
+      "OrganizationActiveUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_active"
+        ],
+        "title": "OrganizationActiveUpdate",
+        "type": "object"
+      },
       "OrganizationCreate": {
         "additionalProperties": false,
         "properties": {
@@ -3736,6 +4177,11 @@
       },
       "OrganizationMemberResponse": {
         "properties": {
+          "active": {
+            "default": true,
+            "title": "Active",
+            "type": "boolean"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -3804,6 +4250,10 @@
             "title": "Id",
             "type": "string"
           },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -3832,7 +4282,8 @@
           "name",
           "slug",
           "processing_policy",
-          "created_at"
+          "created_at",
+          "is_active"
         ],
         "title": "OrganizationResponse",
         "type": "object"
@@ -4538,7 +4989,11 @@
               "object_absence",
               "object_count",
               "confidence_threshold",
-              "max_defects"
+              "max_defects",
+              "anomaly_threshold",
+              "mask_area_limit",
+              "dimension_tolerance",
+              "text_validation"
             ],
             "title": "Rule Type",
             "type": "string"
@@ -4875,6 +5330,11 @@
             ],
             "title": "Latency"
           },
+          "lineage": {
+            "additionalProperties": true,
+            "title": "Lineage",
+            "type": "object"
+          },
           "model_id": {
             "maxLength": 128,
             "minLength": 1,
@@ -4896,6 +5356,15 @@
                 "type": "null"
               }
             ]
+          },
+          "stage_results": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "maxItems": 20,
+            "title": "Stage Results",
+            "type": "array"
           }
         },
         "required": [
@@ -5919,6 +6388,19 @@
             "title": "Epochs",
             "type": "integer"
           },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key"
+          },
           "image_size": {
             "default": 640,
             "maximum": 4096.0,
@@ -5932,6 +6414,13 @@
             "maximum": 1.0,
             "title": "Learning Rate",
             "type": "number"
+          },
+          "max_items": {
+            "default": 10000,
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Max Items",
+            "type": "integer"
           },
           "model_id": {
             "anyOf": [
@@ -5963,6 +6452,13 @@
             "maximum": 2147483647.0,
             "minimum": 0.0,
             "title": "Seed",
+            "type": "integer"
+          },
+          "timeout_seconds": {
+            "default": 1800,
+            "maximum": 86400.0,
+            "minimum": 60.0,
+            "title": "Timeout Seconds",
             "type": "integer"
           }
         },
@@ -6009,9 +6505,30 @@
             "title": "Current Epoch",
             "type": "integer"
           },
+          "dataset_checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Checksum"
+          },
+          "dataset_snapshot_json": {
+            "additionalProperties": true,
+            "title": "Dataset Snapshot Json",
+            "type": "object"
+          },
           "dataset_version_id": {
             "title": "Dataset Version Id",
             "type": "string"
+          },
+          "dependency_versions_json": {
+            "additionalProperties": true,
+            "title": "Dependency Versions Json",
+            "type": "object"
           },
           "error_message": {
             "anyOf": [
@@ -6023,6 +6540,11 @@
               }
             ],
             "title": "Error Message"
+          },
+          "evaluation_json": {
+            "additionalProperties": true,
+            "title": "Evaluation Json",
+            "type": "object"
           },
           "export_checksum": {
             "anyOf": [
@@ -6056,6 +6578,11 @@
             },
             "title": "Logs Json",
             "type": "array"
+          },
+          "max_items": {
+            "default": 10000,
+            "title": "Max Items",
+            "type": "integer"
           },
           "metrics_json": {
             "additionalProperties": true,
@@ -6101,6 +6628,11 @@
             "title": "Provider",
             "type": "string"
           },
+          "seed": {
+            "default": 42,
+            "title": "Seed",
+            "type": "integer"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -6116,6 +6648,11 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "timeout_seconds": {
+            "default": 1800,
+            "title": "Timeout Seconds",
+            "type": "integer"
           },
           "total_epochs": {
             "title": "Total Epochs",
@@ -6144,7 +6681,8 @@
           "created_by_id",
           "created_at",
           "started_at",
-          "completed_at"
+          "completed_at",
+          "dataset_checksum"
         ],
         "title": "TrainingJobResponse",
         "type": "object"
@@ -6930,6 +7468,90 @@
         ]
       }
     },
+    "/api/v1/admin/users/{user_id}/permissions": {
+      "patch": {
+        "operationId": "update_permissions_api_v1_admin_users__user_id__permissions_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPermissionsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Permissions",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/users/{user_id}/status": {
       "patch": {
         "operationId": "update_user_status_api_v1_admin_users__user_id__status_patch",
@@ -7573,6 +8195,369 @@
         ]
       }
     },
+    "/api/v1/crystal/calibrations": {
+      "get": {
+        "operationId": "list_calibrations_api_v1_crystal_calibrations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "station_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 36,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Station Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "camera_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 36,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Camera Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lens_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lens Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CalibrationRead"
+                  },
+                  "title": "Response List Calibrations Api V1 Crystal Calibrations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Calibrations",
+        "tags": [
+          "crystal"
+        ]
+      },
+      "post": {
+        "operationId": "create_calibration_api_v1_crystal_calibrations_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalibrationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalibrationRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Calibration",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/calibrations/{calibration_id}": {
+      "get": {
+        "operationId": "get_calibration_api_v1_crystal_calibrations__calibration_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "calibration_id",
+            "required": true,
+            "schema": {
+              "title": "Calibration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalibrationRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Calibration",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/calibrations/{calibration_id}/review": {
+      "post": {
+        "operationId": "review_calibration_api_v1_crystal_calibrations__calibration_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "calibration_id",
+            "required": true,
+            "schema": {
+              "title": "Calibration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalibrationApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalibrationRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Calibration",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
     "/api/v1/crystal/cameras": {
       "get": {
         "operationId": "list_cameras_api_v1_crystal_cameras_get",
@@ -7733,6 +8718,120 @@
           }
         },
         "summary": "Create Camera",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/cameras/runtime/artifacts/{model_version_id}": {
+      "get": {
+        "operationId": "runtime_artifact_api_v1_crystal_cameras_runtime_artifacts__model_version_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_version_id",
+            "required": true,
+            "schema": {
+              "title": "Model Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runtime Artifact",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/cameras/runtime/calibrations/{calibration_id}": {
+      "get": {
+        "operationId": "runtime_calibration_api_v1_crystal_cameras_runtime_calibrations__calibration_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "calibration_id",
+            "required": true,
+            "schema": {
+              "title": "Calibration Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalibrationRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runtime Calibration",
         "tags": [
           "crystal"
         ]
@@ -15693,6 +16792,90 @@
           }
         },
         "summary": "Get Organization",
+        "tags": [
+          "organizations"
+        ]
+      }
+    },
+    "/api/v1/organizations/{organization_id}/active": {
+      "patch": {
+        "operationId": "update_organization_active_api_v1_organizations__organization_id__active_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "title": "Organization Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationActiveUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Organization Active",
         "tags": [
           "organizations"
         ]

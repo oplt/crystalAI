@@ -1,30 +1,51 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Database } from "lucide-react";
 import { crystalApi } from "@/api/crystal";
-import { EmptyState, LoadingState } from "@/components/Feedback";
-import { PageHeader, PageShell, Stack } from "@/components/PageLayout";
 import { SectionCard } from "@/components/Section";
-import { QueryBoundary } from "@/components/ui/QueryBoundary";
-import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
+import { queryKeys } from "@/lib/queryKeys";
+import { DatasetVersions } from "../configuration/DatasetVersions";
+import { OperationForm, RecordSelect, ResourceFields } from "../configuration/OperationForm";
+import { resourceSchema } from "../configuration/validation";
+import { ResourceBoundary, ResourceList, ResourcePage } from "../configuration/ResourceView";
 
 export default function CrystalDatasetsPage() {
+    const [selected, setSelected] = useState("");
     const datasets = useQuery({
-        queryKey: ["crystal", "datasets"],
+        queryKey: queryKeys.crystal.datasets,
         queryFn: ({ signal }) => crystalApi.listDatasets(undefined, signal),
     });
+    const activeId = datasets.data?.some((item) => item.id === selected) ? selected : (datasets.data?.[0]?.id ?? "");
     return (
-        <PageShell width="wide">
-            <Stack gap="lg">
-                <CrystalWorkspaceNav />
-                <PageHeader title="Datasets" description="Manage independent inspection datasets." icon={<Database aria-hidden="true" />} />
-                <QueryBoundary isLoading={datasets.isLoading} isError={datasets.isError} error={datasets.error} errorTitle="Datasets unavailable" onRetry={() => void datasets.refetch()} loadingFallback={<LoadingState label="Loading datasets" />}>
-                    {datasets.data?.length ? (
-                        <SectionCard title="Dataset catalog">
-                            {datasets.data.map((dataset) => <p key={dataset.id} className="text-sm">{dataset.name}</p>)}
-                        </SectionCard>
-                    ) : <EmptyState icon={<Database aria-hidden="true" />} title="No datasets" description="Create an inspection dataset." />}
-                </QueryBoundary>
-            </Stack>
-        </PageShell>
+        <ResourcePage
+            title="Datasets"
+            description="Collect inspection images, define classes and publish reproducible dataset snapshots."
+            icon={Database}
+        >
+            <ResourceBoundary query={datasets}>
+                <SectionCard title="Create dataset">
+                    <OperationForm
+                        schema={resourceSchema}
+                        mutationFn={crystalApi.createDataset}
+                        invalidate={[queryKeys.crystal.datasets]}
+                        label="Create dataset"
+                        onSuccess={(dataset) => setSelected(dataset.id)}
+                    >
+                        <ResourceFields />
+                    </OperationForm>
+                </SectionCard>
+                <SectionCard title="Dataset catalog">
+                    <ResourceList items={datasets.data ?? []} render={(dataset) => <p>{dataset.name}</p>} />
+                    <RecordSelect
+                        name="dataset"
+                        label="Dataset to configure"
+                        options={datasets.data ?? []}
+                        value={activeId}
+                        onChange={(event) => setSelected(event.target.value)}
+                    />
+                </SectionCard>
+                {activeId ? <DatasetVersions key={activeId} datasetId={activeId} /> : null}
+            </ResourceBoundary>
+        </ResourcePage>
     );
 }

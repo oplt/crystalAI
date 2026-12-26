@@ -1,5 +1,7 @@
-import numpy as np
+import pytest
+from pydantic import ValidationError
 
+from crystal_runtime.config import RuntimeConfig
 from crystal_runtime.contracts import BoundingBox, Detection
 from crystal_runtime.providers.advanced import (
     AnomalyDetectionProvider,
@@ -16,41 +18,23 @@ from crystal_runtime.rules.advanced import (
 from crystal_runtime.rules.base import InspectionRuleConfig
 
 
-def test_anomaly_provider_preprocess_infer_postprocess() -> None:
-    provider = AnomalyDetectionProvider()
-    tensor = provider.preprocess(np.full((8, 8, 3), 128, dtype=np.uint8))
-    output = provider.postprocess(provider.infer(tensor))
-
-    assert output["anomaly_score"] >= 0.0
-    assert len(output["heatmap"]) == 8
-
-
-def test_segmentation_provider_measures_area() -> None:
-    provider = InstanceSegmentationProvider()
-    mask = np.ones((4, 6), dtype=np.float32)
-    output = provider.postprocess({"mask": mask, "areas": np.asarray([24.0])})
-
-    assert output["area_px"] == 24.0
+@pytest.mark.parametrize(
+    "provider_type,name",
+    [
+        (AnomalyDetectionProvider, "anomaly"),
+        (InstanceSegmentationProvider, "segmentation"),
+        (DimensionalMeasurementProvider, "measurement"),
+        (OCRProvider, "ocr"),
+    ],
+)
+def test_advanced_provider_contract_names(provider_type, name: str) -> None:
+    assert provider_type.name == name
 
 
-def test_measurement_provider_calibration_and_postprocess() -> None:
-    provider = DimensionalMeasurementProvider()
-    gray, calibration = provider.preprocess(np.ones((20, 40, 3), dtype=np.uint8))
-    calibration["pixels_per_mm"] = 2.0
-    measurements = provider.postprocess(provider.infer(gray, calibration))
-
-    assert measurements["width_mm"] == 20.0
-    assert measurements["height_mm"] == 10.0
-    assert measurements["angle_deg"] == 0.0
-
-
-def test_ocr_provider_is_optional_and_bounded() -> None:
-    provider = OCRProvider()
-    readings = provider.postprocess(
-        provider.infer(provider.preprocess(np.zeros((32, 32, 3), dtype=np.uint8)))
-    )
-
-    assert readings == []
+@pytest.mark.parametrize("provider", ["anomaly", "segmentation", "measurement", "ocr"])
+def test_advanced_provider_cannot_be_selected_without_stage_manifest(provider: str) -> None:
+    with pytest.raises(ValidationError):
+        RuntimeConfig(provider=provider)
 
 
 def test_advanced_rules_evaluate_typed_outputs() -> None:
@@ -64,6 +48,7 @@ def test_advanced_rules_evaluate_typed_outputs() -> None:
         area_px=12.0,
         measurements={"width_mm": 10.1},
         text="SN-123",
+        text_confidence=0.99,
     )
     assert (
         AnomalyThresholdRule(

@@ -8,6 +8,16 @@ from backend.modules.crystal.inspections.schemas import InspectionRuleSchema
 MAX_TIMEOUT_MS = 300_000
 
 
+UNAVAILABLE_PROVIDERS = frozenset({"anomaly", "segmentation", "measurement", "ocr"})
+
+
+def validate_available_stages(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    for stage in stages:
+        if stage.get("provider") in UNAVAILABLE_PROVIDERS:
+            raise ValueError("Advanced vision provider not available for production inspection.")
+    return stages
+
+
 class RecipeCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     description: str | None = Field(default=None, max_length=2000)
@@ -39,6 +49,11 @@ class RecipeVersionCreate(BaseModel):
     timeout_settings: dict[str, Any] = Field(default_factory=dict)
     evidence_retention: dict[str, Any] = Field(default_factory=dict)
     stages: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
+
+    @field_validator("stages")
+    @classmethod
+    def available_stages(cls, value: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return validate_available_stages(value)
 
     @field_validator("timeout_settings")
     @classmethod

@@ -21,12 +21,25 @@ celery_app.conf.update(
         "backend.workers.tasks.run_crystal_training_task": {
             "queue": settings.CELERY_AI_BATCH_QUEUE
         },
+        "backend.workers.tasks.dispatch_crystal_training_outbox_task": {
+            "queue": settings.CELERY_MAINTENANCE_QUEUE
+        },
         "backend.workers.tasks.recover_*": {"queue": settings.CELERY_MAINTENANCE_QUEUE},
     },
     beat_schedule={
         "recover-crystal-inspections": {
             "task": "backend.workers.tasks.recover_crystal_inspections_task",
             "schedule": settings.CRYSTAL_INSPECTION_RECOVERY_INTERVAL_SECONDS,
+            "kwargs": {"limit": 100},
+        },
+        "recover-crystal-training": {
+            "task": "backend.workers.tasks.recover_crystal_training_task",
+            "schedule": 30.0,
+            "kwargs": {"limit": 100},
+        },
+        "dispatch-crystal-training-outbox": {
+            "task": "backend.workers.tasks.dispatch_crystal_training_outbox_task",
+            "schedule": 5.0,
             "kwargs": {"limit": 100},
         },
     },

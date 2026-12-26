@@ -16,6 +16,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.core.db.base import Base
+from backend.modules.crystal.models import WorkspaceScoped
 
 
 class CameraSourceType(StrEnum):
@@ -35,7 +36,7 @@ class CameraStatus(StrEnum):
     ERROR = "error"
 
 
-class CrystalCamera(Base):
+class CrystalCamera(WorkspaceScoped, Base):
     """Project-scoped camera and its latest runtime health/preview state."""
 
     __tablename__ = "crystal_cameras"
@@ -82,12 +83,19 @@ class CrystalCamera(Base):
     )
 
 
-class CrystalCameraEvent(Base):
+class CrystalCameraEvent(WorkspaceScoped, Base):
     """Idempotent runtime event and the inspection it produced or updated."""
 
     __tablename__ = "crystal_camera_events"
     __table_args__ = (
         UniqueConstraint("camera_id", "event_id", name="uq_crystal_camera_events_camera_event"),
+        Index(
+            "ix_crystal_camera_events_latest",
+            "camera_id",
+            "acquired_at",
+            "created_at",
+            "frame_number",
+        ),
         Index("ix_crystal_camera_events_camera_created", "camera_id", "created_at"),
         Index("ix_crystal_camera_events_inspection_id", "inspection_id"),
     )

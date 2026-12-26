@@ -1,5 +1,6 @@
 """Application services for Crystal inspection creation and execution."""
 
+import asyncio
 import contextlib
 import hashlib
 import logging
@@ -11,7 +12,6 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,10 +30,13 @@ from backend.modules.crystal.inspections.schemas import (
     RuntimeInferenceResponse,
     validate_rule_configuration,
 )
+from backend.modules.crystal.inspections.stages import build_stage_execution
 from backend.modules.crystal.model_registry import repository as registry_repository
 from backend.modules.crystal.model_registry.models import ModelVersionStatus
 from backend.modules.crystal.model_registry.schemas import parse_model_inference_metadata
 from backend.modules.crystal.permissions import authorize_crystal_operator
+from backend.modules.crystal.relations import validate_inspection_links
+from backend.modules.crystal.repository import workspace_select
 
 logger = logging.getLogger(__name__)
 
@@ -120,8 +123,12 @@ async def _storage_put(
         )
         return
     target = _local_path(storage_key)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(content)
+
+    def write() -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+
+    await asyncio.to_thread(write)
 
 
 async def _storage_get(storage: Any, storage_key: str) -> bytes:
@@ -137,7 +144,7 @@ async def _storage_get(storage: Any, storage_key: str) -> bytes:
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Inspection evidence or model artifact not found in storage.",
         )
-    return target.read_bytes()
+    return await asyncio.to_thread(target.read_bytes)
 
 
 def _normalize_idempotency_key(value: str | None) -> str | None:
@@ -157,7 +164,9 @@ def _normalize_idempotency_key(value: str | None) -> str | None:
 async def _storage_delete(storage: Any, storage_key: str) -> None:
     """Best-effort cleanup for an upload whose database insert did not commit."""
     _validate_storage_key(storage_key)
-    deleter = getattr(storage, "delete_object", None)
+    deleter = getattr(storage, "delete_object_or_raise", None) or getattr(
+        storage, "delete_object", None
+    )
     if deleter is not None:
         await deleter(storage_key)
         return
@@ -272,6 +281,23 @@ def validate_image_upload(
     )
 
 
+async def store_runtime_evidence(storage: Any, content: bytes) -> str:
+    """Store immutable camera evidence in the inspection storage namespace."""
+    key = f"crystal/inspections/{uuid4()}.jpg"
+    try:
+        await _storage_put(storage, key, content, content_type="image/jpeg")
+    except Exception:
+        with contextlib.suppress(Exception):
+            await _storage_delete(storage, key)
+        raise
+    return key
+
+
+async def discard_runtime_evidence(storage: Any, key: str) -> None:
+    with contextlib.suppress(Exception):
+        await _storage_delete(storage, key)
+
+
 async def _store_image(storage_key: str, content: bytes, content_type: str) -> None:
     await _storage_put(ObjectStorage(), storage_key, content, content_type=content_type)
 
@@ -360,19 +386,29 @@ def _validate_rule_evaluation(
     response: RuntimeInferenceResponse,
 ) -> None:
     """Reject missing, misordered, or decision-inconsistent rule outcomes."""
-    expected_types = [InspectionRuleSchema.model_validate(rule).rule_type for rule in request.rules]
+    if response.error_message:
+        raise runtime_contracts.RuntimeContractError(
+            "RUNTIME_CONTRACT_INVALID", "Runtime reported an error with a successful decision."
+        )
+    expected_rules = [InspectionRuleSchema.model_validate(rule) for rule in request.rules]
     results = response.rule_evaluation.results
-    if [result.rule_type for result in results] != expected_types:
+    if [result.rule_type for result in results] != [rule.rule_type for rule in expected_rules]:
         raise runtime_contracts.RuntimeContractError(
             "RUNTIME_CONTRACT_INVALID",
             "Runtime rule outcomes do not match the requested rules.",
         )
+    for rule, result in zip(expected_rules, results, strict=True):
+        if result.decision_on_fail != rule.decision_on_fail:
+            raise runtime_contracts.RuntimeContractError(
+                "RUNTIME_CONTRACT_INVALID",
+                "Runtime decision_on_fail does not match the requested rule.",
+            )
 
     expected_decision = InspectionDecision.PASS
-    for result in results:
+    for rule, result in zip(expected_rules, results, strict=True):
         if result.passed:
             continue
-        if result.decision_on_fail == "FAIL":
+        if rule.decision_on_fail == "FAIL":
             expected_decision = InspectionDecision.FAIL
             break
         expected_decision = InspectionDecision.REVIEW
@@ -402,6 +438,13 @@ async def create_inspection(  # noqa: PLR0913
 ) -> CrystalInspection:
     """Legacy functional creation API retained for existing callers."""
     await authorize_crystal_operator(db, user_id, editor=True)
+    await validate_inspection_links(
+        db,
+        model_version_id=model_version_id,
+        station_id=station_id,
+        recipe_version_id=recipe_version_id,
+        deployment_id=deployment_id,
+    )
     idempotency_key = _normalize_idempotency_key(idempotency_key)
     existing = await _legacy_existing_inspection(db, idempotency_key)
     if existing is not None:
@@ -482,16 +525,14 @@ async def create_inspection(  # noqa: PLR0913
 async def get_inspection(
     db: AsyncSession, *, user_id: str, inspection_id: str
 ) -> CrystalInspection:
+    await authorize_crystal_operator(db, user_id)
     entity = await repository.get_inspection(db, inspection_id)
     if entity is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Inspection not found.")
-    await authorize_crystal_operator(db, user_id)
     return entity
 
 
-async def list_inspections(
-    db: AsyncSession, *, user_id: str
-) -> list[CrystalInspection]:
+async def list_inspections(db: AsyncSession, *, user_id: str) -> list[CrystalInspection]:
     await authorize_crystal_operator(db, user_id)
     return await repository.list_inspections(db)
 
@@ -532,6 +573,8 @@ async def persist_runtime_result(
         rule_results_json=response.rule_outcomes,
         inference_latency_ms=response.inference_ms,
         end_to_end_latency_ms=response.total_ms,
+        stage_results_json=response.stage_results,
+        lineage_json=response.lineage,
     )
     await db.commit()
     try:
@@ -603,12 +646,12 @@ async def cleanup_expired_evidence(
     limit: int = 100,
 ) -> int:
     """Delete expired object-storage evidence while retaining inspection trace rows."""
+    await authorize_crystal_operator(db, user_id, editor=True)
     if retention_days < 1:
         raise HTTPException(status_code=422, detail="Retention days must be at least 1.")
-    await authorize_crystal_operator(db, user_id, editor=True)
     cutoff = datetime.now(UTC) - timedelta(days=retention_days)
     stmt = (
-        select(CrystalInspection)
+        workspace_select(CrystalInspection)
         .where(
             CrystalInspection.created_at <= cutoff,
             CrystalInspection.evidence_deleted_at.is_(None),
@@ -662,6 +705,13 @@ class InspectionService:
         industrial_sequence_id: str | None = None,
     ) -> CrystalInspection:
         await authorize_crystal_operator(self.db, user_id, editor=True)
+        await validate_inspection_links(
+            self.db,
+            model_version_id=model_version_id,
+            station_id=station_id,
+            recipe_version_id=recipe_version_id,
+            deployment_id=deployment_id,
+        )
         idempotency_key = _normalize_idempotency_key(idempotency_key)
         if idempotency_key:
             existing = await self.repo.get_by_idempotency_key(idempotency_key)
@@ -731,12 +781,12 @@ class InspectionService:
         return entity
 
     async def get_inspection(self, *, user_id: str, inspection_id: str) -> CrystalInspection:
+        await authorize_crystal_operator(self.db, user_id)
         entity = await self.repo.get_by_id(inspection_id)
         if entity is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Inspection not found."
             )
-        await authorize_crystal_operator(self.db, user_id)
         return entity
 
     async def get_evidence(
@@ -744,6 +794,8 @@ class InspectionService:
     ) -> tuple[CrystalInspection, bytes]:
         """Return authorized source evidence for browser visualization."""
         inspection = await self.get_inspection(user_id=user_id, inspection_id=inspection_id)
+        if getattr(inspection, "evidence_deleted_at", None) is not None:
+            raise HTTPException(status_code=404, detail="Inspection evidence has expired.")
         content = await _storage_get(self.storage, inspection.image_storage_key)
         return inspection, content
 
@@ -822,6 +874,23 @@ class InspectionService:
             await _queue_inspection_after_commit(inspection_id)
         return len(pending)
 
+    async def _execution_error(
+        self, inspection_id: str, attempt_count: int, error: runtime_contracts.RuntimeContractError
+    ) -> InspectionExecutionOutcome:
+        await self.db.rollback()
+        claimed = await self.repo.get_current_attempt(inspection_id, attempt_count)
+        if claimed is None:
+            return InspectionExecutionOutcome(inspection=await self.repo.get_by_id(inspection_id))
+        max_attempts = claimed.max_attempts or 3
+        if error.retryable and attempt_count < max_attempts:
+            delay = min(2.0 ** max(0, attempt_count - 1), 30.0)
+            await self.repo.mark_retry(claimed, error_code=error.code, error_message=str(error))
+            await self.db.commit()
+            return InspectionExecutionOutcome(inspection=claimed, retry_delay_seconds=delay)
+        await self.repo.mark_failed(claimed, error_code=error.code, error_message=str(error))
+        await self.db.commit()
+        return InspectionExecutionOutcome(inspection=claimed)
+
     async def execute_inspection(  # noqa: C901, PLR0912, PLR0911, PLR0915
         self, inspection_id: str
     ) -> InspectionExecutionOutcome:
@@ -837,6 +906,7 @@ class InspectionService:
         claimed = await self.repo.claim(inspection_id)
         if claimed is None:
             return InspectionExecutionOutcome(inspection=inspection)
+        attempt_count = claimed.attempt_count
         await self.db.commit()
 
         try:
@@ -858,6 +928,14 @@ class InspectionService:
                 await self.db.commit()
                 return InspectionExecutionOutcome(inspection=claimed)
 
+            if claimed.model_checksum and claimed.model_checksum != version.checksum:
+                raise runtime_contracts.RuntimeContractError(
+                    "MODEL_LINEAGE_MISMATCH", "Model checksum changed after inspection submission."
+                )
+            if claimed.model_storage_key and claimed.model_storage_key != version.storage_key:
+                raise runtime_contracts.RuntimeContractError(
+                    "MODEL_LINEAGE_MISMATCH", "Model artifact changed after inspection submission."
+                )
             image_bytes = await _storage_get(self.storage, claimed.image_storage_key)
             model_storage_key = version.storage_key or _value(claimed, "model_storage_key")
             model_bytes = await _storage_get(self.storage, model_storage_key)
@@ -878,6 +956,19 @@ class InspectionService:
             runtime_metadata = _validated_runtime_metadata(
                 raw_runtime_metadata, self.runtime_client
             )
+            stage_execution = await build_stage_execution(
+                self.db,
+                inspection=claimed,
+                primary_version=version,
+                storage_get=lambda key: _storage_get(self.storage, key),
+                runtime_metadata=runtime_metadata,
+            )
+            stage_manifest, stage_artifacts = stage_execution or (None, {})
+            if stage_manifest is not None:
+                runtime_metadata = {
+                    **runtime_metadata,
+                    "model_id": stage_manifest["model_id"],
+                }
             request = runtime_contracts.RuntimeInferenceRequest(
                 inspection_id=claimed.id,
                 model_version_id=version.id,
@@ -892,17 +983,27 @@ class InspectionService:
                 model_checksum=version.checksum,
                 runtime=runtime_metadata,
                 rules=list(_value(claimed, "rules_json", default=[]) or []),
+                stage_manifest=stage_manifest,
             )
-            response = await self.runtime_client.infer(
-                request,
-                image_bytes=image_bytes,
-                model_bytes=model_bytes,
-            )
+            if stage_manifest is None:
+                response = await self.runtime_client.infer(
+                    request,
+                    image_bytes=image_bytes,
+                    model_bytes=model_bytes,
+                )
+            else:
+                response = await self.runtime_client.infer(
+                    request,
+                    image_bytes=image_bytes,
+                    model_bytes=model_bytes,
+                    stage_artifacts=stage_artifacts,
+                )
             expected_model_id = str(request.runtime.get("model_id", request.model_version_id))
             if (
                 response.contract_version != request.contract_version
                 or response.inspection_id != request.inspection_id
                 or response.model_version_id != request.model_version_id
+                or response.model_version != request.model_version
                 or (response.model_id is not None and response.model_id != expected_model_id)
             ):
                 raise runtime_contracts.RuntimeContractError(
@@ -922,13 +1023,21 @@ class InspectionService:
                     ],
                     inference_latency_ms=response.inference_latency_ms,
                     end_to_end_latency_ms=end_to_end_ms,
+                    stage_results_json=response.stage_results,
+                    lineage_json=response.lineage,
                 )
+                if result is None:
+                    return InspectionExecutionOutcome(
+                        inspection=await self.repo.get_by_id(inspection_id)
+                    )
                 await self.repo.mark_failed(
                     claimed,
                     error_code="RUNTIME_EXECUTION_ERROR",
                     error_message=error_message,
                     inference_latency_ms=response.inference_latency_ms,
                     end_to_end_latency_ms=end_to_end_ms,
+                    stage_results_json=response.stage_results,
+                    lineage_json=response.lineage,
                 )
                 await self.db.commit()
                 _observe_execution_metrics(
@@ -950,6 +1059,10 @@ class InspectionService:
                 inference_latency_ms=response.inference_latency_ms,
                 end_to_end_latency_ms=end_to_end_ms,
             )
+            if result is None:
+                return InspectionExecutionOutcome(
+                    inspection=await self.repo.get_by_id(inspection_id)
+                )
             await self.repo.mark_completed(
                 claimed,
                 decision=decision.value,
@@ -967,35 +1080,13 @@ class InspectionService:
             )
             return InspectionExecutionOutcome(inspection=claimed, result=result)
         except runtime_contracts.RuntimeContractError as exc:
-            await self.db.rollback()
-            max_attempts = _value(claimed, "max_attempts", default=3) or 3
-            attempt_count = _value(claimed, "attempt_count", default=0) or 0
-            if exc.retryable and attempt_count < max_attempts:
-                retry_delay = min(2.0 ** max(0, attempt_count - 1), 30.0)
-                await self.repo.mark_retry(
-                    claimed,
-                    error_code=exc.code,
-                    error_message=str(exc),
-                )
-                await self.db.commit()
-                return InspectionExecutionOutcome(
-                    retry_delay_seconds=retry_delay,
-                    inspection=claimed,
-                )
-            await self.repo.mark_failed(
-                claimed,
-                error_code=exc.code,
-                error_message=str(exc),
-            )
-            await self.db.commit()
-            return InspectionExecutionOutcome(inspection=claimed)
-        except Exception as exc:  # pragma: no cover - defensive worker boundary
+            return await self._execution_error(inspection_id, attempt_count, exc)
+        except Exception:  # defensive worker boundary
             logger.exception("Inspection execution failed inspection_id=%s", inspection_id)
-            await self.db.rollback()
-            await self.repo.mark_failed(
-                claimed,
-                error_code="RUNTIME_EXECUTION_FAILED",
-                error_message=str(exc) or type(exc).__name__,
+            return await self._execution_error(
+                inspection_id,
+                attempt_count,
+                runtime_contracts.RuntimeContractError(
+                    "RUNTIME_EXECUTION_FAILED", "Inspection execution failed."
+                ),
             )
-            await self.db.commit()
-            return InspectionExecutionOutcome(inspection=claimed)

@@ -18,6 +18,10 @@ class OrganizationCreate(RequestModel):
     slug: str = Field(min_length=2, max_length=64, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
+class OrganizationActiveUpdate(RequestModel):
+    is_active: bool
+
+
 class OrganizationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -27,7 +31,7 @@ class OrganizationResponse(BaseModel):
     slug: str
     processing_policy: OrganizationProcessingPolicy
     created_at: datetime
-
+    is_active: bool
 
 class OrganizationMemberCreate(RequestModel):
     user_id: str
@@ -39,3 +43,4 @@ class OrganizationMemberResponse(BaseModel):
     email: str
     full_name: str | None
     role: OrganizationRole
+    active: bool = True

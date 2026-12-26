@@ -1,14 +1,10 @@
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.db.dependencies import get_db
+from backend.modules.crystal.dependencies import get_crystal_principal as get_current_principal
 from backend.modules.crystal.integrations import service
-from backend.modules.crystal.integrations.models import (
-    CrystalIndustrialDelivery,
-    CrystalIndustrialTrigger,
-)
 from backend.modules.crystal.integrations.schemas import (
     IndustrialDeliveryResponse,
     IndustrialIntegrationCreate,
@@ -17,7 +13,6 @@ from backend.modules.crystal.integrations.schemas import (
     IndustrialTriggerResponse,
 )
 from backend.modules.crystal.uploads import read_bounded_upload
-from backend.modules.identity.dependencies import get_current_principal
 from backend.modules.identity.public import Principal
 
 router = APIRouter()
@@ -164,21 +159,7 @@ async def list_triggers(
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ):
-    integration = await service.get_integration(
-        db, user_id=current_user.id, integration_id=integration_id
-    )
-    items = list(
-        (
-            await db.execute(
-                select(CrystalIndustrialTrigger)
-                .where(CrystalIndustrialTrigger.integration_id == integration.id)
-                .order_by(CrystalIndustrialTrigger.created_at.desc())
-                .limit(100)
-            )
-        )
-        .scalars()
-        .all()
-    )
+    items = await service.list_triggers(db, user_id=current_user.id, integration_id=integration_id)
     return [
         IndustrialTriggerResponse(
             id=x.id,
@@ -204,18 +185,7 @@ async def list_deliveries(
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ):
-    await service.get_integration(db, user_id=current_user.id, integration_id=integration_id)
-    stmt = (
-        select(CrystalIndustrialDelivery)
-        .join(
-            CrystalIndustrialTrigger,
-            CrystalIndustrialTrigger.id == CrystalIndustrialDelivery.trigger_id,
-        )
-        .where(CrystalIndustrialTrigger.integration_id == integration_id)
-        .order_by(CrystalIndustrialDelivery.created_at.desc())
-        .limit(100)
-    )
-    items = list((await db.execute(stmt)).scalars().all())
+    items = await service.list_deliveries(db, user_id=current_user.id, integration_id=integration_id)
     return [IndustrialDeliveryResponse.model_validate(x) for x in items]
 
 

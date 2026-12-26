@@ -169,7 +169,7 @@ services:
     volumes:
       - ./observability/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
     tmpfs:
-      - /tmp/tempo
+      - /tmp/tempo:uid=10001,gid=10001,mode=0700
     command: ["-config.file=/etc/tempo/tempo.yml"]
     healthcheck:
       test: ["CMD", "wget", "--spider", "--quiet", "http://127.0.0.1:3200/ready"]
@@ -218,7 +218,7 @@ services:
     volumes:
       - object_data:/data
   migrate:
-    profiles: ["ops", "messaging"]
+    profiles: ["ops"]
     build:
       context: ..
       dockerfile: infra/backend.Dockerfile
@@ -323,9 +323,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-  worker-speech:
-    <<: *celery-worker
-    command: ["python", "-m", "backend.workers.run_worker", "--profile", "speech"]
   worker-maintenance:
     <<: *celery-worker
     command: ["python", "-m", "backend.workers.run_worker", "--profile", "maintenance"]
@@ -338,26 +335,11 @@ services:
         UV_EXTRAS: "--extra storage"
         INSTALL_CRYSTAL_RUNTIME: "true"
     command: ["python", "-m", "backend.workers.run_worker", "--profile", "crystal-inference"]
-  worker-rag:
-    <<: *celery-worker
-    command: ["python", "-m", "backend.workers.run_worker", "--profile", "rag"]
   worker-ai-batch:
     <<: *celery-worker
+    cpus: ${CRYSTAL_TRAINING_CPU_LIMIT:-2}
+    mem_limit: ${CRYSTAL_TRAINING_MEMORY_LIMIT:-8g}
     command: ["python", "-m", "backend.workers.run_worker", "--profile", "ai-batch"]
-  worker-speech-interactive:
-    <<: *celery-worker
-    profiles: ["worker-speech-split"]
-    command: ["python", "-m", "backend.workers.run_worker", "--profile", "speech-interactive"]
-  worker-speech-batch:
-    <<: *celery-worker
-    profiles: ["worker-speech-split"]
-    command: ["python", "-m", "backend.workers.run_worker", "--profile", "speech-batch"]
-  worker-meeting-speech:
-    <<: *celery-worker
-    command: ["python", "-m", "backend.workers.run_worker", "--profile", "meeting-speech"]
-  worker-meeting-analysis:
-    <<: *celery-worker
-    command: ["python", "-m", "backend.workers.run_worker", "--profile", "meeting-analysis"]
   worker-all:
     <<: *celery-worker
     profiles: ["worker-all"]
@@ -375,50 +357,6 @@ services:
     healthcheck:
       disable: true
     stop_grace_period: 40s
-  messaging-worker:
-    profiles: ["messaging"]
-    build:
-      context: ..
-      dockerfile: infra/backend.Dockerfile
-    environment:
-      <<: [*messaging-environment, *memory-environment]
-      APP_ENV: ${APP_ENV:-dev}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-crystal}:${POSTGRES_PASSWORD:-123456}@postgres:5432/${POSTGRES_DB:-crystal}
-      REDIS_URL: redis://redis:6379/0
-      JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-me-32-characters}
-      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
-      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
-      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
-      LOG_TO_FILE: ${LOG_TO_FILE:-false}
-      LOG_TO_CONSOLE: ${LOG_TO_CONSOLE:-true}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      LOG_FORMAT: ${LOG_FORMAT:-json}
-    command: ["python", "-m", "backend.modules.messaging.worker"]
-    stop_grace_period: 40s
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - >-
-          import os, socket, redis;
-          client = redis.Redis.from_url(
-            os.environ["REDIS_URL"], socket_connect_timeout=2, socket_timeout=2
-          );
-          healthy = next(client.scan_iter(match="ga:messaging:worker:health:" + socket.gethostname() + ":*"), None);
-          client.close();
-          assert healthy
-      interval: 20s
-      timeout: 3s
-      start_period: 30s
-      retries: 3
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
 volumes:
   postgres_data:
   redis_data:

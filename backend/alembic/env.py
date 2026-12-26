@@ -18,6 +18,8 @@ from backend.core.config import settings
 from backend.core.db.base import Base
 from backend.modules.admin import models as admin_models  # noqa: F401
 from backend.modules.admin.settings import models as settings_models  # noqa: F401
+from backend.modules.crystal import models as crystal_workspace_models  # noqa: F401
+from backend.modules.crystal.calibration import models as crystal_calibration_models  # noqa: F401
 from backend.modules.crystal.cameras import models as crystal_cameras_models  # noqa: F401
 from backend.modules.crystal.datasets import models as crystal_datasets_models  # noqa: F401
 from backend.modules.crystal.inspections import models as crystal_inspections_models  # noqa: F401

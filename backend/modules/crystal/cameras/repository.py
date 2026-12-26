@@ -1,9 +1,9 @@
 """Persistence operations for camera control-plane records."""
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.modules.crystal.cameras.models import CrystalCamera, CrystalCameraEvent
+from backend.modules.crystal.repository import workspace_get, workspace_select
 
 
 class CameraRepository:
@@ -13,18 +13,16 @@ class CameraRepository:
         self.db = db
 
     async def get_by_id(self, camera_id: str) -> CrystalCamera | None:
-        return await self.db.get(CrystalCamera, camera_id)
+        return await workspace_get(self.db, CrystalCamera, camera_id)
 
     async def get_by_token_hash(self, token_hash: str) -> CrystalCamera | None:
-        statement = select(CrystalCamera).where(CrystalCamera.token_hash == token_hash)
+        statement = workspace_select(CrystalCamera).where(CrystalCamera.token_hash == token_hash)
         result = await self.db.execute(statement)
         return result.scalar_one_or_none()
 
-    async def list_all(
-        self, *, limit: int = 100, offset: int = 0
-    ) -> list[CrystalCamera]:
+    async def list_all(self, *, limit: int = 100, offset: int = 0) -> list[CrystalCamera]:
         statement = (
-            select(CrystalCamera)
+            workspace_select(CrystalCamera)
             .order_by(CrystalCamera.created_at.desc(), CrystalCamera.id.desc())
             .limit(limit)
             .offset(offset)
@@ -35,7 +33,7 @@ class CameraRepository:
     async def get_event(
         self, camera_id: str, event_id: str, *, for_update: bool = False
     ) -> CrystalCameraEvent | None:
-        statement = select(CrystalCameraEvent).where(
+        statement = workspace_select(CrystalCameraEvent).where(
             CrystalCameraEvent.camera_id == camera_id,
             CrystalCameraEvent.event_id == event_id,
         )
@@ -46,11 +44,12 @@ class CameraRepository:
 
     async def get_latest_event(self, camera_id: str) -> CrystalCameraEvent | None:
         statement = (
-            select(CrystalCameraEvent)
+            workspace_select(CrystalCameraEvent)
             .where(CrystalCameraEvent.camera_id == camera_id)
             .order_by(
-                CrystalCameraEvent.frame_number.desc(),
+                CrystalCameraEvent.acquired_at.desc(),
                 CrystalCameraEvent.created_at.desc(),
+                CrystalCameraEvent.frame_number.desc(),
             )
             .limit(1)
         )

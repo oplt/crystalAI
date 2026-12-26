@@ -1,10 +1,24 @@
 """Backend-side runtime contract and evidence validation tests."""
 
+import asyncio
 import base64
 import hashlib
+import json
+import subprocess
+import sys
+import threading
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-
+from backend.modules.crystal.inspections.runtime import (
+    RuntimeContractError,
+    RuntimeInferenceRequest,
+    RuntimeInferenceResponse,
+    SubprocessRuntimeClient,
+)
+from backend.modules.crystal.inspections.schemas import InspectionRuleSchema
+from backend.modules.crystal.inspections.service import validate_image_upload
 
 PNG_1X1 = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
@@ -12,7 +26,6 @@ PNG_1X1 = base64.b64decode(
 
 
 def test_versioned_runtime_response_contract() -> None:
-    from backend.modules.crystal.inspections.runtime import RuntimeInferenceResponse
 
     response = RuntimeInferenceResponse.model_validate(
         {
@@ -40,7 +53,6 @@ def test_versioned_runtime_response_contract() -> None:
 
 
 def test_runtime_response_rejects_invalid_detection() -> None:
-    from backend.modules.crystal.inspections.runtime import RuntimeInferenceResponse
 
     with pytest.raises(ValueError):
         RuntimeInferenceResponse.model_validate(
@@ -65,7 +77,6 @@ def test_runtime_response_rejects_invalid_detection() -> None:
 
 
 def test_image_upload_validation_checks_signature_and_checksum() -> None:
-    from backend.modules.crystal.inspections.service import validate_image_upload
 
     result = validate_image_upload(PNG_1X1, "image/png", "evidence.png")
 
@@ -75,7 +86,6 @@ def test_image_upload_validation_checks_signature_and_checksum() -> None:
 
 
 def test_image_upload_validation_rejects_non_image_bytes() -> None:
-    from backend.modules.crystal.inspections.service import validate_image_upload
 
     with pytest.raises(ValueError, match="image"):
         validate_image_upload(b"not an image", "image/png", "evidence.png")
@@ -89,18 +99,15 @@ def test_image_upload_validation_rejects_non_image_bytes() -> None:
     ],
 )
 def test_rule_schema_requires_explicit_count_limits(rule: dict) -> None:
-    from backend.modules.crystal.inspections.schemas import InspectionRuleSchema
 
     with pytest.raises(ValueError):
         InspectionRuleSchema.model_validate(rule)
 
 
 def _runtime_request():
-    from backend.modules.crystal.inspections.runtime import RuntimeInferenceRequest
 
     return RuntimeInferenceRequest(
         inspection_id="inspection-1",
-        project_id="project-1",
         model_version_id="version-1",
         model_version="v1",
         image_storage_key="image-key",
@@ -114,9 +121,6 @@ def _runtime_request():
 
 
 def test_subprocess_command_includes_contract_identity() -> None:
-    from pathlib import Path
-
-    from backend.modules.crystal.inspections.runtime import SubprocessRuntimeClient
 
     command = SubprocessRuntimeClient(command=["crystal-runtime"])._command_for(
         _runtime_request(), Path("image.png"), Path("model.onnx")
@@ -127,9 +131,6 @@ def test_subprocess_command_includes_contract_identity() -> None:
 
 
 def test_subprocess_forwards_normalization_metadata() -> None:
-    from pathlib import Path
-
-    from backend.modules.crystal.inspections.runtime import SubprocessRuntimeClient
 
     request = _runtime_request()
     request.runtime.update({"mean": [1.0, 2.0, 3.0], "std": [4.0, 5.0, 6.0]})
@@ -144,14 +145,6 @@ def test_subprocess_forwards_normalization_metadata() -> None:
 
 
 def test_subprocess_rejects_missing_wire_identity(monkeypatch) -> None:
-    import asyncio
-    import json
-    from types import SimpleNamespace
-
-    from backend.modules.crystal.inspections.runtime import (
-        RuntimeContractError,
-        SubprocessRuntimeClient,
-    )
 
     payload = {
         "model_id": "version-1",
@@ -163,7 +156,7 @@ def test_subprocess_rejects_missing_wire_identity(monkeypatch) -> None:
     }
     monkeypatch.setattr(
         "backend.modules.crystal.inspections.runtime.subprocess.run",
-        lambda *args, **kwargs: SimpleNamespace(
+        lambda *_args, **_kwargs: SimpleNamespace(
             returncode=0,
             stdout=json.dumps(payload),
             stderr="",
@@ -179,3 +172,197 @@ def test_subprocess_rejects_missing_wire_identity(monkeypatch) -> None:
                 model_bytes=b"model",
             )
         )
+
+
+@pytest.mark.asyncio
+async def test_staging_does_not_block_loop_and_cancellation_keeps_files_until_exit(monkeypatch):
+    entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+    original_write = Path.write_bytes
+    observed_paths = []
+
+    def blocked_write(path, data):
+        observed_paths.append(path)
+        entered.set()
+        assert release.wait(5)
+        return original_write(path, data)
+
+    def run(command, **_kwargs):
+        image_path = Path(command[command.index("--image") + 1])
+        assert image_path.read_bytes() == b"image"
+        finished.set()
+        return SimpleNamespace(returncode=1, stdout="", stderr="")
+
+    monkeypatch.setattr(Path, "write_bytes", blocked_write)
+    monkeypatch.setattr("backend.modules.crystal.inspections.runtime.subprocess.run", run)
+    client = SubprocessRuntimeClient(command=["crystal-runtime"])
+    task = asyncio.create_task(
+        client.infer(_runtime_request(), image_bytes=b"image", model_bytes=None)
+    )
+    try:
+        assert await asyncio.to_thread(entered.wait, 1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert observed_paths[0].parent.exists()
+    finally:
+        release.set()
+    assert await asyncio.to_thread(finished.wait, 1)
+    # The subprocess runs before the thread removes its temporary directory.
+    for _ in range(100):
+        if not observed_paths[0].parent.exists():
+            break
+        await asyncio.sleep(0.01)
+    assert not observed_paths[0].parent.exists()
+
+
+@pytest.mark.asyncio
+async def test_real_runtime_wall_timeout_is_retryable():
+
+    client = SubprocessRuntimeClient(
+        command=[sys.executable, "-I", "-c", "import time; time.sleep(5)"],
+        timeout_seconds=0.1,
+    )
+    with pytest.raises(RuntimeContractError) as error:
+        await client.infer(_runtime_request(), image_bytes=PNG_1X1, model_bytes=b"fixture")
+    assert error.value.code == "RUNTIME_TIMEOUT"
+    assert error.value.retryable
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code,retryable", [(1, False), (2, False), (-9, True)])
+async def test_runtime_exit_classification_uses_exit_status(monkeypatch, code, retryable):
+
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=code,
+            stdout="",
+            stderr="credential=not-for-storage",
+        ),
+    )
+    with pytest.raises(RuntimeContractError) as error:
+        await SubprocessRuntimeClient(command=["runtime"]).infer(
+            _runtime_request(),
+            image_bytes=PNG_1X1,
+            model_bytes=b"fixture",
+        )
+    assert error.value.retryable is retryable
+    assert "credential" not in str(error.value)
+
+
+def test_subprocess_command_forwards_model_version_id() -> None:
+    request = _runtime_request()
+
+    command = SubprocessRuntimeClient(command=["crystal-runtime"])._command_for(
+        request, Path("image.png"), Path("model.onnx")
+    )
+
+    assert command[command.index("--model-version-id") + 1] == "version-1"
+
+
+@pytest.mark.asyncio
+async def test_subprocess_rejects_mismatched_model_version_id(monkeypatch) -> None:
+    payload = {
+        "contract_version": "1.0",
+        "inspection_id": "inspection-1",
+        "model_id": "version-1",
+        "model_version_id": "another-version",
+        "model_version": "v1",
+        "detections": [],
+        "inference_time_ms": 1.0,
+        "latency": {"total_ms": 2.0},
+        "rule_evaluation": {"decision": "PASS", "results": []},
+    }
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0, stdout=json.dumps(payload), stderr=""
+        ),
+    )
+
+    with pytest.raises(RuntimeContractError) as error:
+        await SubprocessRuntimeClient(command=["crystal-runtime"]).infer(
+            _runtime_request(), image_bytes=PNG_1X1, model_bytes=b"fixture"
+        )
+    assert error.value.code == "RUNTIME_CONTRACT_INVALID"
+
+
+@pytest.mark.asyncio
+async def test_subprocess_accepts_legacy_response_without_version_id(monkeypatch) -> None:
+    payload = {
+        "contract_version": "1.0",
+        "inspection_id": "inspection-1",
+        "model_id": "version-1",
+        "model_version": "v1",
+        "detections": [],
+        "inference_time_ms": 1.0,
+        "latency": {"total_ms": 2.0},
+        "rule_evaluation": {"decision": "PASS", "results": []},
+    }
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0, stdout=json.dumps(payload), stderr=""
+        ),
+    )
+
+    response = await SubprocessRuntimeClient(command=["crystal-runtime"]).infer(
+        _runtime_request(), image_bytes=PNG_1X1, model_bytes=b"fixture"
+    )
+
+    assert response.model_version_id == "version-1"
+    assert response.decision.value == "PASS"
+
+
+def test_stage_response_contract_preserves_structured_results() -> None:
+    response = RuntimeInferenceResponse.model_validate(
+        {
+            "contract_version": "1.0",
+            "inspection_id": "inspection-1",
+            "model_id": "version-1",
+            "model_version_id": "version-1",
+            "model_version": "v1",
+            "detections": [],
+            "inference_latency_ms": 1.0,
+            "runtime_latency_ms": 2.0,
+            "rule_evaluation": {"decision": "PASS", "results": []},
+            "stage_results": [{"provider": "ocr", "model_checksum": "abc"}],
+            "lineage": {"stages": []},
+        }
+    )
+    assert response.stage_results[0]["provider"] == "ocr"
+    assert response.lineage == {"stages": []}
+
+
+def test_subprocess_stage_manifest_materializes_bounded_artifacts(monkeypatch) -> None:
+    manifest = {
+        "contract_version": "1.0",
+        "recipe_version_id": "recipe-1",
+        "model_id": "model-1",
+        "model_version": "v1",
+        "model_version_id": "version-1",
+        "stages": [{"provider": "ocr", "options": {}}],
+    }
+    request = RuntimeInferenceRequest(
+        **_runtime_request().model_dump() | {"stage_manifest": manifest}
+    )
+    observed = {}
+
+    def run(command, **_kwargs):
+        artifact_dir = Path(command[command.index("--artifact-dir") + 1])
+        observed["artifact"] = (artifact_dir / "model.onnx").read_bytes()
+        observed["manifest"] = json.loads(command[command.index("--stage-manifest") + 1])
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    SubprocessRuntimeClient(command=["crystal-runtime"])._run_subprocess(
+        request,
+        b"image",
+        None,
+        stage_artifacts={"model.onnx": b"model"},
+    )
+    assert observed["artifact"] == b"model"
+    assert observed["manifest"] == manifest

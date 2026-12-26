@@ -51,14 +51,13 @@ export function useCrystalCameraHealth(
 
 export function useCrystalCameraPreview(
     cameraId: string,
-    enabled: boolean,
-    status: string | undefined,
+    previewUpdatedAt: string | null | undefined,
 ) {
     return useQuery({
-        queryKey: queryKeys.crystal.cameraPreview(undefined, cameraId),
+        queryKey: [...queryKeys.crystal.cameraPreview(undefined, cameraId), previewUpdatedAt],
         queryFn: ({ signal }) => crystalApi.getCameraPreview(cameraId, signal),
-        enabled: enabled && Boolean(cameraId),
-        refetchInterval: (query) => (query.state.status === "error" ? false : cameraPollInterval(status)),
-        refetchIntervalInBackground: false,
+        enabled: Boolean(previewUpdatedAt && cameraId),
+        staleTime: Infinity,
+        gcTime: 0,
     });
 }

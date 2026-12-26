@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -87,7 +88,7 @@ class BoundedFrameBuffer:
         block: bool = True,
     ) -> BufferPutResult:
         """Write a continuous frame according to the configured full policy."""
-        if timeout is not None and timeout < 0:
+        if timeout is not None and (not math.isfinite(timeout) or timeout < 0):
             raise ValueError("buffer timeout must be non-negative")
         deadline = None if timeout is None else time.monotonic() + timeout
         with self._condition:
@@ -128,7 +129,7 @@ class BoundedFrameBuffer:
 
     def get(self, timeout: float | None = None) -> ImageFrame | None:
         """Read the oldest frame, returning ``None`` on timeout or close."""
-        if timeout is not None and timeout < 0:
+        if timeout is not None and (not math.isfinite(timeout) or timeout < 0):
             raise ValueError("buffer timeout must be non-negative")
         deadline = None if timeout is None else time.monotonic() + timeout
         with self._condition:
@@ -200,7 +201,7 @@ class TriggerFrameBuffer:
         """Accept a trigger or raise explicitly; never evict or silently drop it."""
         if timeout is None:
             raise ValueError("trigger timeout must be finite")
-        if timeout < 0:
+        if not math.isfinite(timeout) or timeout < 0:
             raise ValueError("trigger timeout must be non-negative")
         deadline = time.monotonic() + timeout
         with self._condition:
@@ -224,7 +225,7 @@ class TriggerFrameBuffer:
         return self.put(frame, **kwargs)
 
     def get(self, timeout: float | None = None) -> ImageFrame | None:
-        if timeout is not None and timeout < 0:
+        if timeout is not None and (not math.isfinite(timeout) or timeout < 0):
             raise ValueError("trigger buffer timeout must be non-negative")
         deadline = None if timeout is None else time.monotonic() + timeout
         with self._condition:

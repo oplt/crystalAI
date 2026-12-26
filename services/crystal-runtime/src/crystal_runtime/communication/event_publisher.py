@@ -5,12 +5,17 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
+import threading
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import cv2
 
+from crystal_runtime.communication.api_client import APIError
 from crystal_runtime.contracts import (
     MAX_PREVIEW_BYTES,
     ImageFrame,
@@ -20,6 +25,17 @@ from crystal_runtime.contracts import (
     RuntimeEventResult,
     RuntimeHealth,
 )
+
+
+@contextmanager
+def _directory_lock(directory: Path):
+    # The durable spool is POSIX-backed; all writers share the same lock.
+    import fcntl
+
+    descriptor = os.open(directory / ".lock", os.O_CREAT | os.O_WRONLY, 0o600)
+    with os.fdopen(descriptor, "w") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        yield
 
 
 class EventPublisher:
@@ -38,6 +54,8 @@ class EventPublisher:
     ) -> None:
         if preview_max_bytes <= 0:
             raise ValueError("preview size limit must be greater than zero")
+        self._session_id = uuid4().hex
+        self._buffer_lock = threading.Lock()
         self.client = client
         self.camera_id = camera_id
         self.station_id = station_id
@@ -71,29 +89,49 @@ class EventPublisher:
             result = RuntimeEventResponse.model_validate(response)
         else:
             result = response
-        self.replay_buffered()
+        self.replay_buffered(max_events=1)
         return result
 
     def _buffer_event(self, event: RuntimeEvent) -> None:
         if self.buffer_dir is None:
             return
-        files = sorted(self.buffer_dir.glob("*.json"))
-        if len(files) >= self.buffer_limit:
-            files[0].unlink(missing_ok=True)
         safe_event_id = hashlib.sha256(event.event_id.encode("utf-8")).hexdigest()
         target = self.buffer_dir / f"{safe_event_id}.json"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            json.dumps(event.model_dump(mode="json"), sort_keys=True),
-            encoding="utf-8",
-        )
+        payload = json.dumps(event.model_dump(mode="json"), sort_keys=True)
+        with self._buffer_lock, _directory_lock(self.buffer_dir):
+            for stale in self.buffer_dir.glob(".*.tmp"):
+                stale.unlink(missing_ok=True)
+            if target.exists():
+                if target.read_text(encoding="utf-8") != payload:
+                    raise APIError("Buffered event identity has a different payload")
+                return
+            if len(list(self.buffer_dir.glob("*.json"))) >= self.buffer_limit:
+                raise APIError(
+                    "Durable event buffer is full; event was not buffered", retryable=True
+                )
+            temporary = self.buffer_dir / f".{uuid4().hex}.tmp"
+            try:
+                descriptor = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                    stream.write(payload)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temporary, target)
+                descriptor = os.open(self.buffer_dir, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(descriptor)
+                finally:
+                    os.close(descriptor)
+            finally:
+                temporary.unlink(missing_ok=True)
 
-    def replay_buffered(self) -> int:
+    def replay_buffered(self, *, max_events: int | None = None) -> int:
         """Replay durable events in stable event-id order."""
         if self.buffer_dir is None:
             return 0
         replayed = 0
-        for path in sorted(self.buffer_dir.glob("*.json")):
+        paths = sorted(self.buffer_dir.glob("*.json"))
+        for path in paths[:max_events]:
             try:
                 event = RuntimeEvent.model_validate_json(path.read_text(encoding="utf-8"))
                 response = self.client.publish_event(event)
@@ -136,7 +174,11 @@ class EventPublisher:
         """Build and publish an event, reusing the supplied id on retries."""
         if acquired_at is None:
             acquired_at = getattr(result, "timestamp", None) or datetime.now(UTC)
-        event_id = event_id or f"{camera_id or self.camera_id or 'runtime'}:{frame_number}"
+        identity = camera_id or self.camera_id or "runtime"
+        event_id = (
+            event_id
+            or hashlib.sha256(f"{identity}:{self._session_id}:{frame_number}".encode()).hexdigest()
+        )
         if preview_base64 is None and self.preview_enabled and frame is not None:
             preview_base64 = self.encode_preview(frame)
         event = RuntimeEvent.from_pipeline(

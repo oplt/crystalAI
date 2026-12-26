@@ -153,3 +153,9 @@ async def account_counts(db: AsyncSession) -> tuple[int, int, int]:
     )
     total, verified, active = result.one()
     return int(total or 0), int(verified or 0), int(active or 0)
+
+
+async def set_account_admin(db: AsyncSession, user_id: str, *, is_admin: bool) -> None:
+    user = await db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if user is not None:
+        user.is_admin = is_admin

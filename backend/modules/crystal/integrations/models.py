@@ -6,11 +6,13 @@ from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text,
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.core.db.base import Base
+from backend.modules.crystal.models import WorkspaceScoped
 
 
 class IndustrialConnectionStatus(StrEnum):
     DISCONNECTED = "disconnected"
     CONNECTING = "connecting"
+    CONFIG_VALID = "config_valid"
     CONNECTED = "connected"
     DEGRADED = "degraded"
     ERROR = "error"
@@ -23,11 +25,9 @@ class IndustrialDeliveryStatus(StrEnum):
     ACKNOWLEDGED = "acknowledged"
 
 
-class CrystalIndustrialIntegration(Base):
+class CrystalIndustrialIntegration(WorkspaceScoped, Base):
     __tablename__ = "crystal_industrial_integrations"
-    __table_args__ = (
-        UniqueConstraint("name", name="uq_crystal_industrial_integrations_name"),
-    )
+    __table_args__ = (UniqueConstraint("name", name="uq_crystal_industrial_integrations_name"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     station_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
@@ -59,7 +59,7 @@ class CrystalIndustrialIntegration(Base):
     )
 
 
-class CrystalIndustrialTrigger(Base):
+class CrystalIndustrialTrigger(WorkspaceScoped, Base):
     __tablename__ = "crystal_industrial_triggers"
     __table_args__ = (
         UniqueConstraint(
@@ -87,7 +87,7 @@ class CrystalIndustrialTrigger(Base):
     )
 
 
-class CrystalIndustrialDelivery(Base):
+class CrystalIndustrialDelivery(WorkspaceScoped, Base):
     __tablename__ = "crystal_industrial_deliveries"
     __table_args__ = (
         UniqueConstraint("trigger_id", "delivery_key", name="uq_crystal_industrial_delivery_key"),

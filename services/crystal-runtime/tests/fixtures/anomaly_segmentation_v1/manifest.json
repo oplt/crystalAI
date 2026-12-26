@@ -1,0 +1,426 @@
+{
+  "fixture_version": "anomaly-segmentation-gold-v1",
+  "input": "input.png",
+  "input_sha256": "ee7a6eb59dbab3e6205307b5a56a5acf07187a04279530a3957513e6ef661359",
+  "fixtures": [
+    {
+      "file": "anomaly.onnx",
+      "task": "anomaly",
+      "signature": {
+        "input_name": "images",
+        "output_name": "score",
+        "input_shape": [
+          1,
+          3,
+          8,
+          8
+        ],
+        "output_shape": [
+          1,
+          1
+        ],
+        "mean": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "std": [
+          255.0,
+          255.0,
+          255.0
+        ]
+      },
+      "expected": {
+        "score": 0.9
+      },
+      "sha256": "00a7f5df4eebcd1bc2df3e7071941ae3733ac7cf028381e7d098441e75beed15",
+      "artifact": {
+        "model_version_id": "anomaly-fixture-v1",
+        "model_version": "fixture-v1",
+        "checksum": "00a7f5df4eebcd1bc2df3e7071941ae3733ac7cf028381e7d098441e75beed15",
+        "status": "approved",
+        "test_only": true
+      }
+    },
+    {
+      "file": "segmentation_nchw.onnx",
+      "task": "segmentation",
+      "signature": {
+        "input_name": "images",
+        "output_name": "mask",
+        "input_shape": [
+          1,
+          3,
+          8,
+          8
+        ],
+        "output_shape": [
+          1,
+          1,
+          8,
+          8
+        ],
+        "mask_layout": "NCHW",
+        "mask_threshold": 0.5,
+        "mean": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "std": [
+          255.0,
+          255.0,
+          255.0
+        ]
+      },
+      "expected": {
+        "area_px": 32.0,
+        "mask": [
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      "sha256": "d6e3d555d6397d688c62bc555f2fcfe805368133f9aa0e0222bed49aa9ec0ad2",
+      "artifact": {
+        "model_version_id": "segmentation-fixture-v1",
+        "model_version": "fixture-v1",
+        "checksum": "d6e3d555d6397d688c62bc555f2fcfe805368133f9aa0e0222bed49aa9ec0ad2",
+        "status": "approved",
+        "test_only": true
+      }
+    },
+    {
+      "file": "segmentation_nhwc.onnx",
+      "task": "segmentation",
+      "signature": {
+        "input_name": "images",
+        "output_name": "mask",
+        "input_shape": [
+          1,
+          3,
+          8,
+          8
+        ],
+        "output_shape": [
+          1,
+          8,
+          8,
+          1
+        ],
+        "mask_layout": "NHWC",
+        "mask_threshold": 0.5,
+        "mean": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "std": [
+          255.0,
+          255.0,
+          255.0
+        ]
+      },
+      "expected": {
+        "area_px": 32.0,
+        "mask": [
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      "sha256": "a08c6a62e4e269af3e84f22ecf1f05ca7b7c450681f1c5e9006f00ea1fbb6e95",
+      "artifact": {
+        "model_version_id": "segmentation-fixture-v1",
+        "model_version": "fixture-v1",
+        "checksum": "a08c6a62e4e269af3e84f22ecf1f05ca7b7c450681f1c5e9006f00ea1fbb6e95",
+        "status": "approved",
+        "test_only": true
+      }
+    },
+    {
+      "file": "segmentation_empty.onnx",
+      "task": "segmentation",
+      "signature": {
+        "input_name": "images",
+        "output_name": "mask",
+        "input_shape": [
+          1,
+          3,
+          8,
+          8
+        ],
+        "output_shape": [
+          1,
+          1,
+          8,
+          8
+        ],
+        "mask_layout": "NCHW",
+        "mask_threshold": 0.5,
+        "mean": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "std": [
+          255.0,
+          255.0,
+          255.0
+        ]
+      },
+      "expected": {
+        "area_px": 0.0,
+        "mask": [
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        ]
+      },
+      "sha256": "4ef4075fd30b5d4c33b220b526e071511489de3aa6f4717c7f231d0ec149f83e",
+      "artifact": {
+        "model_version_id": "segmentation-fixture-v1",
+        "model_version": "fixture-v1",
+        "checksum": "4ef4075fd30b5d4c33b220b526e071511489de3aa6f4717c7f231d0ec149f83e",
+        "status": "approved",
+        "test_only": true
+      }
+    }
+  ],
+  "invalid": {
+    "out_of_bounds": "anomaly_out_of_bounds.onnx",
+    "corrupt": "corrupt.onnx",
+    "corrupt_sha256": "eae587ed39b122bd088fc7680a333e20b733cc05127f05bd8d53c6ae11298622"
+  }
+}

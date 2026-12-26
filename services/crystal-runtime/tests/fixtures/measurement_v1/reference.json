@@ -1,0 +1,38 @@
+{
+  "fixture_version": "measurement-gold-v1",
+  "image": "gold.png",
+  "image_sha256": "81e1f02e4237dc3732b15d976752d8b4a06157a5b01034d08febc327effd6256",
+  "calibration_version_id": "calibration-fixture-v1",
+  "calibration_checksum": "c7b4a3e0173abc89e2938f9a28680f97e5198eb54de0f6b001d135fb4d18c16b",
+  "request": {
+    "calibration_version_id": "calibration-fixture-v1",
+    "calibration_checksum": "c7b4a3e0173abc89e2938f9a28680f97e5198eb54de0f6b001d135fb4d18c16b",
+    "station_id": "station-gold",
+    "camera_id": "camera-gold",
+    "lens_id": "lens-gold",
+    "points": [
+      [
+        10.0,
+        20.0
+      ],
+      [
+        20.0,
+        20.0
+      ]
+    ],
+    "roi": [
+      0.0,
+      0.0,
+      64.0,
+      48.0
+    ],
+    "unit": "mm",
+    "method": "edge_length"
+  },
+  "expected": {
+    "value": 10.0,
+    "unit": "mm",
+    "uncertainty": 0.510200566481849,
+    "coverage_probability": 0.95
+  }
+}

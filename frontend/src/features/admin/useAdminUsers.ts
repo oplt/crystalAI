@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { listAdminUsers, updateUserStatus, type AdminUserListResponse } from "@/features/admin/adminApi";
+import {
+    listAdminUsers,
+    updateUserPermissions,
+    updateUserStatus,
+    type AdminUserListResponse,
+    type AdminUserPermissions,
+} from "@/features/admin/adminApi";
 import { queryKeys } from "../../lib/queryKeys";
 import { useDebounce } from "../../lib/useDebounce";
 import { useMutationErrorToast } from "../../lib/useMutationErrorToast";
@@ -42,6 +48,12 @@ export function useAdminUsers() {
         },
         onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all }),
     });
+    const permissionsMutation = useMutation({
+        mutationFn: ({ id, permissions }: { id: string; permissions: AdminUserPermissions }) =>
+            updateUserPermissions(id, permissions),
+        onError: (error) => toastMutationError(error, "Failed to update user permissions."),
+        onSettled: () => void queryClient.invalidateQueries({ queryKey: queryKeys.admin.all }),
+    });
     const users = usersQuery.data?.items ?? [];
     return {
         search,
@@ -51,6 +63,7 @@ export function useAdminUsers() {
         users,
         usersQuery,
         statusMutation,
+        permissionsMutation,
         activeCount: users.filter((user) => user.is_active).length,
         verifiedCount: users.filter((user) => user.is_verified).length,
     };

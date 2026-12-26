@@ -169,6 +169,8 @@ class RuntimeEventResult(BaseModel):
     )
     latency: dict[str, Any] | None = None
     rule_evaluation: RuleEvaluationContract | None = None
+    stage_results: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
+    lineage: dict[str, Any] = Field(default_factory=dict)
     error_message: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="before")
@@ -203,6 +205,12 @@ class RuntimeEventResult(BaseModel):
     @model_validator(mode="after")
     def _validate_rule_evaluation(self) -> RuntimeEventResult:
         evaluation = self.rule_evaluation
+        if (
+            self.error_message
+            and evaluation is not None
+            and evaluation.decision != InspectionDecision.ERROR
+        ):
+            raise ValueError("An execution error requires an ERROR decision.")
         if evaluation is None or evaluation.decision == InspectionDecision.ERROR:
             return self
         expected = InspectionDecision.PASS

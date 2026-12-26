@@ -163,6 +163,16 @@ def _yolo_predictions(
     return tensor.T if candidates[0] == OutputLayout.CHW else tensor
 
 
+def _validate_probabilities(values: np.ndarray) -> None:
+    if np.any((values < 0) | (values > 1)):
+        raise UnsupportedModelFormatError("Detection probabilities must be in [0, 1].")
+
+
+def _validate_boxes(boxes: np.ndarray) -> None:
+    if np.any(boxes[:, 2:] <= boxes[:, :2]):
+        raise UnsupportedModelFormatError("Detection boxes must have positive width and height.")
+
+
 def _decode_yolo_v8(
     tensor: np.ndarray,
     confidence_threshold: float,
@@ -172,10 +182,11 @@ def _decode_yolo_v8(
     preds = _yolo_predictions(tensor, "yolo_v8", output_layout, class_count, min_channels=5)
     boxes_cxcywh = preds[:, :4]
     class_scores = preds[:, 4:]
+    _validate_probabilities(class_scores)
     class_ids = np.argmax(class_scores, axis=1)
     scores = class_scores[np.arange(len(preds)), class_ids]
 
-    mask = scores >= confidence_threshold
+    mask = (scores >= confidence_threshold) & (scores > 0)
     return _cxcywh_to_xyxy(boxes_cxcywh[mask]), scores[mask], class_ids[mask]
 
 
@@ -188,11 +199,12 @@ def _decode_yolo_v5(
     preds = _yolo_predictions(tensor, "yolo_v5", output_layout, class_count, min_channels=6)
     boxes_cxcywh = preds[:, :4]
     objectness = preds[:, 4:5]
+    _validate_probabilities(preds[:, 4:])
     class_scores = preds[:, 5:] * objectness
     class_ids = np.argmax(class_scores, axis=1)
     scores = class_scores[np.arange(len(preds)), class_ids]
 
-    mask = scores >= confidence_threshold
+    mask = (scores >= confidence_threshold) & (scores > 0)
     return _cxcywh_to_xyxy(boxes_cxcywh[mask]), scores[mask], class_ids[mask]
 
 
@@ -207,7 +219,11 @@ def _decode_nms_free(
         )
 
     scores = tensor[:, 4]
-    mask = scores >= confidence_threshold
+    _validate_probabilities(scores)
+    ids = tensor[:, 5]
+    if np.any((ids < 0) | (ids != np.floor(ids))):
+        raise UnsupportedModelFormatError("Detection class IDs must be nonnegative integers.")
+    mask = (scores >= confidence_threshold) & (scores > 0)
     filtered = tensor[mask]
     return filtered[:, :4], filtered[:, 4], filtered[:, 5].astype(np.int64)
 
@@ -222,6 +238,8 @@ def postprocess_detections(
 ) -> list[Detection]:
     """Decode raw model outputs, restore coordinates, and apply NMS when required."""
     raw_tensor = _select_primary_output(inference_result.raw_outputs, model_meta.output_name)
+    if not np.issubdtype(raw_tensor.dtype, np.number) or not np.isfinite(raw_tensor).all():
+        raise UnsupportedModelFormatError("Detection output must contain only finite numbers.")
 
     class_count = len(model_meta.class_names) if model_meta.class_names else None
     if model_meta.output_format == SupportedOutputFormat.YOLO_V8:
@@ -249,6 +267,10 @@ def postprocess_detections(
     if len(boxes) == 0:
         return []
 
+    _validate_boxes(boxes)
+    if class_count is not None and np.any(class_ids >= class_count):
+        raise UnsupportedModelFormatError("Detection class ID exceeds configured class names.")
+
     if needs_nms:
         keep = non_max_suppression(boxes, scores, class_ids, iou_threshold, max_detections)
     else:
@@ -258,6 +280,7 @@ def postprocess_detections(
         keep = [int(i) for i in order]
 
     boxes = restore_boxes(boxes[keep], preprocess_meta, normalized=model_meta.normalized_boxes)
+    _validate_boxes(boxes)
     scores = scores[keep]
     class_ids = class_ids[keep]
 
@@ -273,7 +296,7 @@ def postprocess_detections(
             Detection(
                 class_id=cls_int,
                 label=label,
-                confidence=float(np.clip(score, 0.0, 1.0)),
+                confidence=float(score),
                 bbox=BoundingBox(
                     x1=float(box[0]),
                     y1=float(box[1]),

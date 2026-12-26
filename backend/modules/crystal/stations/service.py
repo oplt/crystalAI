@@ -1,18 +1,16 @@
 from fastapi import HTTPException, status
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.audit import AuditRepository
 from backend.modules.crystal.permissions import authorize_crystal_operator
+from backend.modules.crystal.repository import workspace_get, workspace_select
 from backend.modules.crystal.stations.models import CrystalStation
 
 
-async def list_stations(
-    db: AsyncSession, *, user_id: str
-) -> list[CrystalStation]:
+async def list_stations(db: AsyncSession, *, user_id: str) -> list[CrystalStation]:
     await authorize_crystal_operator(db, user_id)
-    stmt = select(CrystalStation).order_by(CrystalStation.created_at.desc())
+    stmt = workspace_select(CrystalStation).order_by(CrystalStation.created_at.desc())
     result = await db.execute(stmt)
     return list(result.scalars().all())
 
@@ -59,18 +57,18 @@ async def create_station(  # noqa: PLR0913
 
 
 async def get_station(db: AsyncSession, *, user_id: str, station_id: str) -> CrystalStation:
-    entity = await db.get(CrystalStation, station_id)
+    await authorize_crystal_operator(db, user_id)
+    entity = await workspace_get(db, CrystalStation, station_id)
     if entity is None:
         raise HTTPException(status_code=404, detail="Station not found.")
-    await authorize_crystal_operator(db, user_id)
     return entity
 
 
 async def update_station(
     db: AsyncSession, *, user_id: str, station_id: str, **changes
 ) -> CrystalStation:
-    entity = await get_station(db, user_id=user_id, station_id=station_id)
     await authorize_crystal_operator(db, user_id, editor=True)
+    entity = await get_station(db, user_id=user_id, station_id=station_id)
     if changes.get("status") is not None and changes["status"] not in {
         "active",
         "inactive",
@@ -93,8 +91,8 @@ async def update_station(
 
 
 async def delete_station(db: AsyncSession, *, user_id: str, station_id: str) -> None:
-    entity = await get_station(db, user_id=user_id, station_id=station_id)
     await authorize_crystal_operator(db, user_id, editor=True)
+    entity = await get_station(db, user_id=user_id, station_id=station_id)
     await db.delete(entity)
     await AuditRepository(db).log(
         "crystal.station.deleted",

@@ -18,6 +18,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship, synonym
 
 from backend.core.db.base import Base
+from backend.modules.crystal.models import WorkspaceScoped
 
 
 class ExecutionStatus(StrEnum):
@@ -38,15 +39,15 @@ class InspectionDecision(StrEnum):
     ERROR = "ERROR"
 
 
-class CrystalInspection(Base):
+class CrystalInspection(WorkspaceScoped, Base):
     """Project-scoped inspection record and evidence metadata."""
 
     __tablename__ = "crystal_inspections"
     __table_args__ = (
-        UniqueConstraint(
-            "idempotency_key", name="uq_crystal_inspections_idempotency"
-        ),
+        UniqueConstraint("idempotency_key", name="uq_crystal_inspections_idempotency"),
         Index("ix_crystal_inspections_execution_status", "execution_status"),
+        Index("ix_crystal_inspections_image_storage_key", "image_storage_key"),
+        Index("ix_crystal_inspections_evidence_retention", "evidence_deleted_at", "created_at"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
@@ -111,7 +112,7 @@ class CrystalInspection(Base):
     )
 
 
-class CrystalInspectionResult(Base):
+class CrystalInspectionResult(WorkspaceScoped, Base):
     """Persisted inference output for one inspection."""
 
     __tablename__ = "crystal_inspection_results"
@@ -124,6 +125,12 @@ class CrystalInspectionResult(Base):
     decision: Mapped[str] = mapped_column(String(32), nullable=False)
     detections_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     rule_results_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    model_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    model_checksum: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    calibration_version_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    calibration_checksum: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    stage_results_json: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    lineage_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     inference_latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     end_to_end_latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

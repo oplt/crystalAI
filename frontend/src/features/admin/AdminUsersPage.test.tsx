@@ -21,6 +21,7 @@ vi.mock("./useAdminUsers", () => ({
             refetch: vi.fn(),
         },
         statusMutation: { isPending: false, variables: undefined, mutate: vi.fn() },
+        permissionsMutation: { isPending: false, mutate: vi.fn() },
         activeCount: 2,
         verifiedCount: 3,
     }),

@@ -10,6 +10,7 @@ from crystal_runtime.acquisition.image import LocalImageSource
 from crystal_runtime.acquisition.rtsp import RTSPCameraSource
 from crystal_runtime.acquisition.usb import USBCameraSource
 from crystal_runtime.acquisition.video import VideoSource
+from crystal_runtime.artifact_resolver import LocalArtifactResolver, RemoteArtifactResolver
 from crystal_runtime.communication.api_client import RecipeSynchronizer, RuntimeAPIClient
 from crystal_runtime.communication.event_publisher import EventPublisher
 from crystal_runtime.communication.heartbeat import HeartbeatSender
@@ -30,8 +31,10 @@ from crystal_runtime.inference import MockInferenceProvider, OnnxObjectDetection
 from crystal_runtime.logging import configure_logging
 from crystal_runtime.pipeline.continuous import ContinuousPipeline
 from crystal_runtime.pipeline.executor import SequentialPipeline
+from crystal_runtime.pipeline.stages import StageExecutor
 from crystal_runtime.rules.base import InspectionRuleConfig
 from crystal_runtime.rules.evaluator import RuleEvaluator
+from crystal_runtime.stage_manifest import StageExecutionManifest
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -43,7 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--image", dest="image_option", type=Path, help="Path to input image.")
     parser.add_argument(
         "--provider",
-        choices=["mock", "onnx", "anomaly", "segmentation", "measurement", "ocr"],
+        choices=["mock", "onnx"],
         default="mock",
         help="Inference provider.",
     )
@@ -73,6 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--model-id", default="default-detector")
     parser.add_argument("--model-version", default="demo-v1")
+    parser.add_argument("--model-version-id", default=None)
     parser.add_argument("--contract-version", choices=["1.0"], default="1.0")
     parser.add_argument("--inspection-id", default=None)
     parser.add_argument("--class-names", default=None, help="Comma-separated class names.")
@@ -90,6 +94,23 @@ def build_parser() -> argparse.ArgumentParser:
         "--rules",
         default=None,
         help="JSON array of sequential inspection rules to evaluate after inference.",
+    )
+
+    parser.add_argument(
+        "--stage-manifest",
+        default=None,
+        help="JSON stage execution manifest for advanced providers.",
+    )
+    parser.add_argument(
+        "--artifact-dir",
+        type=Path,
+        default=None,
+        help="Directory containing server-written one-shot stage artifacts.",
+    )
+    parser.add_argument(
+        "--allow-test-artifacts",
+        action="store_true",
+        help="Explicitly allow test-only artifacts in a stage manifest.",
     )
 
     # Step 7 registration and continuous acquisition modes.
@@ -140,22 +161,6 @@ def _create_provider(config: RuntimeConfig) -> Any:
         )
         provider.load(config.model_path)
         return provider
-    if config.provider == "anomaly":
-        from crystal_runtime.providers.advanced import AnomalyDetectionProvider
-
-        return AnomalyDetectionProvider()
-    if config.provider == "segmentation":
-        from crystal_runtime.providers.advanced import InstanceSegmentationProvider
-
-        return InstanceSegmentationProvider()
-    if config.provider == "measurement":
-        from crystal_runtime.providers.advanced import DimensionalMeasurementProvider
-
-        return DimensionalMeasurementProvider()
-    if config.provider == "ocr":
-        from crystal_runtime.providers.advanced import OCRProvider
-
-        return OCRProvider()
     raise CrystalRuntimeError(f"Unsupported provider: {config.provider}")
 
 
@@ -166,6 +171,15 @@ def _parse_rules(raw_rules: str | None) -> list[InspectionRuleConfig] | None:
     if not isinstance(value, list):
         raise ValueError("--rules must be a JSON array")
     return [InspectionRuleConfig.model_validate(rule) for rule in value]
+
+
+def _parse_stage_manifest(raw_manifest: str | None) -> StageExecutionManifest | None:
+    if raw_manifest is None:
+        return None
+    value = json.loads(raw_manifest)
+    if not isinstance(value, dict):
+        raise ValueError("--stage-manifest must be a JSON object")
+    return StageExecutionManifest.model_validate(value)
 
 
 def _build_metadata(args: argparse.Namespace) -> ModelMetadata:
@@ -243,8 +257,8 @@ def _registration_main(args: argparse.Namespace) -> int:
         source_config.setdefault("url", args.rtsp)
     if source_type is None:
         raise ValueError("--source-type is required for registration")
-    if not args.project_id or not args.station_id or not args.camera_name:
-        raise ValueError("registration requires --project-id, --station-id, and --camera-name")
+    if not args.station_id or not args.camera_name:
+        raise ValueError("registration requires --station-id and --camera-name")
     request = RuntimeRegistrationRequest(
         project_id=args.project_id,
         station_id=args.station_id,
@@ -321,6 +335,7 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
     configure_logging(level=config.log_level, json_logs=config.log_json)
     provider = None
     pipeline = None
+    stage_executor = None
     try:
         provider = _create_provider(config)
         api_client = None
@@ -348,6 +363,14 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
             recipe_synchronizer = RecipeSynchronizer(
                 api_client, interval_seconds=config.recipe_poll_interval_seconds
             )
+        resolver = (
+            RemoteArtifactResolver(api_client)
+            if api_client is not None
+            else LocalArtifactResolver(args.artifact_dir)
+            if args.artifact_dir is not None
+            else None
+        )
+        stage_executor = StageExecutor(resolver, allow_test_artifacts=args.allow_test_artifacts)
         pipeline = ContinuousPipeline(
             config=config,
             provider=provider,
@@ -355,6 +378,7 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
             event_publisher=publisher,
             heartbeat=heartbeat,
             recipe_synchronizer=recipe_synchronizer,
+            stage_executor=stage_executor,
             rules=parsed_rules or [],
             max_frames=args.max_frames,
         )
@@ -369,6 +393,8 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
             pipeline.close()
         elif provider is not None:
             provider.close()
+        if stage_executor is not None and pipeline is None:
+            stage_executor.close()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -393,6 +419,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("specify the input image either positionally or with --image, not both")
 
     provider = None
+    stage_executor = None
+    stage_manifest = None
     try:
         parsed_rules = _parse_rules(args.rules)
         metadata = _build_metadata(args)
@@ -407,11 +435,23 @@ def main(argv: list[str] | None = None) -> int:
             model_metadata=metadata,
         )
         configure_logging(level=config.log_level, json_logs=config.log_json)
-        provider = _create_provider(config)
-        result = SequentialPipeline(config=config, provider=provider).run(
-            LocalImageSource(image_path),
-            include_rule_candidates=bool(parsed_rules),
-        )
+        stage_manifest = _parse_stage_manifest(args.stage_manifest)
+        if stage_manifest is not None:
+            resolver = (
+                LocalArtifactResolver(args.artifact_dir) if args.artifact_dir is not None else None
+            )
+            stage_executor = StageExecutor(resolver, allow_test_artifacts=args.allow_test_artifacts)
+            result = stage_executor.run_frame(
+                LocalImageSource(image_path).acquire(),
+                stage_manifest,
+                include_rule_candidates=bool(parsed_rules),
+            )
+        else:
+            provider = _create_provider(config)
+            result = SequentialPipeline(config=config, provider=provider).run(
+                LocalImageSource(image_path),
+                include_rule_candidates=bool(parsed_rules),
+            )
         result.contract_version = args.contract_version
         result.inspection_id = args.inspection_id
         rule_evaluation = (
@@ -427,14 +467,18 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         if provider is not None:
             provider.close()
+        if stage_executor is not None:
+            stage_executor.close()
 
     indent = 2 if args.pretty else None
-    if rule_evaluation is None:
-        print(result.model_dump_json(indent=indent))
-    else:
-        payload = result.model_dump(mode="json")
+    payload = result.model_dump(mode="json")
+    if args.model_version_id is not None:
+        payload["model_version_id"] = args.model_version_id
+    elif stage_manifest is not None:
+        payload["model_version_id"] = stage_manifest.model_version_id
+    if rule_evaluation is not None:
         payload["rule_evaluation"] = rule_evaluation.model_dump(mode="json")
-        print(json.dumps(payload, indent=indent))
+    print(json.dumps(payload, indent=indent))
     return 0
 
 

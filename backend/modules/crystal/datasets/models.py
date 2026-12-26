@@ -6,6 +6,7 @@ from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text,
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.core.db.base import Base
+from backend.modules.crystal.models import WorkspaceScoped
 
 
 class DatasetVersionStatus(StrEnum):
@@ -16,11 +17,9 @@ class DatasetVersionStatus(StrEnum):
     REJECTED = "rejected"
 
 
-class CrystalDataset(Base):
+class CrystalDataset(WorkspaceScoped, Base):
     __tablename__ = "crystal_datasets"
-    __table_args__ = (
-        UniqueConstraint("name", name="uq_crystal_datasets_name"),
-    )
+    __table_args__ = (UniqueConstraint("name", name="uq_crystal_datasets_name"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     name: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -38,7 +37,7 @@ class CrystalDataset(Base):
     )
 
 
-class CrystalDatasetClass(Base):
+class CrystalDatasetClass(WorkspaceScoped, Base):
     __tablename__ = "crystal_dataset_classes"
     __table_args__ = (
         UniqueConstraint("dataset_id", "name", name="uq_crystal_dataset_classes_name"),
@@ -58,7 +57,7 @@ class CrystalDatasetClass(Base):
     )
 
 
-class CrystalDatasetItem(Base):
+class CrystalDatasetItem(WorkspaceScoped, Base):
     __tablename__ = "crystal_dataset_items"
     __table_args__ = (
         UniqueConstraint("dataset_id", "checksum", name="uq_crystal_dataset_items_checksum"),
@@ -88,7 +87,7 @@ class CrystalDatasetItem(Base):
     )
 
 
-class CrystalDatasetVersion(Base):
+class CrystalDatasetVersion(WorkspaceScoped, Base):
     __tablename__ = "crystal_dataset_versions"
     __table_args__ = (
         UniqueConstraint("dataset_id", "version", name="uq_crystal_dataset_versions_version"),

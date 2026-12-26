@@ -16,13 +16,14 @@ def _safe_url(url: str) -> str:
         host = f"[{host}]"
     if parsed.port is not None:
         host = f"{host}:{parsed.port}"
-    return urlunsplit((parsed.scheme, host, parsed.path, parsed.query, ""))
+    return urlunsplit((parsed.scheme, host, parsed.path, "", ""))
 
 
 class RTSPCameraSource(OpenCVSource):
     """Acquire frames from an RTSP/RTSPS URL with lifecycle management."""
 
     def __init__(self, url: str, **kwargs) -> None:
+        self._has_capture_connector = kwargs.get("capture_factory") is not None
         self.url = url
         super().__init__(url, source_label=_safe_url(url), **kwargs)
 
@@ -30,6 +31,15 @@ class RTSPCameraSource(OpenCVSource):
         parsed = urlsplit(self.url)
         if parsed.scheme not in {"rtsp", "rtsps"} or not parsed.netloc:
             raise ImageAcquisitionError("RTSP source must be an rtsp:// or rtsps:// URL")
+
+    def _create_capture(self):
+        if not self._has_capture_connector:
+            raise ImageAcquisitionError(
+                "RTSP acquisition is unavailable: OpenCV cannot enforce endpoint, DNS and "
+                "redirect restrictions. A network-confined connector is required."
+            )
+        # Injection is for trusted adapters/tests, never untrusted runtime configuration.
+        return super()._create_capture()
 
 
 RTSPSource = RTSPCameraSource

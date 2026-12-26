@@ -20,7 +20,8 @@ HTTP_MULTIPLE_CHOICES = 300
 class ConnectionTestResult:
     connected: bool
     message: str
-    heartbeat: bool = True
+    heartbeat: bool = False
+    configuration_valid: bool = False
 
 
 class IndustrialAdapter(Protocol):
@@ -36,7 +37,12 @@ class IndustrialAdapter(Protocol):
 
 
 class OpcUaAdapter:
-    def test_connection(
+    """Configuration checks only; no authenticated OPC UA session is implemented."""
+
+    def test_connection(self, **kwargs) -> ConnectionTestResult:
+        return self.validate_configuration(**kwargs)
+
+    def validate_configuration(
         self,
         *,
         endpoint: str,
@@ -57,11 +63,20 @@ class OpcUaAdapter:
             )
         if certificate_pem is not None and "BEGIN CERTIFICATE" not in certificate_pem:
             return ConnectionTestResult(False, "Certificate PEM is invalid.")
-        return ConnectionTestResult(True, "OPC UA mapping and certificate configuration are valid.")
+        return ConnectionTestResult(
+            connected=False,
+            message="Configuration validated; live OPC UA connection is not implemented.",
+            configuration_valid=True,
+        )
 
 
 class MqttAdapter:
-    def test_connection(
+    """Configuration checks only; no authenticated MQTT session is implemented."""
+
+    def test_connection(self, **kwargs) -> ConnectionTestResult:
+        return self.validate_configuration(**kwargs)
+
+    def validate_configuration(
         self,
         *,
         endpoint: str,
@@ -83,7 +98,11 @@ class MqttAdapter:
         for key in ("trigger_topic", "result_topic", "heartbeat_topic"):
             if not node_mappings.get(key):
                 return ConnectionTestResult(False, f"Missing MQTT mapping: {key}")
-        return ConnectionTestResult(True, "MQTT mapping and TLS configuration are valid.")
+        return ConnectionTestResult(
+            connected=False,
+            message="Configuration validated; live MQTT connection is not implemented.",
+            configuration_valid=True,
+        )
 
 
 class WebhookAdapter:
@@ -118,6 +137,7 @@ class WebhookAdapter:
                 "Webhook connection test succeeded."
                 if HTTP_OK <= status_code < HTTP_MULTIPLE_CHOICES
                 else f"Webhook returned HTTP {status_code}.",
+                heartbeat=HTTP_OK <= status_code < HTTP_MULTIPLE_CHOICES,
             )
         except (UnsafeTargetError, OutboundResolutionError, httpx.HTTPError, TimeoutError) as exc:
             return ConnectionTestResult(

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, EmailStr
 
@@ -6,6 +7,7 @@ from backend.core.schemas import RequestModel
 
 
 class AdminUserResponse(BaseModel):
+    crystal_role: Literal["owner", "editor", "viewer"] | None = None
     id: str
     email: EmailStr
     full_name: str | None
@@ -26,6 +28,11 @@ class AdminUserListResponse(BaseModel):
 
 class AdminUserStatusUpdate(RequestModel):
     is_active: bool
+
+
+class AdminPermissionsUpdate(RequestModel):
+    is_admin: bool
+    crystal_role: Literal["owner", "editor", "viewer"] | None
 
 
 class AuditLogResponse(BaseModel):

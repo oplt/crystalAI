@@ -84,7 +84,13 @@ class TextValidationRule:
         self._config = config
 
     def evaluate(self, detections: list[Detection]) -> RuleOutcome:
-        texts = [d.text or "" for d in detections]
+        texts = [
+            d.text or ""
+            for d in detections
+            if d.text
+            and d.text_confidence is not None
+            and d.text_confidence >= self._config.min_confidence
+        ]
         joined = "\n".join(text for text in texts if text)
         if self._config.expected_text is not None:
             passed = self._config.expected_text in texts

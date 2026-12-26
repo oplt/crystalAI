@@ -2,9 +2,9 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.db.dependencies import get_db
+from backend.modules.crystal.dependencies import get_crystal_principal as get_current_principal
 from backend.modules.crystal.training import service
 from backend.modules.crystal.training.schemas import TrainingJobCreate, TrainingJobResponse
-from backend.modules.identity.dependencies import get_current_principal
 from backend.modules.identity.public import Principal
 
 router = APIRouter()
@@ -45,6 +45,10 @@ async def create_job(
         name=payload.name,
         provider=payload.provider,
         config=config,
+        idempotency_key=payload.idempotency_key,
+        seed=payload.seed,
+        timeout_seconds=payload.timeout_seconds,
+        max_items=payload.max_items,
     )
     return TrainingJobResponse.model_validate(entity)
 

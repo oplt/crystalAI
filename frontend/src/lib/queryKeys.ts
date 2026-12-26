@@ -24,6 +24,16 @@ export const queryKeys = {
         all: ["crystal"] as const,
         overview: (projectId?: string) => ["crystal", "overview", projectId ?? "all"] as const,
         stations: (projectId?: string) => ["crystal", "stations", projectId ?? "all"] as const,
+        recipes: ["crystal", "recipes"] as const,
+        recipeVersionsAll: ["crystal", "recipe-versions"] as const,
+        recipeVersions: (id: string) => ["crystal", "recipe-versions", id] as const,
+        deployments: ["crystal", "deployments"] as const,
+        datasets: ["crystal", "datasets"] as const,
+        datasetItems: (id: string) => ["crystal", "dataset-items", id] as const,
+        datasetClasses: (id: string) => ["crystal", "dataset-classes", id] as const,
+        datasetVersions: (id: string) => ["crystal", "dataset-versions", id] as const,
+        training: ["crystal", "training-jobs"] as const,
+        industrial: ["crystal", "industrial-integrations"] as const,
         camerasAll: ["crystal", "cameras"] as const,
         cameraAll: ["crystal", "camera"] as const,
         cameras: (projectId?: string) => ["crystal", "cameras", projectId ?? "all"] as const,
@@ -79,7 +89,6 @@ export async function invalidateUserIdentity(queryClient: QueryClient) {
         queryClient.invalidateQueries({ queryKey: queryKeys.users.me }),
     ]);
 }
-
 
 const identityScopedQueries: QueryFilters = { predicate: () => true };
 

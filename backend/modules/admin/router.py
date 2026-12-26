@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.db.dependencies import get_db
 from backend.modules.admin.dependencies import get_admin_user
 from backend.modules.admin.schemas import (
+    AdminPermissionsUpdate,
     AdminUserListResponse,
     AdminUserResponse,
     AdminUserStatusUpdate,
@@ -16,12 +17,13 @@ from backend.modules.identity.public import AccountSummary, Principal
 router = APIRouter()
 
 
-def _user_to_response(user: AccountSummary) -> AdminUserResponse:
+def _user_to_response(user: AccountSummary, crystal_role: str | None = None) -> AdminUserResponse:
     roles = ["user"]
     if user.is_admin:
         roles.append("admin")
 
     return AdminUserResponse(
+        crystal_role=crystal_role,
         id=user.id,
         email=user.email,
         full_name=user.full_name,
@@ -48,8 +50,9 @@ async def list_users(
         search=search,
     )
 
+    roles = await AdminService(db).roles([user.id for user in users])
     return AdminUserListResponse(
-        items=[_user_to_response(user) for user in users],
+        items=[_user_to_response(user, roles.get(user.id)) for user in users],
         total=total,
         page=page,
         page_size=page_size,
@@ -65,7 +68,23 @@ async def get_user(
     user = await AdminService(db).get_user(user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    return _user_to_response(user)
+    roles = await AdminService(db).roles([user.id])
+    return _user_to_response(user, roles.get(user.id))
+
+
+@router.patch("/users/{user_id}/permissions", response_model=AdminUserResponse)
+async def update_permissions(
+    user_id: str,
+    payload: AdminPermissionsUpdate,
+    db: AsyncSession = Depends(get_db),
+    admin: Principal = Depends(get_admin_user),
+):
+    user = await AdminService(db).update_permissions(
+        user_id=user_id,
+        admin_id=admin.id,
+        payload=payload,
+    )
+    return _user_to_response(user, payload.crystal_role)
 
 
 @router.patch("/users/{user_id}/status", response_model=AdminUserResponse)

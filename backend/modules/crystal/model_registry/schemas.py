@@ -1,9 +1,12 @@
 """Pydantic schemas for Crystal model registry."""
 
+import math
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+
+RGB_CHANNELS = 3
 
 
 class CrystalModelCreate(BaseModel):
@@ -49,12 +52,78 @@ class CrystalModelDetailResponse(CrystalModelResponse):
     versions: list[CrystalModelVersionResponse] = Field(default_factory=list)
 
 
+class _AdvancedSignatureMetadata(BaseModel):
+    """Shared strict tensor signature for advanced ONNX tasks."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    input_name: str = Field(min_length=1, max_length=256)
+    output_name: str = Field(min_length=1, max_length=256)
+    input_shape: tuple[int, int, int, int]
+    mean: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    std: tuple[float, float, float] = (255.0, 255.0, 255.0)
+    preprocessing: Literal["stretch_rgb_normalized"] = "stretch_rgb_normalized"
+
+    @field_validator("mean", "std")
+    @classmethod
+    def _finite_normalization(cls, value: tuple[float, float, float]):
+        if any(not math.isfinite(item) for item in value):
+            raise ValueError("Normalization values must be finite.")
+        return value
+
+    @field_validator("std")
+    @classmethod
+    def _positive_std(cls, value: tuple[float, float, float]):
+        if any(item <= 0 for item in value):
+            raise ValueError("Normalization standard deviations must be positive.")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_input_shape(self):
+        if self.input_shape[0] != 1 or self.input_shape[1] != RGB_CHANNELS:
+            raise ValueError("Advanced tensors require one three-channel NCHW image.")
+        if self.input_shape[2] <= 0 or self.input_shape[3] <= 0:
+            raise ValueError("Advanced tensor input dimensions must be positive.")
+        return self
+
+
+class AnomalySignatureMetadata(_AdvancedSignatureMetadata):
+    output_shape: tuple[int, int] = (1, 1)
+
+    @model_validator(mode="after")
+    def _validate_output_shape(self):
+        if self.output_shape != (1, 1):
+            raise ValueError("Anomaly output must have explicit shape [1, 1].")
+        return self
+
+
+class SegmentationSignatureMetadata(_AdvancedSignatureMetadata):
+    output_shape: tuple[int, int, int, int]
+    mask_layout: Literal["NCHW", "NHWC"] = "NCHW"
+    mask_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _validate_output_shape(self):
+        if self.mask_layout == "NCHW":
+            if self.output_shape[0] != 1 or self.output_shape[1] != 1:
+                raise ValueError("NCHW masks require shape [1, 1, H, W].")
+            if self.output_shape[2] <= 0 or self.output_shape[3] <= 0:
+                raise ValueError("Mask dimensions must be positive.")
+        elif self.output_shape[0] != 1 or self.output_shape[3] != 1:
+            raise ValueError("NHWC masks require shape [1, H, W, 1].")
+        elif self.output_shape[1] <= 0 or self.output_shape[2] <= 0:
+            raise ValueError("Mask dimensions must be positive.")
+        return self
+
+
 class ModelInferenceMetadata(BaseModel):
     """Validated inference options accepted from model metadata."""
 
     model_config = ConfigDict(extra="forbid")
 
     provider: Literal["onnx", "mock"] = "onnx"
+    task: Literal["object_detection", "anomaly", "segmentation"] = "object_detection"
+    signature: AnomalySignatureMetadata | SegmentationSignatureMetadata | None = None
     model_id: str | None = Field(default=None, min_length=1)
     input_name: str | None = Field(default=None, min_length=1)
     output_name: str | None = Field(default=None, min_length=1)
@@ -78,6 +147,18 @@ class ModelInferenceMetadata(BaseModel):
             raise ValueError("std values must be positive.")
         return value
 
+    @model_validator(mode="after")
+    def _validate_task_signature(self) -> "ModelInferenceMetadata":
+        if self.task == "object_detection" and self.signature is not None:
+            raise ValueError("Object-detection metadata cannot include an advanced signature.")
+        if self.task == "anomaly" and not isinstance(self.signature, AnomalySignatureMetadata):
+            raise ValueError("Anomaly metadata requires an anomaly signature.")
+        if self.task == "segmentation" and not isinstance(
+            self.signature, SegmentationSignatureMetadata
+        ):
+            raise ValueError("Segmentation metadata requires a segmentation signature.")
+        return self
+
 
 def parse_model_inference_metadata(
     value: dict[str, Any], *, allow_mock: bool = False
@@ -86,4 +167,6 @@ def parse_model_inference_metadata(
     metadata = ModelInferenceMetadata.model_validate(value)
     if metadata.provider == "mock" and not allow_mock:
         raise ValueError("mock inference requires explicit test opt-in.")
+    if metadata.task != "object_detection" and metadata.provider != "onnx":
+        raise ValueError("Advanced tasks require an ONNX artifact.")
     return metadata.model_dump(mode="json", exclude_unset=True)

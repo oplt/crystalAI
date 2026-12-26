@@ -1,6 +1,7 @@
 """Pydantic schemas and versioned contracts for Crystal inspections."""
 
 import json
+import math
 from datetime import datetime
 from typing import Any, Literal
 
@@ -16,6 +17,18 @@ from backend.modules.crystal.inspections.models import InspectionDecision
 
 MAX_INSPECTION_RULES = 20
 MAX_RULES_JSON_BYTES = 16 * 1024
+
+RuleType = Literal[
+    "object_presence",
+    "object_absence",
+    "object_count",
+    "confidence_threshold",
+    "max_defects",
+    "anomaly_threshold",
+    "mask_area_limit",
+    "dimension_tolerance",
+    "text_validation",
+]
 
 
 def validate_rule_configuration(rules: list[dict[str, Any]]) -> None:
@@ -34,21 +47,7 @@ class InspectionRuleSchema(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    rule_type: Literal[
-        "object_presence",
-        "object_absence",
-        "object_count",
-        "confidence_threshold",
-        "max_defects",
-        "anomaly_threshold",
-        "mask_area_limit",
-        "dimension_tolerance",
-        "text_validation",
-        "anomaly_threshold",
-        "mask_area_limit",
-        "dimension_tolerance",
-        "text_validation",
-    ] = Field(validation_alias=AliasChoices("rule_type", "type"))
+    rule_type: RuleType = Field(validation_alias=AliasChoices("rule_type", "type"))
     label: str | None = Field(
         default=None,
         max_length=255,
@@ -99,6 +98,10 @@ class RuntimeDetection(BaseModel):
 
     @model_validator(mode="after")
     def _sync_class_names(self) -> "RuntimeDetection":
+        if not all(math.isfinite(value) and value >= 0 for value in self.bbox):
+            raise ValueError("Detection coordinates must be finite original-image pixels.")
+        if self.bbox[2] <= self.bbox[0] or self.bbox[3] <= self.bbox[1]:
+            raise ValueError("Detection boxes must have positive width and height.")
         if self.label and not self.class_name:
             self.class_name = self.label
         elif self.class_name and not self.label:
@@ -115,13 +118,7 @@ class RuleResultContract(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    rule_type: Literal[
-        "object_presence",
-        "object_absence",
-        "object_count",
-        "confidence_threshold",
-        "max_defects",
-    ]
+    rule_type: RuleType
     passed: bool
     decision_on_fail: Literal["FAIL", "REVIEW"] = "FAIL"
     message: str = ""
@@ -156,6 +153,7 @@ class RuntimeInferenceRequest(BaseModel):
     model_checksum: str
     runtime: dict[str, Any] = Field(default_factory=dict)
     rules: list[dict[str, Any]] = Field(default_factory=list, max_length=MAX_INSPECTION_RULES)
+    stage_manifest: dict[str, Any] | None = None
 
 
 class RuntimeInferenceResponse(BaseModel):
@@ -173,6 +171,8 @@ class RuntimeInferenceResponse(BaseModel):
     runtime_latency_ms: float = Field(default=0.0, ge=0)
     rule_evaluation: RuleEvaluationContract
     error_message: str | None = None
+    stage_results: list[dict[str, Any]] = Field(default_factory=list)
+    lineage: dict[str, Any] = Field(default_factory=dict)
 
     def __init__(self, **data: Any) -> None:
         # Older inspection callers constructed this schema with decision and
@@ -189,6 +189,12 @@ class RuntimeInferenceResponse(BaseModel):
             data.setdefault("model_version_id", "")
             data.setdefault("model_version", "")
         super().__init__(**data)
+
+    @model_validator(mode="after")
+    def _error_requires_error_decision(self) -> "RuntimeInferenceResponse":
+        if self.error_message and self.rule_evaluation.decision != InspectionDecision.ERROR:
+            raise ValueError("An execution error requires an ERROR decision.")
+        return self
 
     @property
     def decision(self) -> InspectionDecision:
@@ -251,6 +257,12 @@ class InspectionResultResponse(BaseModel):
     decision: InspectionDecision
     detections: list[RuntimeDetection] = Field(default_factory=list)
     rule_results: list[RuleResultContract] = Field(default_factory=list)
+    model_version_id: str | None = None
+    model_checksum: str | None = None
+    calibration_version_id: str | None = None
+    calibration_checksum: str | None = None
+    stage_results: list[dict[str, Any]] = Field(default_factory=list)
+    lineage: dict[str, Any] = Field(default_factory=dict)
     inference_latency_ms: float | None = None
     end_to_end_latency_ms: float | None = None
 
@@ -341,6 +353,12 @@ def inspection_result_response(
         decision=_value(result, "decision"),
         detections=_value(result, "detections_json", default=[]),
         rule_results=_value(result, "rule_results_json", "rule_outcomes_json", default=[]),
+        model_version_id=_value(result, "model_version_id"),
+        model_checksum=_value(result, "model_checksum"),
+        calibration_version_id=_value(result, "calibration_version_id"),
+        calibration_checksum=_value(result, "calibration_checksum"),
+        stage_results=_value(result, "stage_results_json", default=[]),
+        lineage=_value(result, "lineage_json", default={}),
         inference_latency_ms=_value(result, "inference_latency_ms", "inference_ms"),
         end_to_end_latency_ms=_value(result, "end_to_end_latency_ms", "total_ms"),
     )

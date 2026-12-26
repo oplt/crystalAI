@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.modules.identity.organizations.models import Organization
 from backend.modules.identity.organizations.repository import OrganizationsRepository
 from backend.modules.identity.organizations.schemas import (
+    OrganizationActiveUpdate,
     OrganizationMemberCreate,
     OrganizationMemberResponse,
     OrganizationPolicyUpdate,
@@ -60,6 +61,7 @@ class OrganizationsService:
                 email=member_user.email,
                 full_name=member_user.full_name,
                 role=cast(OrganizationRole, member.role),
+                active=member.active,
             )
             for member, member_user in await self.repo.list_members(organization_id)
         ]
@@ -71,9 +73,10 @@ class OrganizationsService:
         user = await self.repo.get_user(payload.user_id)
         if user is None:
             raise HTTPException(status_code=404, detail="User not found")
-        existing = await self.repo.get_membership(organization_id, user.id)
+        existing = await self.repo.get_membership_including_inactive(organization_id, user.id)
         if existing:
             existing.role = payload.role
+            existing.active = True
             member = existing
         else:
             member = await self.repo.add_member(
@@ -85,6 +88,7 @@ class OrganizationsService:
             email=user.email,
             full_name=user.full_name,
             role=cast(OrganizationRole, member.role),
+            active=member.active,
         )
 
     async def _get_for_user(self, organization_id: str, user_id: str) -> Organization:
@@ -102,6 +106,22 @@ class OrganizationsService:
             )
         return organization
 
+    async def update_active(
+        self, organization_id: str, actor_id: str, payload: OrganizationActiveUpdate
+    ) -> OrganizationResponse:
+        organization = await self.repo.get_by_id(organization_id)
+        if organization is None:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        membership = await self.repo.get_membership_for_administration(organization.id, actor_id)
+        if membership is None or membership.role not in {"owner", "admin"}:
+            raise HTTPException(
+                status_code=403, detail="Organization administrator access required"
+            )
+        organization.is_active = payload.is_active
+        await self.db.commit()
+        await self.db.refresh(organization)
+        return self._organization_response(organization)
+
     @staticmethod
     def _organization_response(organization: Organization) -> OrganizationResponse:
         return OrganizationResponse(
@@ -111,4 +131,5 @@ class OrganizationsService:
             slug=organization.slug,
             processing_policy=cast(OrganizationProcessingPolicy, organization.processing_policy),
             created_at=organization.created_at,
+            is_active=organization.is_active,
         )

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.db.dependencies import get_db
+from backend.modules.crystal.dependencies import get_crystal_principal as get_current_principal
 from backend.modules.crystal.model_registry import service
 from backend.modules.crystal.model_registry.schemas import (
     CrystalModelCreate,
@@ -16,7 +17,6 @@ from backend.modules.crystal.model_registry.schemas import (
 )
 from backend.modules.crystal.model_registry.validation import MAX_ARTIFACT_BYTES
 from backend.modules.crystal.uploads import read_bounded_upload
-from backend.modules.identity.dependencies import get_current_principal
 from backend.modules.identity.public import Principal
 
 router = APIRouter()

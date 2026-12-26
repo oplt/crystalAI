@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.db.dependencies import get_db
+from backend.modules.crystal.calibration.schemas import CalibrationRead
 from backend.modules.crystal.cameras.models import CrystalCamera
 from backend.modules.crystal.cameras.schemas import (
     CameraCreate,
@@ -19,7 +20,7 @@ from backend.modules.crystal.cameras.schemas import (
     RuntimeRegisterResponse,
 )
 from backend.modules.crystal.cameras.service import CameraService
-from backend.modules.identity.dependencies import get_current_principal
+from backend.modules.crystal.dependencies import get_crystal_principal as get_current_principal
 from backend.modules.identity.public import Principal
 
 router = APIRouter()
@@ -71,6 +72,33 @@ async def runtime_recipe(
     db: AsyncSession = Depends(get_db),
 ) -> RuntimeRecipeResponse:
     return await CameraService(db).get_recipe(camera)
+
+
+@router.get("/cameras/runtime/artifacts/{model_version_id}")
+async def runtime_artifact(
+    model_version_id: str,
+    camera: CrystalCamera = Depends(_runtime_camera),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    version, content = await CameraService(db).get_runtime_artifact(camera, model_version_id)
+    return Response(
+        content=content,
+        media_type="application/octet-stream",
+        headers={
+            "X-Model-Checksum": version.checksum,
+            "Cache-Control": "private, max-age=300",
+        },
+    )
+
+
+@router.get("/cameras/runtime/calibrations/{calibration_id}", response_model=CalibrationRead)
+async def runtime_calibration(
+    calibration_id: str,
+    camera: CrystalCamera = Depends(_runtime_camera),
+    db: AsyncSession = Depends(get_db),
+) -> CalibrationRead:
+    entity = await CameraService(db).get_runtime_calibration(camera, calibration_id)
+    return CalibrationRead.model_validate(entity)
 
 
 @router.post("/cameras/runtime/events", response_model=RuntimeEventResponse)

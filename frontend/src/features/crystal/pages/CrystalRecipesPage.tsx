@@ -1,30 +1,58 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Workflow } from "lucide-react";
 import { crystalApi } from "@/api/crystal";
-import { EmptyState, LoadingState } from "@/components/Feedback";
-import { PageHeader, PageShell, Stack } from "@/components/PageLayout";
 import { SectionCard } from "@/components/Section";
-import { QueryBoundary } from "@/components/ui/QueryBoundary";
-import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
+import { queryKeys } from "@/lib/queryKeys";
+import { OperationForm, RecordSelect, ResourceFields } from "../configuration/OperationForm";
+import { resourceSchema } from "../configuration/validation";
+import { RecipeVersions } from "../configuration/RecipeVersions";
+import { ResourceBoundary, ResourceList, ResourcePage } from "../configuration/ResourceView";
 
 export default function CrystalRecipesPage() {
+    const [selected, setSelected] = useState("");
     const recipes = useQuery({
-        queryKey: ["crystal", "recipes"],
+        queryKey: queryKeys.crystal.recipes,
         queryFn: ({ signal }) => crystalApi.listRecipes(undefined, signal),
     });
+    const activeId = recipes.data?.some((item) => item.id === selected) ? selected : (recipes.data?.[0]?.id ?? "");
     return (
-        <PageShell width="wide">
-            <Stack gap="lg">
-                <CrystalWorkspaceNav />
-                <PageHeader title="Inspection recipes" description="Configure independent immutable inspection recipes." icon={<Workflow aria-hidden="true" />} />
-                <QueryBoundary isLoading={recipes.isLoading} isError={recipes.isError} error={recipes.error} errorTitle="Recipes unavailable" onRetry={() => void recipes.refetch()} loadingFallback={<LoadingState label="Loading recipes" />}>
-                    {recipes.data?.length ? (
-                        <SectionCard title="Recipes">
-                            {recipes.data.map((recipe) => <p key={recipe.id} className="text-sm">{recipe.name} - {recipe.status}</p>)}
-                        </SectionCard>
-                    ) : <EmptyState icon={<Workflow aria-hidden="true" />} title="No recipes" description="Create a recipe to begin." />}
-                </QueryBoundary>
-            </Stack>
-        </PageShell>
+        <ResourcePage
+            title="Inspection recipes"
+            description="Create an immutable version, publish it, then activate it on a station."
+            icon={Workflow}
+        >
+            <ResourceBoundary query={recipes}>
+                <SectionCard title="Create recipe">
+                    <OperationForm
+                        schema={resourceSchema}
+                        mutationFn={crystalApi.createRecipe}
+                        invalidate={[queryKeys.crystal.recipes]}
+                        label="Create recipe"
+                        onSuccess={(recipe) => setSelected(recipe.id)}
+                    >
+                        <ResourceFields />
+                    </OperationForm>
+                </SectionCard>
+                <SectionCard title="Recipes">
+                    <ResourceList
+                        items={recipes.data ?? []}
+                        render={(recipe) => (
+                            <p>
+                                {recipe.name} — {recipe.status}
+                            </p>
+                        )}
+                    />
+                    <RecordSelect
+                        name="recipe"
+                        label="Recipe to configure"
+                        options={recipes.data ?? []}
+                        value={activeId}
+                        onChange={(event) => setSelected(event.target.value)}
+                    />
+                </SectionCard>
+                {activeId ? <RecipeVersions key={activeId} recipeId={activeId} /> : null}
+            </ResourceBoundary>
+        </ResourcePage>
     );
 }

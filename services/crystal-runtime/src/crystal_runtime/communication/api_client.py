@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from collections.abc import Callable
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.parse import quote, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from crystal_runtime.contracts import (
     ActiveRecipe,
@@ -44,10 +46,25 @@ class APIContractError(APIError):
     """The control plane returned an invalid response contract."""
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        return None
+
+
 def _normalize_base_url(base_url: str) -> str:
     value = base_url.strip().rstrip("/")
-    if not value:
-        raise ValueError("API base URL must not be empty")
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(
+            "API base URL must be an HTTP(S) URL without credentials, query or fragment"
+        )
     if value.endswith("/api/v1/crystal"):
         return value
     if value.endswith("/api/v1"):
@@ -81,7 +98,7 @@ class RuntimeAPIClient:
         self.camera_id: str | None = None
         self.station_id: str | None = None
         self.timeout_seconds = timeout_seconds
-        self._opener = opener or urlopen
+        self._opener = opener or build_opener(ProxyHandler({}), _NoRedirect()).open
         if not callable(self._opener) and callable(getattr(self._opener, "open", None)):
             self._opener = self._opener.open
 
@@ -127,6 +144,8 @@ class RuntimeAPIClient:
         except (URLError, TimeoutError, OSError) as exc:
             raise APIError("Control-plane request failed", retryable=True) from exc
 
+        if 300 <= status < 400:
+            raise APIError("Control-plane redirects are not allowed", status_code=status)
         if status >= 400:
             error_class = APIAuthenticationError if status in {401, 403} else APIError
             raise error_class(
@@ -143,6 +162,55 @@ class RuntimeAPIClient:
         if not isinstance(decoded, dict):
             raise APIContractError("Control-plane response must be a JSON object")
         return decoded
+
+    def _request_bytes(self, path: str, *, max_bytes: int) -> bytes:
+        if not self.token:
+            raise APIAuthenticationError("A runtime bearer token is required")
+        request = Request(
+            f"{self.base_url}{path}",
+            headers={
+                "Accept": "application/octet-stream",
+                "Authorization": f"Bearer {self.token}",
+            },
+            method="GET",
+        )
+        try:
+            response = self._opener(request, timeout=self.timeout_seconds)
+            try:
+                raw = response.read(max_bytes + 1)
+                status = getattr(response, "status", None)
+                if status is None:
+                    getcode = getattr(response, "getcode", None)
+                    status = getcode() if callable(getcode) else 200
+            finally:
+                close = getattr(response, "close", None)
+                if callable(close):
+                    close()
+        except HTTPError as exc:
+            error_class = APIAuthenticationError if exc.code in {401, 403} else APIError
+            raise error_class(
+                f"Control-plane request failed with HTTP {exc.code}",
+                status_code=exc.code,
+                retryable=exc.code == 429 or exc.code >= 500,
+            ) from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            raise APIError("Control-plane artifact request failed", retryable=True) from exc
+        if 300 <= status < 400:
+            raise APIError("Control-plane redirects are not allowed", status_code=status)
+        if status >= 400:
+            error_class = APIAuthenticationError if status in {401, 403} else APIError
+            raise error_class(
+                f"Control-plane request failed with HTTP {status}", status_code=status
+            )
+        if len(raw) > max_bytes:
+            raise APIContractError("Control-plane artifact exceeds the size limit")
+        return raw
+
+    @staticmethod
+    def _runtime_identifier(value: str, *, label: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,36}", value):
+            raise ValueError(f"Invalid {label} identifier")
+        return quote(value, safe="")
 
     def register(
         self,
@@ -191,6 +259,23 @@ class RuntimeAPIClient:
             else HeartbeatRequest(status=status, metrics=metrics)
         )
         return self._request("POST", "/cameras/runtime/heartbeat", request)
+
+    def get_artifact_bytes(
+        self, model_version_id: str, *, max_bytes: int = 100 * 1024 * 1024
+    ) -> bytes:
+        """Download one approved artifact with authenticated, bounded binary I/O."""
+
+        identifier = self._runtime_identifier(model_version_id, label="model version")
+        return self._request_bytes(f"/cameras/runtime/artifacts/{identifier}", max_bytes=max_bytes)
+
+    def get_calibration(self, calibration_version_id: str) -> dict[str, Any]:
+        """Fetch an approved calibration snapshot for continuous stage execution."""
+
+        identifier = self._runtime_identifier(calibration_version_id, label="calibration version")
+        payload = self._request("GET", f"/cameras/runtime/calibrations/{identifier}")
+        if not isinstance(payload, dict):
+            raise APIContractError("Invalid calibration response")
+        return payload
 
     def get_recipe(self) -> ActiveRecipe:
         """Fetch and validate the active recipe for the registered camera."""

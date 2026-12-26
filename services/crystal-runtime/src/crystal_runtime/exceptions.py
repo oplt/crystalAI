@@ -27,3 +27,19 @@ class UnsupportedModelFormatError(CrystalRuntimeError):
 
 class InferenceError(CrystalRuntimeError):
     """Raised when model loading or inference execution fails."""
+
+
+class CalibrationError(CrystalRuntimeError):
+    """Raised when calibration is missing, mismatched, or invalid."""
+
+
+class MeasurementError(CrystalRuntimeError):
+    """Raised when a calibrated measurement cannot be computed safely."""
+
+
+class OCRError(CrystalRuntimeError):
+    """Raised when OCR execution or structured output validation fails."""
+
+
+class ArtifactValidationError(CrystalRuntimeError):
+    """Raised when an ONNX artifact or its lineage fails validation."""

@@ -1,0 +1,221 @@
+{
+  "version": 1,
+  "input": "input.png",
+  "input_sha256": "a8fafad7bd6b602abc88d25c880f33a8dd565f8b90239de2c39621b6c44f40dd",
+  "fixtures": [
+    {
+      "file": "yolo_v8_chw.onnx",
+      "metadata": {
+        "output_format": "yolo_v8",
+        "output_layout": "chw",
+        "class_names": [
+          "dent",
+          "scratch"
+        ]
+      },
+      "detections": [
+        {
+          "class_id": 0,
+          "confidence": 0.9,
+          "bbox": [
+            2,
+            1,
+            6,
+            3
+          ]
+        },
+        {
+          "class_id": 1,
+          "confidence": 0.7,
+          "bbox": [
+            0,
+            0,
+            8,
+            4
+          ]
+        }
+      ],
+      "sha256": "a1882964b05f9b7642ac2f1baab844ccb1f4329a252d0e1ea79ef3f5a242e17a"
+    },
+    {
+      "file": "yolo_v8_hwc.onnx",
+      "metadata": {
+        "output_format": "yolo_v8",
+        "output_layout": "hwc",
+        "class_names": [
+          "dent",
+          "scratch"
+        ]
+      },
+      "detections": [
+        {
+          "class_id": 0,
+          "confidence": 0.9,
+          "bbox": [
+            2,
+            1,
+            6,
+            3
+          ]
+        },
+        {
+          "class_id": 1,
+          "confidence": 0.7,
+          "bbox": [
+            0,
+            0,
+            8,
+            4
+          ]
+        }
+      ],
+      "sha256": "757b12bbc1e24550a4476c81385d4c38eb4e973f85e9e9f6b986a0462481c10d"
+    },
+    {
+      "file": "yolo_v5_chw.onnx",
+      "metadata": {
+        "output_format": "yolo_v5",
+        "output_layout": "chw",
+        "class_names": [
+          "dent",
+          "scratch"
+        ]
+      },
+      "detections": [
+        {
+          "class_id": 0,
+          "confidence": 0.9,
+          "bbox": [
+            2,
+            1,
+            6,
+            3
+          ]
+        },
+        {
+          "class_id": 1,
+          "confidence": 0.7,
+          "bbox": [
+            0,
+            0,
+            8,
+            4
+          ]
+        }
+      ],
+      "sha256": "13c522c7c362897fbd8c8a60d8fbaebe6a170b0241f73861887d911889c7959e"
+    },
+    {
+      "file": "yolo_v5_hwc.onnx",
+      "metadata": {
+        "output_format": "yolo_v5",
+        "output_layout": "hwc",
+        "class_names": [
+          "dent",
+          "scratch"
+        ]
+      },
+      "detections": [
+        {
+          "class_id": 0,
+          "confidence": 0.9,
+          "bbox": [
+            2,
+            1,
+            6,
+            3
+          ]
+        },
+        {
+          "class_id": 1,
+          "confidence": 0.7,
+          "bbox": [
+            0,
+            0,
+            8,
+            4
+          ]
+        }
+      ],
+      "sha256": "187f8dc46b069a25e4df15a0c3dc2cb5498e120863d281d34b174f61e917ae94"
+    },
+    {
+      "file": "rgb_probe.onnx",
+      "metadata": {
+        "output_format": "nms_free",
+        "class_names": [
+          "dent",
+          "scratch"
+        ]
+      },
+      "detections": [
+        {
+          "class_id": 0,
+          "confidence": 0.9,
+          "bbox": [
+            2,
+            1,
+            6,
+            3
+          ]
+        }
+      ],
+      "sha256": "6db900dc423ea68469c3ae8f6761b33c6c3758b54419f6586fd2fddf99193cce"
+    },
+    {
+      "file": "empty.onnx",
+      "metadata": {
+        "output_format": "nms_free",
+        "class_names": [
+          "dent",
+          "scratch"
+        ]
+      },
+      "detections": [],
+      "sha256": "4a9d755c29eae310a878484637e2971fbe9f5dbe0370b69a0bd1e13e7c469968"
+    },
+    {
+      "file": "nms_free.onnx",
+      "metadata": {
+        "output_format": "nms_free",
+        "class_names": [
+          "dent",
+          "scratch"
+        ]
+      },
+      "detections": [
+        {
+          "class_id": 0,
+          "confidence": 0.9,
+          "bbox": [
+            2,
+            1,
+            6,
+            3
+          ]
+        },
+        {
+          "class_id": 0,
+          "confidence": 0.8,
+          "bbox": [
+            2,
+            1,
+            6,
+            3
+          ]
+        },
+        {
+          "class_id": 1,
+          "confidence": 0.7,
+          "bbox": [
+            0,
+            0,
+            8,
+            4
+          ]
+        }
+      ],
+      "sha256": "e208ea3612a23a0cb9e7915a4f7f522225b2a9c9e56df0b70b5df0a764fa1fda"
+    }
+  ]
+}

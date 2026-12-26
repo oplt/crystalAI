@@ -6,6 +6,7 @@ from sqlalchemy import JSON, DateTime, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.core.db.base import Base
+from backend.modules.crystal.models import WorkspaceScoped
 
 
 class StationStatus(StrEnum):
@@ -14,11 +15,9 @@ class StationStatus(StrEnum):
     MAINTENANCE = "maintenance"
 
 
-class CrystalStation(Base):
+class CrystalStation(WorkspaceScoped, Base):
     __tablename__ = "crystal_stations"
-    __table_args__ = (
-        UniqueConstraint("name", name="uq_crystal_stations_name"),
-    )
+    __table_args__ = (UniqueConstraint("name", name="uq_crystal_stations_name"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     name: Mapped[str] = mapped_column(String(128), nullable=False)

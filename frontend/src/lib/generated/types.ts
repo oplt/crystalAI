@@ -17,6 +17,9 @@ export type ApiPaths = {
   "/api/v1/admin/users/{user_id}": {
     get: {"operationId":"get_user_api_v1_admin_users__user_id__get","tags":["admin"]};
   };
+  "/api/v1/admin/users/{user_id}/permissions": {
+    patch: {"operationId":"update_permissions_api_v1_admin_users__user_id__permissions_patch","tags":["admin"]};
+  };
   "/api/v1/admin/users/{user_id}/status": {
     patch: {"operationId":"update_user_status_api_v1_admin_users__user_id__status_patch","tags":["admin"]};
   };
@@ -56,6 +59,16 @@ export type ApiPaths = {
   "/api/v1/auth/verify-email": {
     post: {"operationId":"verify_email_api_v1_auth_verify_email_post","tags":["auth"]};
   };
+  "/api/v1/crystal/calibrations": {
+    get: {"operationId":"list_calibrations_api_v1_crystal_calibrations_get","tags":["crystal"]};
+    post: {"operationId":"create_calibration_api_v1_crystal_calibrations_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/calibrations/{calibration_id}": {
+    get: {"operationId":"get_calibration_api_v1_crystal_calibrations__calibration_id__get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/calibrations/{calibration_id}/review": {
+    post: {"operationId":"review_calibration_api_v1_crystal_calibrations__calibration_id__review_post","tags":["crystal"]};
+  };
   "/api/v1/crystal/cameras": {
     get: {"operationId":"list_cameras_api_v1_crystal_cameras_get","tags":["crystal"]};
     post: {"operationId":"create_camera_api_v1_crystal_cameras_post","tags":["crystal"]};
@@ -70,6 +83,12 @@ export type ApiPaths = {
   };
   "/api/v1/crystal/cameras/{camera_id}/preview": {
     get: {"operationId":"camera_preview_api_v1_crystal_cameras__camera_id__preview_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/runtime/artifacts/{model_version_id}": {
+    get: {"operationId":"runtime_artifact_api_v1_crystal_cameras_runtime_artifacts__model_version_id__get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/cameras/runtime/calibrations/{calibration_id}": {
+    get: {"operationId":"runtime_calibration_api_v1_crystal_cameras_runtime_calibrations__calibration_id__get","tags":["crystal"]};
   };
   "/api/v1/crystal/cameras/runtime/events": {
     post: {"operationId":"runtime_events_api_v1_crystal_cameras_runtime_events_post","tags":["crystal"]};
@@ -314,6 +333,9 @@ export type ApiPaths = {
   "/api/v1/organizations/{organization_id}": {
     get: {"operationId":"get_organization_api_v1_organizations__organization_id__get","tags":["organizations"]};
   };
+  "/api/v1/organizations/{organization_id}/active": {
+    patch: {"operationId":"update_organization_active_api_v1_organizations__organization_id__active_patch","tags":["organizations"]};
+  };
   "/api/v1/organizations/{organization_id}/members": {
     get: {"operationId":"list_members_api_v1_organizations__organization_id__members_get","tags":["organizations"]};
     post: {"operationId":"add_member_api_v1_organizations__organization_id__members_post","tags":["organizations"]};
@@ -371,6 +393,11 @@ export type ApiPaths = {
   };
 };
 
+export type AdminPermissionsUpdate = {
+    "crystal_role": "owner" | "editor" | "viewer" | null;
+    "is_admin": boolean;
+  };
+
 export type AdminUserListResponse = {
     "items": Array<AdminUserResponse>;
     "page": number;
@@ -380,6 +407,7 @@ export type AdminUserListResponse = {
 
 export type AdminUserResponse = {
     "created_at": string;
+    "crystal_role"?: "owner" | "editor" | "viewer" | null;
     "email": string;
     "full_name": string | null;
     "id": string;
@@ -505,6 +533,57 @@ export type Body_upload_model_version_api_v1_crystal_models__model_id__versions_
     "format"?: string;
     "metadata"?: string;
     "version": string;
+  };
+
+export type CalibrationApproval = {
+    "notes"?: string | null;
+    "status"?: "approved" | "rejected";
+  };
+
+export type CalibrationCreate = {
+    "camera_id"?: string | null;
+    "geometry": CalibrationGeometry;
+    "lens_id"?: string | null;
+    "notes"?: string | null;
+    "station_id": string;
+    "uncertainty": CalibrationUncertainty;
+    "version": string;
+  };
+
+export type CalibrationGeometry = {
+    "distortion_coefficients"?: Array<number>;
+    "focal_length_mm": number;
+    "image_height_px": number;
+    "image_width_px": number;
+    "pixel_size_mm": number;
+    "principal_point_px": Array<number>;
+    "working_distance_mm": number;
+  };
+
+export type CalibrationRead = {
+    "approval_notes"?: string | null;
+    "approved_at"?: string | null;
+    "approved_by_id"?: string | null;
+    "camera_id"?: string | null;
+    "checksum": string;
+    "created_at": string;
+    "created_by_id": string;
+    "geometry": Record<string, unknown>;
+    "id": string;
+    "lens_id"?: string | null;
+    "notes"?: string | null;
+    "station_id": string;
+    "status": string;
+    "uncertainty": Record<string, unknown>;
+    "updated_at": string;
+    "version": string;
+  };
+
+export type CalibrationUncertainty = {
+    "angular_deg": number;
+    "coverage_probability": number;
+    "scale_factor": number;
+    "translation_mm": number;
   };
 
 export type CameraCreate = {
@@ -880,12 +959,18 @@ export type InspectionHistoryResponse = {
   };
 
 export type InspectionResultResponse = {
+    "calibration_checksum"?: string | null;
+    "calibration_version_id"?: string | null;
     "decision": InspectionDecision;
     "detections"?: Array<RuntimeDetection>;
     "end_to_end_latency_ms"?: number | null;
     "inference_latency_ms"?: number | null;
     "inspection_id": string;
+    "lineage"?: Record<string, unknown>;
+    "model_checksum"?: string | null;
+    "model_version_id"?: string | null;
     "rule_results"?: Array<RuleResultContract>;
+    "stage_results"?: Array<Record<string, unknown>>;
   };
 
 export type InspectionRuleSchema = {
@@ -996,6 +1081,10 @@ export type ObservabilityToolLink = {
     "url": string | null;
   };
 
+export type OrganizationActiveUpdate = {
+    "is_active": boolean;
+  };
+
 export type OrganizationCreate = {
     "name": string;
     "slug": string;
@@ -1007,6 +1096,7 @@ export type OrganizationMemberCreate = {
   };
 
 export type OrganizationMemberResponse = {
+    "active"?: boolean;
     "email": string;
     "full_name": string | null;
     "role": "owner" | "admin" | "member";
@@ -1020,6 +1110,7 @@ export type OrganizationPolicyUpdate = {
 export type OrganizationResponse = {
     "created_at": string;
     "id": string;
+    "is_active": boolean;
     "name": string;
     "owner_id": string;
     "processing_policy": "local_only" | "hybrid" | "cloud_allowed";
@@ -1155,7 +1246,7 @@ export type RuleResultContract = {
     "details"?: Record<string, unknown>;
     "message"?: string;
     "passed": boolean;
-    "rule_type": "object_presence" | "object_absence" | "object_count" | "confidence_threshold" | "max_defects";
+    "rule_type": "object_presence" | "object_absence" | "object_count" | "confidence_threshold" | "max_defects" | "anomaly_threshold" | "mask_area_limit" | "dimension_tolerance" | "text_validation";
   };
 
 export type RuntimeDetection = {
@@ -1198,9 +1289,11 @@ export type RuntimeEventResult = {
     "image_width": number;
     "inference_latency_ms"?: number | null;
     "latency"?: Record<string, unknown> | null;
+    "lineage"?: Record<string, unknown>;
     "model_id": string;
     "model_version": string;
     "rule_evaluation"?: RuleEvaluationContract | null;
+    "stage_results"?: Array<Record<string, unknown>>;
   };
 
 export type RuntimeHealthMetrics = {
@@ -1374,12 +1467,15 @@ export type TrainingJobCreate = {
     "config"?: Record<string, unknown>;
     "dataset_version_id": string;
     "epochs"?: number;
+    "idempotency_key"?: string | null;
     "image_size"?: number;
     "learning_rate"?: number;
+    "max_items"?: number;
     "model_id"?: string | null;
     "name": string;
     "provider"?: string;
     "seed"?: number;
+    "timeout_seconds"?: number;
   };
 
 export type TrainingJobResponse = {
@@ -1389,12 +1485,17 @@ export type TrainingJobResponse = {
     "created_at": string;
     "created_by_id": string;
     "current_epoch": number;
+    "dataset_checksum": string | null;
+    "dataset_snapshot_json"?: Record<string, unknown>;
     "dataset_version_id": string;
+    "dependency_versions_json"?: Record<string, unknown>;
     "error_message": string | null;
+    "evaluation_json"?: Record<string, unknown>;
     "export_checksum": string | null;
     "export_storage_key": string | null;
     "id": string;
     "logs_json": Array<string>;
+    "max_items"?: number;
     "metrics_json": Record<string, unknown>;
     "model_id": string | null;
     "model_version_id": string | null;
@@ -1402,8 +1503,10 @@ export type TrainingJobResponse = {
     "portable_export_json": Record<string, unknown>;
     "progress": number;
     "provider": string;
+    "seed"?: number;
     "started_at": string | null;
     "status": string;
+    "timeout_seconds"?: number;
     "total_epochs": number;
   };
 

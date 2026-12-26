@@ -80,7 +80,7 @@ class RuntimeConfig(BaseSettings):
         populate_by_name=True,
     )
 
-    provider: Literal["mock", "onnx", "anomaly", "segmentation", "measurement", "ocr"] = Field(
+    provider: Literal["mock", "onnx"] = Field(
         default="mock", description="Inference provider: 'mock' or 'onnx'."
     )
     model_path: Path | None = Field(default=None, description="Path to ONNX model file.")

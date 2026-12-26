@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.db.dependencies import get_db
+from backend.modules.crystal.dependencies import get_crystal_principal as get_current_principal
 from backend.modules.crystal.inspections.schemas import (
     InspectionStatusResponse,
     inspection_status_response,
@@ -19,7 +20,6 @@ from backend.modules.crystal.recipes.schemas import (
     RecipeVersionResponse,
 )
 from backend.modules.crystal.uploads import read_bounded_upload
-from backend.modules.identity.dependencies import get_current_principal
 from backend.modules.identity.public import Principal
 
 router = APIRouter()

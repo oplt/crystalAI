@@ -1,0 +1,13 @@
+# Camera safety fixture v1
+
+`frame.jpg` is a synthetic JPEG encoded from the ONNX reference fixture's original RGB image. It contains no production imagery.
+
+Camera acquisition executes in the standalone runtime, not the API process. The default OpenCV RTSP path is disabled because it cannot confine connection targets, DNS rebinding or RTSP redirects; registration returns 501. Injected capture factories are trusted test/adapter code, not an operator-controlled bypass. A production RTSP connector requires independently verified network confinement and real-camera testing.
+
+Control-plane HTTP requests never follow redirects and do not inherit proxy settings, so bearer credentials cannot follow a redirect to a new endpoint. HTTPS uses the standard certificate-verifying transport. Production runtimes must use HTTPS. Camera bearer tokens select the server-side camera/station; payloads cannot select a different camera. Events must match the active deployment or an existing inspection scoped to that station/camera. The application-wide Crystal membership policy remains a separate unresolved authorization boundary.
+
+Rolling previews and retained inspection evidence are independent objects. A new preview never deletes retained evidence; legacy references are checked before preview cleanup. Referenced evidence expires only through the explicit inspection retention operation, with result history preserved. Failed deletes must not be marked as completed. Heartbeat freshness comes from authenticated heartbeat requests, never from replayed event snapshots. Latest event/preview selection uses capture time instead of process-local frame counters.
+
+Preview frames may use a bounded drop policy. Product triggers use a separate queue and bounded pending-result registry; callers must collect queued results. Full queues, busy synchronous capture and deadlines return explicit exceptions. Only one standalone synchronous trigger can remain in flight after a timeout. Inference that finishes after its deadline cannot publish PASS. A request already in flight can have an ambiguous acknowledgement, as described below. Model/recipe changes require a runtime restart with the correct artifact; changing labels is not model loading.
+
+The POSIX durable event spool uses owner-only files, atomic rename, fsync and a directory lock. Full spools reject new entries explicitly and never evict unacknowledged results. Event IDs include a runtime-session nonce to avoid collisions after frame counters reset. A network timeout can mean the server committed a result but its acknowledgement was lost; replay uses the same event payload/ID to resolve that ambiguity. No physical actuator should infer product success from a missing acknowledgement.

@@ -2,10 +2,11 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import uuid4
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.core.db.base import Base
+from backend.modules.crystal.models import WorkspaceScoped
 
 
 class RecipeStatus(StrEnum):
@@ -25,11 +26,9 @@ class DeploymentStatus(StrEnum):
     ROLLED_BACK = "rolled_back"
 
 
-class CrystalRecipe(Base):
+class CrystalRecipe(WorkspaceScoped, Base):
     __tablename__ = "crystal_recipes"
-    __table_args__ = (
-        UniqueConstraint("name", name="uq_crystal_recipes_name"),
-    )
+    __table_args__ = (UniqueConstraint("name", name="uq_crystal_recipes_name"),)
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     name: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -49,7 +48,7 @@ class CrystalRecipe(Base):
     )
 
 
-class CrystalRecipeVersion(Base):
+class CrystalRecipeVersion(WorkspaceScoped, Base):
     __tablename__ = "crystal_recipe_versions"
     __table_args__ = (
         UniqueConstraint("recipe_id", "version", name="uq_crystal_recipe_versions_recipe_version"),
@@ -83,10 +82,16 @@ class CrystalRecipeVersion(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
-class CrystalDeployment(Base):
+class CrystalDeployment(WorkspaceScoped, Base):
     __tablename__ = "crystal_deployments"
     __table_args__ = (
-        UniqueConstraint("station_id", "status", name="uq_crystal_deployments_active_station"),
+        Index(
+            "uq_crystal_one_active_deployment_per_station",
+            "station_id",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+            sqlite_where=text("status = 'active'"),
+        ),
         Index("ix_crystal_deployments_station_id", "station_id"),
     )
 

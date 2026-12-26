@@ -1,0 +1,1 @@
+"""Versioned camera calibration registry."""

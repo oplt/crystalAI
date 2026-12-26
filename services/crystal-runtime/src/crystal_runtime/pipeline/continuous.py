@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import math
 import re
 import threading
 import time
@@ -19,7 +21,7 @@ from crystal_runtime.contracts import (
     RuntimeEventResult,
     RuntimeHealth,
 )
-from crystal_runtime.exceptions import TriggerTimeoutError, VideoEndError
+from crystal_runtime.exceptions import InferenceError, TriggerTimeoutError, VideoEndError
 from crystal_runtime.pipeline.executor import SequentialPipeline
 from crystal_runtime.pipeline.frame_buffer import (
     BoundedFrameBuffer,
@@ -33,6 +35,7 @@ from crystal_runtime.rules.evaluator import RuleEvaluator
 class _TriggerContext:
     trigger_id: str
     inspection_id: str | None = None
+    deadline: float = float("inf")
     event: threading.Event = field(default_factory=threading.Event)
     result: PipelineResult | None = None
     rule_evaluation: Any = None
@@ -76,10 +79,16 @@ class ContinuousPipeline:
         event_publisher: Any = None,
         heartbeat: Any = None,
         recipe_synchronizer: Any = None,
+        stage_executor: Any = None,
         rules: list[InspectionRuleConfig | dict[str, Any]] | None = None,
         max_frames: int | None = None,
     ) -> None:
         self._config = config or RuntimeConfig()
+        self._loaded_identity = (
+            self._config.model_metadata.model_id,
+            self._config.model_metadata.model_version,
+        )
+        self._recipe_error: Exception | None = None
         if pipeline is None:
             if provider is None or source is None:
                 raise ValueError("provider and source are required without a pipeline")
@@ -97,14 +106,19 @@ class ContinuousPipeline:
             else InspectionRuleConfig.model_validate(rule)
             for rule in (rules or [])
         ]
-        self._buffer = frame_buffer or BoundedFrameBuffer(
-            capacity=self._config.frame_buffer_capacity,
-            policy=self._config.frame_drop_policy,
+        self._buffer = (
+            frame_buffer
+            if frame_buffer is not None
+            else BoundedFrameBuffer(
+                capacity=self._config.frame_buffer_capacity,
+                policy=self._config.frame_drop_policy,
+            )
         )
         self._trigger_buffer = trigger_buffer or TriggerFrameBuffer()
         self.event_publisher = event_publisher
         self.heartbeat = heartbeat
         self.recipe_synchronizer = recipe_synchronizer
+        self._stage_executor = stage_executor
         self.max_frames = max_frames
         self._recipe: ActiveRecipe | None = None
         self.health = RuntimeHealth(status="idle")
@@ -118,10 +132,13 @@ class ContinuousPipeline:
         self._done_event.set()
         self._threads: list[threading.Thread] = []
         self._frame_number = 0
-        self._frame_numbers: dict[int, int] = {}
+        self._session_id = uuid4().hex
         self._trigger_contexts: dict[int, _TriggerContext] = {}
         self._trigger_ids: dict[str, _TriggerContext] = {}
         self._started_monotonic = time.monotonic()
+        self._sync_slot = threading.BoundedSemaphore(1)
+        self._sync_thread: threading.Thread | None = None
+        self._sync_context: _TriggerContext | None = None
         self._closed = False
         self._ever_started = False
         self.last_rule_evaluation: Any = None
@@ -187,7 +204,6 @@ class ContinuousPipeline:
             self._frame_number += 1
             number = self._frame_number
             frame.frame_number = number
-            self._frame_numbers[id(frame)] = number
         self._increment_health(
             "frames_acquired",
             last_frame_at=frame.acquired_at,
@@ -197,15 +213,19 @@ class ContinuousPipeline:
 
     def _take_frame_number(self, frame: ImageFrame) -> int:
         with self._state_lock:
-            number = self._frame_numbers.pop(id(frame), None)
-            if number is None:
-                number = frame.frame_number
-                if number <= 0:
-                    self._frame_number += 1
-                    number = self._frame_number
+            number = frame.frame_number
+            if number <= 0:
+                self._frame_number += 1
+                number = self._frame_number
             return number
 
     def _run_pipeline(self, frame: ImageFrame) -> PipelineResult:
+        if self._recipe is not None and self._recipe.stages:
+            if self._stage_executor is None:
+                raise InferenceError("Active recipe stages require a stage executor.")
+            return self._stage_executor.run_frame(
+                frame, self._recipe, include_rule_candidates=bool(self._rules)
+            )
         run_frame = getattr(self._pipeline, "run_frame", None)
         if callable(run_frame):
             return run_frame(frame, include_rule_candidates=bool(self._rules))
@@ -246,9 +266,10 @@ class ContinuousPipeline:
             if trigger_context is not None
             else getattr(result, "inspection_id", None)
         )
-        event_id = f"{camera_id}:{frame_number}"
-        if trigger_context is not None:
-            event_id = f"{event_id}:trigger:{trigger_context.trigger_id}"
+        trigger_id = trigger_context.trigger_id if trigger_context is not None else ""
+        event_id = hashlib.sha256(
+            f"{camera_id}:{self._session_id}:{frame_number}:{trigger_id}".encode()
+        ).hexdigest()
         kwargs = {
             "frame_number": frame_number,
             "acquired_at": frame.acquired_at,
@@ -308,8 +329,21 @@ class ContinuousPipeline:
         trigger_context: _TriggerContext | None = None,
     ) -> tuple[PipelineResult, Any]:
         frame_number = self._take_frame_number(frame)
+        if self._recipe_error is not None:
+            raise self._recipe_error
         result = self._run_pipeline(frame)
+        if self._recipe_error is not None:
+            raise self._recipe_error
         evaluation = self._evaluate(result)
+        if trigger_context is not None and time.monotonic() >= trigger_context.deadline:
+            error = trigger_context.error
+            if not isinstance(error, TriggerTimeoutError):
+                error = TriggerTimeoutError(
+                    f"Triggered inspection timed out: {trigger_context.trigger_id}"
+                )
+                self._increment_health("trigger_timeouts")
+            trigger_context.error = error
+            raise error
         self._increment_health("frames_inferred", status="running")
         try:
             self._publish_result(
@@ -412,7 +446,13 @@ class ContinuousPipeline:
             self._handle_processing_error(frame, exc, trigger_context=trigger_context)
         finally:
             if trigger_context is not None:
-                self._trigger_contexts.pop(id(frame), None)
+                with self._state_lock:
+                    self._trigger_contexts.pop(id(frame), None)
+                    if (
+                        isinstance(trigger_context.error, TriggerTimeoutError)
+                        and self._trigger_ids.get(trigger_context.trigger_id) is trigger_context
+                    ):
+                        self._trigger_ids.pop(trigger_context.trigger_id, None)
 
     def _worker_finished(self) -> None:
         with self._inference_done_lock:
@@ -450,6 +490,10 @@ class ContinuousPipeline:
                         break
                     continue
                 trigger_context = self._trigger_contexts.get(id(frame))
+                if trigger_context is None:
+                    # A stopped runtime may have released the pending context while
+                    # this worker was blocked. Never treat a trigger as preview.
+                    continue
                 self._process_with_context(frame, trigger_context)
         except Exception as exc:
             self._record_error(exc)
@@ -476,7 +520,8 @@ class ContinuousPipeline:
                 try:
                     sync_once()
                 except Exception as exc:
-                    self._record_error(exc, status="reconnecting")
+                    self._record_error(exc)
+                    raise
         inference = threading.Thread(
             target=self._inference_loop, name="crystal-inference", daemon=True
         )
@@ -512,7 +557,7 @@ class ContinuousPipeline:
 
     def _trigger_timeout(self, timeout: float | None) -> float:
         value = self._config.trigger_timeout_seconds if timeout is None else timeout
-        if value <= 0:
+        if not math.isfinite(value) or value <= 0:
             raise ValueError("trigger timeout must be greater than zero")
         return value
 
@@ -532,9 +577,20 @@ class ContinuousPipeline:
             raise error
         timeout = self._trigger_timeout(timeout)
         trigger_id = trigger_id or str(uuid4())
-        context = _TriggerContext(trigger_id=trigger_id, inspection_id=inspection_id)
-        self._register_frame(frame)
+        context = _TriggerContext(
+            trigger_id=trigger_id, inspection_id=inspection_id, deadline=time.monotonic() + timeout
+        )
         with self._state_lock:
+            if trigger_id in self._trigger_ids or id(frame) in self._trigger_contexts:
+                raise TriggerTimeoutError(
+                    "A trigger with this identity or frame is already pending"
+                )
+            if len(self._trigger_ids) >= self._trigger_buffer.capacity + 1:
+                self._increment_health("missed_triggers")
+                raise TriggerTimeoutError(
+                    "Trigger result capacity is full; collect pending results"
+                )
+            self._register_frame(frame)
             self._trigger_ids[trigger_id] = context
             self._trigger_contexts[id(frame)] = context
         try:
@@ -556,17 +612,36 @@ class ContinuousPipeline:
         with self._state_lock:
             context = self._trigger_ids.get(trigger_id)
         if context is None:
+            if self._closed or self._stop_event.is_set():
+                raise TriggerTimeoutError("Runtime stopped before trigger result was collected")
             raise KeyError(f"Unknown trigger id: {trigger_id}")
+        try:
+            return self._await_trigger(context, timeout)
+        finally:
+            if context.event.is_set():
+                with self._state_lock:
+                    self._trigger_ids.pop(trigger_id, None)
+
+    def _await_trigger(self, context: _TriggerContext, timeout: float) -> PipelineResult:
+        context.deadline = min(context.deadline, time.monotonic() + timeout)
         if not context.event.wait(timeout):
-            error = TriggerTimeoutError(f"Triggered inspection timed out: {trigger_id}")
+            error = TriggerTimeoutError(f"Triggered inspection timed out: {context.trigger_id}")
+            context.deadline = time.monotonic()
+            context.error = error
             self._increment_health("trigger_timeouts")
             self._record_error(error)
             raise error
         if context.error is not None:
             raise context.error
         if context.result is None:
-            raise TriggerTimeoutError(f"Triggered inspection returned no result: {trigger_id}")
+            raise TriggerTimeoutError("Triggered inspection returned no result")
         return context.result
+
+    def _synchronous_trigger(self, frame: ImageFrame, context: _TriggerContext) -> None:
+        try:
+            self._process_with_context(frame, context)
+        finally:
+            self._sync_slot.release()
 
     def trigger(
         self,
@@ -578,30 +653,27 @@ class ContinuousPipeline:
     ) -> PipelineResult:
         """Process a triggered frame synchronously or through the running workers."""
         timeout = self._trigger_timeout(timeout)
+        if self._closed or (self._ever_started and self._stop_event.is_set()):
+            raise TriggerTimeoutError("Runtime is not accepting triggered captures")
         if not self.running:
+            if not self._sync_slot.acquire(blocking=False):
+                self._increment_health("missed_triggers")
+                raise TriggerTimeoutError("Triggered capture is busy; product was not accepted")
             context = _TriggerContext(
-                trigger_id=trigger_id or str(uuid4()), inspection_id=inspection_id
+                trigger_id=trigger_id or str(uuid4()),
+                inspection_id=inspection_id,
+                deadline=time.monotonic() + timeout,
             )
+            self._sync_context = context
             self._register_frame(frame)
-            started = time.monotonic()
-            try:
-                result, _ = self._process_frame(frame, trigger_context=context)
-                if time.monotonic() - started > timeout:
-                    error = TriggerTimeoutError(
-                        f"Triggered inspection timed out: {context.trigger_id}"
-                    )
-                    self._increment_health("trigger_timeouts")
-                    self._record_error(error)
-                    raise error
-                return result
-            except TriggerTimeoutError:
-                raise
-            except _PublicationError as exc:
-                self._handle_processing_error(frame, exc, trigger_context=context)
-                raise exc.cause from exc
-            except Exception as exc:
-                self._handle_processing_error(frame, exc, trigger_context=context)
-                raise
+            self._sync_thread = threading.Thread(
+                target=self._synchronous_trigger,
+                args=(frame, context),
+                name="crystal-single-trigger",
+                daemon=True,
+            )
+            self._sync_thread.start()
+            return self._await_trigger(context, timeout)
         deadline = time.monotonic() + timeout
         trigger_id = self.submit_trigger(
             frame, inspection_id=inspection_id, timeout=timeout, trigger_id=trigger_id
@@ -611,6 +683,37 @@ class ContinuousPipeline:
 
     def set_recipe(self, recipe: ActiveRecipe) -> None:
         """Apply a synchronized recipe's rules and model metadata identity."""
+        if self._recipe is not None:
+            if (self._recipe.recipe_version_id, self._recipe.checksum) == (
+                recipe.recipe_version_id,
+                recipe.checksum,
+            ):
+                return
+            error = InferenceError("Active recipe changed; restart runtime to apply it atomically")
+            self._recipe_error = error
+            self._stop_event.set()
+            raise error
+        if self._threads:
+            raise InferenceError("Stop capture before applying the initial recipe")
+        if recipe.stages and self._stage_executor is None:
+            error = InferenceError("Active recipe stages require a stage executor.")
+            self._recipe_error = error
+            self._stop_event.set()
+            self._record_error(error)
+            raise error
+        loaded_id, loaded_version = self._loaded_identity
+        if self._stage_executor is None and (
+            recipe.model_version != loaded_version
+            or loaded_id not in {recipe.model_id, recipe.model_version_id}
+        ):
+            error = InferenceError(
+                "Active recipe requires a model artifact reload; "
+                "live model switching is unavailable"
+            )
+            self._recipe_error = error
+            self._stop_event.set()
+            self._record_error(error)
+            raise error
         self._recipe = recipe
         self._rules = recipe.rule_configs()
         metadata = self._config.model_metadata
@@ -641,17 +744,28 @@ class ContinuousPipeline:
         self._stop_event.set()
         self._buffer.close()
         self._trigger_buffer.close()
-        for thread in list(self._threads):
+        with self._state_lock:
+            contexts = list(self._trigger_ids.values())
+        for context in contexts:
+            if not context.event.is_set():
+                context.deadline = time.monotonic()
+                context.error = TriggerTimeoutError("Runtime stopped before trigger completed")
+                context.event.set()
+        workers = list(self._threads)
+        if self._sync_context is not None and not self._sync_context.event.is_set():
+            self._sync_context.deadline = time.monotonic()
+            self._sync_context.error = TriggerTimeoutError(
+                "Runtime stopped before trigger completed"
+            )
+            self._sync_context.event.set()
+        if self._sync_thread is not None:
+            workers.append(self._sync_thread)
+        for thread in workers:
             if thread is not threading.current_thread():
                 thread.join(timeout=timeout)
         with self._state_lock:
-            contexts = list(self._trigger_ids.values())
             self._trigger_ids.clear()
             self._trigger_contexts.clear()
-        for context in contexts:
-            if not context.event.is_set():
-                context.error = TriggerTimeoutError("Runtime stopped before trigger completed")
-                context.event.set()
         if self.heartbeat is not None:
             self.heartbeat.stop(timeout=timeout)
         if self.recipe_synchronizer is not None:
@@ -673,6 +787,10 @@ class ContinuousPipeline:
             close_provider = getattr(self._provider, "close", None)
             if callable(close_provider):
                 close_provider()
+        if self._stage_executor is not None:
+            close_executor = getattr(self._stage_executor, "close", None)
+            if callable(close_executor):
+                close_executor()
         self._closed = True
 
     def __enter__(self) -> ContinuousPipeline:

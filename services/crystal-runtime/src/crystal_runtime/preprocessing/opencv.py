@@ -19,6 +19,8 @@ def validate_image(frame: ImageFrame) -> None:
         raise ImageValidationError(f"Unsupported channel count: {image.shape[2]}.")
     if not np.issubdtype(image.dtype, np.number):
         raise ImageValidationError(f"Unsupported image dtype: {image.dtype}.")
+    if not np.isfinite(image).all():
+        raise ImageValidationError("Image contains non-finite pixel values.")
     if frame.width <= 0 or frame.height <= 0:
         raise ImageValidationError(f"Invalid image dimensions: {frame.width}x{frame.height}.")
 
