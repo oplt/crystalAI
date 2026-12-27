@@ -10,6 +10,7 @@ import CrystalStationsPage from "../pages/CrystalStationsPage";
 import CrystalDeploymentsPage from "../pages/CrystalDeploymentsPage";
 import CrystalTrainingPage from "../pages/CrystalTrainingPage";
 import CrystalIndustrialIntegrationsPage from "../pages/CrystalIndustrialIntegrationsPage";
+import CrystalCalibrationsPage from "../pages/CrystalCalibrationsPage";
 import { OperationForm, ResourceFields } from "./OperationForm";
 import { resourceSchema } from "./validation";
 import { ResourceList } from "./ResourceView";
@@ -27,6 +28,37 @@ function mount(children: React.ReactNode) {
     };
 }
 const forbidden = new ApiError({ status: 403, detail: "Forbidden", fieldErrors: {} });
+const trainingJobFixture = {
+    id: "job-1",
+    dataset_version_id: "dv-1",
+    model_id: null,
+    model_version_id: null,
+    name: "Nightly detector",
+    provider: "local",
+    status: "running",
+    config_json: {},
+    progress: 0.4,
+    current_epoch: 2,
+    total_epochs: 5,
+    metrics_json: {},
+    logs_json: [],
+    export_storage_key: null,
+    export_checksum: null,
+    portable_export_json: {},
+    error_message: null,
+    cancel_requested: false,
+    created_by_id: "user",
+    created_at: "2026-12-26T00:00:00Z",
+    started_at: "2026-12-26T00:00:01Z",
+    completed_at: null,
+    dataset_checksum: "a".repeat(64),
+    dataset_snapshot_json: {},
+    evaluation_json: {},
+    dependency_versions_json: {},
+    seed: 42,
+    timeout_seconds: 1800,
+    max_items: 10000,
+};
 
 beforeEach(() => vi.restoreAllMocks());
 
@@ -149,6 +181,7 @@ describe("unavailable operations and pagination", () => {
 
     it("keeps training disabled without fetching training data when capability is disabled", async () => {
         vi.spyOn(crystalApi, "overview").mockResolvedValue({
+            role: "editor",
             modules: [
                 {
                     key: "training",
@@ -168,6 +201,7 @@ describe("unavailable operations and pagination", () => {
 
     it("renders training jobs and allows cancelling an active job when enabled", async () => {
         vi.spyOn(crystalApi, "overview").mockResolvedValue({
+            role: "editor",
             modules: [
                 {
                     key: "training",
@@ -178,39 +212,7 @@ describe("unavailable operations and pagination", () => {
                 },
             ],
         });
-        vi.spyOn(crystalApi, "listTrainingJobs").mockResolvedValue([
-            {
-                id: "job-1",
-                dataset_version_id: "dv-1",
-                model_id: null,
-                model_version_id: null,
-                name: "Nightly detector",
-                provider: "local",
-                status: "running",
-                config_json: {},
-                progress: 0.4,
-                current_epoch: 2,
-                total_epochs: 5,
-                metrics_json: {},
-                logs_json: [],
-                export_storage_key: null,
-                export_checksum: null,
-                portable_export_json: {},
-                error_message: null,
-                cancel_requested: false,
-                created_by_id: "user",
-                created_at: "2026-12-26T00:00:00Z",
-                started_at: "2026-12-26T00:00:01Z",
-                completed_at: null,
-                dataset_checksum: "a".repeat(64),
-                dataset_snapshot_json: {},
-                evaluation_json: {},
-                dependency_versions_json: {},
-                seed: 42,
-                timeout_seconds: 1800,
-                max_items: 10000,
-            },
-        ]);
+        vi.spyOn(crystalApi, "listTrainingJobs").mockResolvedValue([trainingJobFixture]);
         const cancel = vi.spyOn(crystalApi, "cancelTrainingJob").mockResolvedValue({} as never);
         mount(<CrystalTrainingPage />);
         expect(await screen.findByText("Nightly detector")).toBeInTheDocument();
@@ -219,7 +221,153 @@ describe("unavailable operations and pagination", () => {
         await waitFor(() => expect(cancel).toHaveBeenCalledWith("job-1"));
     });
 
+    it("does not offer training writes to a viewer", async () => {
+        vi.spyOn(crystalApi, "overview").mockResolvedValue({
+            role: "viewer",
+            modules: [
+                {
+                    key: "training",
+                    available: true,
+                    state: "degraded",
+                    eligible_for_production: false,
+                    reason: "External import is available.",
+                },
+            ],
+        });
+        vi.spyOn(crystalApi, "listTrainingJobs").mockResolvedValue([]);
+        const create = vi.spyOn(crystalApi, "createTrainingJob");
+        mount(<CrystalTrainingPage />);
+        expect(await screen.findByText("No training jobs submitted yet.")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Start training" })).not.toBeInTheDocument();
+        expect(create).not.toHaveBeenCalled();
+    });
+
+    it("imports an external model with its dataset checksum and held-out metrics", async () => {
+        vi.spyOn(crystalApi, "overview").mockResolvedValue({
+            role: "editor",
+            modules: [
+                {
+                    key: "training",
+                    available: true,
+                    state: "degraded",
+                    eligible_for_production: false,
+                    reason: "External import is available.",
+                },
+            ],
+        });
+        vi.spyOn(crystalApi, "listTrainingJobs").mockResolvedValue([
+            { ...trainingJobFixture, provider: "external", status: "waiting_import" },
+        ]);
+        const importJob = vi.spyOn(crystalApi, "importTrainingJob").mockResolvedValue({
+            ...trainingJobFixture,
+            provider: "external",
+            status: "completed",
+        });
+        mount(<CrystalTrainingPage />);
+        const file = new File(["model"], "model.onnx", { type: "application/octet-stream" });
+        await userEvent.upload(await screen.findByLabelText("ONNX model artifact"), file);
+        for (const [label, value] of [
+            ["mAP50", "0.8"],
+            ["mAP50–95", "0.7"],
+            ["Precision", "0.9"],
+            ["Recall", "0.6"],
+        ]) {
+            await userEvent.type(screen.getByLabelText(label), value);
+        }
+        const importForm = screen.getByRole("form", { name: "Import model for Nightly detector" });
+        fireEvent.submit(importForm);
+        await waitFor(() =>
+            expect(importJob).toHaveBeenCalledWith({
+                jobId: "job-1",
+                file,
+                datasetChecksum: "a".repeat(64),
+                evaluation: { map50: 0.8, map50_95: 0.7, precision: 0.9, recall: 0.6 },
+                modelName: "",
+                version: "",
+            }),
+        );
+    });
+
+    it("shows calibration lineage and hides review actions from a viewer", async () => {
+        vi.spyOn(crystalApi, "overview").mockResolvedValue({ role: "viewer", modules: [] });
+        vi.spyOn(crystalApi, "listStations").mockResolvedValue([]);
+        vi.spyOn(crystalApi, "listCalibrations").mockResolvedValue([
+            {
+                id: "cal-1",
+                version: "v1",
+                station_id: "station-1",
+                camera_id: null,
+                lens_id: null,
+                geometry: {},
+                uncertainty: {},
+                status: "uploaded",
+                checksum: "a".repeat(64),
+                notes: null,
+                approval_notes: null,
+                created_by_id: "user-1",
+                approved_by_id: null,
+                created_at: "2026-12-26T00:00:00Z",
+                approved_at: null,
+                updated_at: "2026-12-26T00:00:00Z",
+            },
+        ]);
+        mount(<CrystalCalibrationsPage />);
+        expect(await screen.findByText("v1")).toBeInTheDocument();
+        expect(screen.getByText(/Checksum:/)).toHaveTextContent("a".repeat(64));
+        expect(screen.queryByRole("button", { name: "Register calibration" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: /Review calibration/ })).not.toBeInTheDocument();
+    });
+
+    it("registers calibrated geometry and uncertainty from an editor form", async () => {
+        vi.spyOn(crystalApi, "overview").mockResolvedValue({ role: "editor", modules: [] });
+        vi.spyOn(crystalApi, "listStations").mockResolvedValue([
+            {
+                id: "station-1",
+                name: "Line A",
+                description: "",
+                location: "Factory",
+                status: "active",
+                created_by_id: "user",
+                created_at: "",
+                updated_at: "",
+            },
+        ]);
+        vi.spyOn(crystalApi, "listCalibrations").mockResolvedValue([]);
+        const create = vi.spyOn(crystalApi, "createCalibration").mockResolvedValue({} as never);
+        mount(<CrystalCalibrationsPage />);
+        const form = await screen.findByRole("form", { name: "Register calibration" });
+        fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v1" } });
+        fireEvent.change(screen.getByLabelText("Station"), { target: { value: "station-1" } });
+        for (const [label, value] of [
+            ["Focal length (mm)", "12"],
+            ["Pixel size (mm)", "0.004"],
+            ["Working distance (mm)", "250"],
+            ["Principal point X (px)", "320"],
+            ["Principal point Y (px)", "240"],
+            ["Image width (px)", "640"],
+            ["Image height (px)", "480"],
+            ["Scale uncertainty (0–1)", "0.01"],
+            ["Translation uncertainty (mm)", "0.2"],
+            ["Angular uncertainty (degrees)", "0.5"],
+            ["Coverage probability (0–1)", "0.95"],
+        ])
+            fireEvent.change(screen.getByLabelText(label), { target: { value } });
+        fireEvent.submit(form);
+        await waitFor(() =>
+            expect(create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    version: "v1",
+                    station_id: "station-1",
+                    geometry: expect.objectContaining({ focal_length_mm: 12, principal_point_px: [320, 240] }),
+                    uncertainty: expect.objectContaining({ coverage_probability: 0.95 }),
+                }),
+                expect.anything(),
+            ),
+        );
+    });
+
     it("distinguishes CONFIG_VALID, connected, and acknowledged PLC states without offering PLC tests", async () => {
+        vi.spyOn(crystalApi, "overview").mockResolvedValue({ role: "editor", modules: [] });
         vi.spyOn(crystalApi, "listIndustrialIntegrations").mockResolvedValue([
             {
                 id: "plc-1",
@@ -261,7 +409,7 @@ describe("unavailable operations and pagination", () => {
                 id: "plc-3",
                 name: "PLC Acked",
                 protocol: "opcua",
-                status: "acknowledged",
+                status: "connected",
                 endpoint: "opc.tcp://sim:4840",
                 station_id: null,
                 node_mappings_json: {},
@@ -276,11 +424,19 @@ describe("unavailable operations and pagination", () => {
                 updated_at: "",
             },
         ]);
+        const deliveries = vi.spyOn(crystalApi, "listIndustrialDeliveries").mockImplementation(async (id) =>
+            id === "plc-3" ? [{
+                id: "delivery-1", trigger_id: "trigger-1", delivery_key: "key-1",
+                status: "acknowledged", attempt_count: 1, delivered_at: "2026-12-26T00:00:00Z",
+                acknowledged_at: "2026-12-26T00:00:01Z", created_at: "2026-12-26T00:00:00Z",
+                last_error: null, next_attempt_at: null, payload_json: {},
+            }] : []);
         const testConnection = vi.spyOn(crystalApi, "testIndustrialIntegration");
         mount(<CrystalIndustrialIntegrationsPage />);
-        expect(await screen.findByText("Connected (unacknowledged)")).toBeInTheDocument();
+        expect((await screen.findAllByText("Connected")).length).toBe(2);
         expect(screen.getByText("CONFIG_VALID")).toBeInTheDocument();
-        expect(screen.getByText("Application acknowledged")).toBeInTheDocument();
+        expect(await screen.findByText(/Application ACK observed for delivery delivery-1/)).toBeInTheDocument();
+        expect(deliveries).not.toHaveBeenCalledWith("plc-2", expect.anything());
         expect(screen.getByRole("button", { name: "Connect PLC" })).toBeDisabled();
         expect(screen.queryByRole("button", { name: /Test webhook/ })).not.toBeInTheDocument();
         expect(testConnection).not.toHaveBeenCalled();

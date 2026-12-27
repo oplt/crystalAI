@@ -145,6 +145,7 @@ async def runtime_industrial_connection(
         user_id=camera.created_by_id,
         station_id=camera.station_id,
         payload=payload,
+        camera_id=camera.id,
     )
     return IndustrialIntegrationResponse.model_validate(entity)
 
@@ -230,6 +231,7 @@ async def runtime_industrial_trigger(
         user_id=camera.created_by_id,
         station_id=camera.station_id,
         payload=payload,
+        camera_id=camera.id,
     )
     return IndustrialTriggerResponse(
         id=trigger.id,

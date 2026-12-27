@@ -62,6 +62,10 @@ class OnnxObjectDetectionProvider:
     def model_path(self) -> Path | None:
         return self._model_path
 
+    @property
+    def runtime_metadata(self) -> dict:
+        return self._runtime_metadata.copy()
+
     def load(self, model_path: str | Path) -> None:
         """Load an ONNX file and validate its supported input/output contract."""
         path = Path(model_path)

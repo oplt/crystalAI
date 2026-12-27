@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import math
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -73,6 +75,8 @@ class TrackingMetrics(BaseModel):
     mota: float = Field(le=1.0)
     id_switches: int = Field(ge=0)
     idf1: float | None = Field(default=None, ge=0.0, le=1.0)
+    # Absolute MOT count error: false positives + misses.
+    counting_error: int = Field(default=0, ge=0)
 
 
 class OperationalErrorRates(BaseModel):
@@ -122,3 +126,44 @@ class PromotionDecision(BaseModel):
 
     approved: bool
     reasons: list[str] = Field(default_factory=list)
+
+
+MAX_EVALUATION_INPUT_JSON_BYTES = 2 * 1024 * 1024
+
+
+class EvaluationJobRequest(BaseModel):
+    """Operator-submitted evaluation job bound to artifact and dataset identity."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    link: EvaluationArtifactLink
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    policy: PromotionPolicy | None = None
+    evidence_kind: Literal["software_test_fixture", "held_out_evaluation"] = "held_out_evaluation"
+
+    @field_validator("inputs")
+    @classmethod
+    def _bounded_inputs(cls, inputs: dict[str, Any]) -> dict[str, Any]:
+        encoded = json.dumps(inputs, sort_keys=True, separators=(",", ":"), default=str)
+        if len(encoded.encode("utf-8")) > MAX_EVALUATION_INPUT_JSON_BYTES:
+            raise ValueError("Evaluation inputs exceed the bounded payload size.")
+        return inputs
+
+
+class EvaluationOutcomeResponse(BaseModel):
+    """Evaluation execution result before optional persistence."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    report: EvaluationReport
+    promotion: PromotionDecision | None = None
+
+
+class StoredEvaluationResponse(BaseModel):
+    """Recorded evaluation evidence for one model version."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    report: EvaluationReport
+    promotion: PromotionDecision | None = None
+    recorded_at: datetime

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "camera_id": "camera-1",
+  "fps": 10,
+  "zone": {
+    "kind": "line",
+    "id": "gate",
+    "name": "Gate",
+    "start": [50, 0],
+    "end": [50, 100],
+    "hysteresis_px": 3
+  },
+  "frames": [
+    {"t": 10.0, "detection": [30, 50]},
+    {"t": 10.1, "detection": [34, 50]},
+    {"t": 10.2, "detection": [38, 50]},
+    {"t": 10.3, "detection": [42, 50]},
+    {"t": 10.4, "detection": [46, 50]},
+    {"t": 10.5, "detection": [50, 50]},
+    {"t": 10.6, "detection": [54, 50]},
+    {"t": 10.7, "detection": [58, 50]},
+    {"t": 10.8, "detection": null},
+    {"t": 10.9, "detection": null},
+    {"t": 11.0, "detection": [70, 50]},
+    {"t": 11.1, "detection": [74, 50]},
+    {"t": 11.2, "detection": [78, 50]},
+    {"t": 11.3, "detection": [30, 50], "reconnect": true},
+    {"t": 11.4, "detection": [34, 50]},
+    {"t": 11.5, "detection": [38, 50]},
+    {"t": 11.6, "detection": [42, 50]},
+    {"t": 11.7, "detection": [46, 50]},
+    {"t": 11.8, "detection": [50, 50]},
+    {"t": 11.9, "detection": [54, 50]}
+  ]
+}

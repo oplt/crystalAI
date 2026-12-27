@@ -48,6 +48,7 @@ from crystal_robotics.picking import (
     PickVerification,
     PickWorkflowCancelled,
     PickWorkflowError,
+    seeded_target_pose,
 )
 from crystal_robotics.pose import ModelKeypoint, PoseEstimate, estimate_benchmark_pose
 from crystal_robotics.ros2_adapter import simulation_frame_from_ros
@@ -411,15 +412,17 @@ class MoveItGazeboPickPorts(PickPorts):
             timeout_seconds=timeout_seconds,
             is_cancelled=is_cancelled,
         )
-        generator = np.random.default_rng(seed)
-        yaw = float(generator.uniform(-0.7, 0.7))
+        target = seeded_target_pose(seed)
+        orientation_x, orientation_y, orientation_z, orientation_w = target.as_xyzw_quaternion()
         request = SetEntityPose.Request()
         request.entity.name = self._entity_name
-        request.pose.position.x = float(generator.uniform(0.35, 0.55))
-        request.pose.position.y = float(generator.uniform(-0.15, 0.15))
-        request.pose.position.z = 0.03
-        request.pose.orientation.z = math.sin(yaw / 2)
-        request.pose.orientation.w = math.cos(yaw / 2)
+        request.pose.position.x = target.x_m
+        request.pose.position.y = target.y_m
+        request.pose.position.z = target.z_m
+        request.pose.orientation.x = orientation_x
+        request.pose.orientation.y = orientation_y
+        request.pose.orientation.z = orientation_z
+        request.pose.orientation.w = orientation_w
         response = self._await_future(
             self._set_entity_pose_client.call_async(request),
             timeout_seconds=timeout_seconds,
@@ -698,9 +701,8 @@ class MoveItGazeboPickPorts(PickPorts):
             is_cancelled=is_cancelled,
             cancel_active=lambda: self._cancel_goal(handle),
         )
-        return (
-            wrapped.status == GoalStatus.STATUS_SUCCEEDED
-            and (wrapped.result.reached_goal or wrapped.result.stalled)
+        return wrapped.status == GoalStatus.STATUS_SUCCEEDED and (
+            wrapped.result.reached_goal or wrapped.result.stalled
         )
 
     def _attach_target(self, *, timeout_seconds: float, is_cancelled) -> None:
@@ -807,17 +809,14 @@ class MoveItGazeboPickPorts(PickPorts):
         expected_tool_T_object = np.linalg.inv(
             np.asarray(self._object_T_tool.matrix, dtype=np.float64)
         )
-        relative_error = float(
-            np.linalg.norm(tool_T_object[:3, 3] - expected_tool_T_object[:3, 3])
-        )
+        relative_error = float(np.linalg.norm(tool_T_object[:3, 3] - expected_tool_T_object[:3, 3]))
         initial_object = np.asarray(before.world_T_object.matrix, dtype=np.float64)[:3, 3]
         final_object = world_T_object[:3, 3]
         expected_lift = np.array([0.0, 0.0, self._policy.lift_distance_m])
         following_error = float(np.linalg.norm(final_object - initial_object - expected_lift))
         error = max(relative_error, following_error)
         attached = (
-            np.linalg.norm(final_object - initial_object)
-            >= self._policy.lift_distance_m * 0.5
+            np.linalg.norm(final_object - initial_object) >= self._policy.lift_distance_m * 0.5
             and relative_error <= self._policy.max_grasp_following_error_m
         )
         return PickVerification(

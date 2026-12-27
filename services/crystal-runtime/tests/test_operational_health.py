@@ -1,6 +1,7 @@
 import errno
 import os
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -148,6 +149,35 @@ def test_continuous_health_snapshot_aggregates_queue_spool_and_provider():
     assert health.reconnects == 2
     assert health.delivery_failures == 1
     assert health.provider == "onnx-cpu"
+
+
+def test_continuous_health_degrades_malformed_spool_values():
+    class Source:
+        reconnect_count = 0
+
+    class Provider:
+        name = "onnx-cpu"
+
+    class Pipeline:
+        _provider = Provider()
+
+    publisher = SimpleNamespace(
+        spool_snapshot=lambda: {"backlog": None},
+        delivery_failures=0,
+    )
+    pipeline = ContinuousPipeline(
+        config=RuntimeConfig(),
+        provider=Provider(),
+        source=Source(),
+        pipeline=Pipeline(),
+        event_publisher=publisher,
+    )
+    try:
+        health = pipeline.snapshot_health()
+        assert health.spool_backlog == 0
+        assert health.status == "error"
+    finally:
+        pipeline.close()
 
 
 def test_enospc_spool_failure_is_retryable_and_leaves_no_partial_event(tmp_path, monkeypatch):

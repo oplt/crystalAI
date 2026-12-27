@@ -91,18 +91,24 @@ def _resolve_window(
     return start_utc, end_utc
 
 
-def _build_buckets(
-    *,
-    raw_rows: list[dict],
-    start_utc: datetime,
-    end_utc: datetime,
-    tz: ZoneInfo,
-    bucket: Literal["hour", "day"],
-) -> list[YieldBucket]:
-    step = _step_delta(bucket)
+def _aggregate_bucket_rows(
+    raw_rows: list[dict], tz: ZoneInfo, bucket: Literal["hour", "day"]
+) -> dict[datetime, dict[str, int]]:
     buckets_map: dict[datetime, dict[str, int]] = {}
     for row in raw_rows:
-        if "bucket_local" in row:
+        if "bucket_utc" in row:
+            bucket_key = row["bucket_utc"]
+            bucket_key = (
+                bucket_key.replace(tzinfo=UTC)
+                if bucket_key.tzinfo is None
+                else bucket_key.astimezone(UTC)
+            )
+            entry = buckets_map.setdefault(
+                bucket_key, {"passed": 0, "failed": 0, "review": 0, "error": 0, "pending": 0}
+            )
+            for key in entry:
+                entry[key] += int(row[key])
+        elif "bucket_local" in row:
             local_naive = row["bucket_local"]
             if local_naive.tzinfo is not None:
                 bucket_key = _floor_local(local_naive.astimezone(tz), bucket).astimezone(UTC)
@@ -114,34 +120,57 @@ def _build_buckets(
             for key in entry:
                 entry[key] += int(row[key])
         else:
-            local_dt = _floor_local(row["created_at"].astimezone(tz), bucket)
+            local_dt = _floor_local(_sqlite_created_at_utc(row).astimezone(tz), bucket)
             bucket_key = local_dt.astimezone(UTC)
             entry = buckets_map.setdefault(
                 bucket_key, {"passed": 0, "failed": 0, "review": 0, "error": 0, "pending": 0}
             )
-            status = row["execution_status"]
-            decision = row["decision"]
-            if status == ExecutionStatus.COMPLETED.value and decision == InspectionDecision.PASS:
-                entry["passed"] += 1
-            elif status == ExecutionStatus.COMPLETED.value and decision == InspectionDecision.FAIL:
-                entry["failed"] += 1
-            elif (
-                status == ExecutionStatus.COMPLETED.value and decision == InspectionDecision.REVIEW
-            ):
-                entry["review"] += 1
-            elif status == ExecutionStatus.FAILED.value or (
-                status == ExecutionStatus.COMPLETED.value and decision == InspectionDecision.ERROR
-            ):
-                entry["error"] += 1
-            else:
-                entry["pending"] += 1
+            entry[_sqlite_disposition(row)] += 1
+    return buckets_map
 
+
+def _sqlite_created_at_utc(row: dict) -> datetime:
+    created_at = row["created_at"]
+    return (
+        created_at.replace(tzinfo=UTC) if created_at.tzinfo is None else created_at.astimezone(UTC)
+    )
+
+
+def _sqlite_disposition(row: dict) -> str:
+    status = row["execution_status"]
+    decision = row["decision"]
+    if status == ExecutionStatus.COMPLETED.value:
+        if decision == InspectionDecision.PASS:
+            return "passed"
+        if decision == InspectionDecision.FAIL:
+            return "failed"
+        if decision == InspectionDecision.REVIEW:
+            return "review"
+        if decision == InspectionDecision.ERROR:
+            return "error"
+    if status == ExecutionStatus.FAILED.value:
+        return "error"
+    return "pending"
+
+
+def _build_buckets(
+    *,
+    raw_rows: list[dict],
+    start_utc: datetime,
+    end_utc: datetime,
+    tz: ZoneInfo,
+    bucket: Literal["hour", "day"],
+) -> list[YieldBucket]:
+    step = _step_delta(bucket)
+    buckets_map = _aggregate_bucket_rows(raw_rows, tz, bucket)
     series: list[YieldBucket] = []
-    cursor_local = _floor_local(start_utc.astimezone(tz), bucket)
-    end_local = end_utc.astimezone(tz)
-    while cursor_local < end_local and len(series) < MAX_BUCKETS:
-        next_local = cursor_local + step
-        key = cursor_local.astimezone(UTC)
+    cursor = _floor_local(start_utc.astimezone(tz), bucket)
+    if bucket == "hour":
+        cursor = cursor.astimezone(UTC)
+    end_bound = end_utc if bucket == "hour" else end_utc.astimezone(tz)
+    while cursor < end_bound and len(series) < MAX_BUCKETS:
+        next_cursor = cursor + step
+        key = cursor.astimezone(UTC)
         counts = buckets_map.get(
             key, {"passed": 0, "failed": 0, "review": 0, "error": 0, "pending": 0}
         )
@@ -151,7 +180,7 @@ def _build_buckets(
         series.append(
             YieldBucket(
                 bucket_start=key,
-                bucket_end=next_local.astimezone(UTC),
+                bucket_end=next_cursor.astimezone(UTC),
                 passed=counts["passed"],
                 failed=counts["failed"],
                 review=counts["review"],
@@ -161,7 +190,7 @@ def _build_buckets(
                 operational_yield_pct=yield_pct,
             )
         )
-        cursor_local = next_local
+        cursor = next_cursor
     return series
 
 

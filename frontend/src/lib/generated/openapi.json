@@ -158,6 +158,65 @@
         "title": "AdminUserStatusUpdate",
         "type": "object"
       },
+      "AnomalyMetrics": {
+        "additionalProperties": false,
+        "properties": {
+          "image_auroc": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Auroc"
+          },
+          "image_f1": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image F1"
+          },
+          "pixel_dice": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pixel Dice"
+          },
+          "pixel_iou": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pixel Iou"
+          }
+        },
+        "title": "AnomalyMetrics",
+        "type": "object"
+      },
       "AnomalySignature": {
         "additionalProperties": false,
         "properties": {
@@ -2363,6 +2422,39 @@
             "title": "Created By Id",
             "type": "string"
           },
+          "evaluation_evidence_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Evidence Kind"
+          },
+          "evaluation_promotion_approved": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Promotion Approved"
+          },
+          "evaluation_report_checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Report Checksum"
+          },
           "format": {
             "title": "Format",
             "type": "string"
@@ -2452,7 +2544,8 @@
               "inspections",
               "datasets",
               "training",
-              "analytics"
+              "analytics",
+              "robotics"
             ],
             "title": "Key",
             "type": "string"
@@ -2496,10 +2589,20 @@
             },
             "title": "Modules",
             "type": "array"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "editor",
+              "viewer"
+            ],
+            "title": "Role",
+            "type": "string"
           }
         },
         "required": [
-          "modules"
+          "modules",
+          "role"
         ],
         "title": "CrystalOverviewResponse",
         "type": "object"
@@ -3139,6 +3242,54 @@
         "title": "DeploymentResponse",
         "type": "object"
       },
+      "DetectionMetrics": {
+        "additionalProperties": false,
+        "properties": {
+          "ap50": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Ap50",
+            "type": "number"
+          },
+          "fn": {
+            "minimum": 0.0,
+            "title": "Fn",
+            "type": "integer"
+          },
+          "fp": {
+            "minimum": 0.0,
+            "title": "Fp",
+            "type": "integer"
+          },
+          "precision": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Precision",
+            "type": "number"
+          },
+          "recall": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Recall",
+            "type": "number"
+          },
+          "tp": {
+            "minimum": 0.0,
+            "title": "Tp",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ap50",
+          "precision",
+          "recall",
+          "tp",
+          "fp",
+          "fn"
+        ],
+        "title": "DetectionMetrics",
+        "type": "object"
+      },
       "DevServiceList": {
         "properties": {
           "services": {
@@ -3275,6 +3426,211 @@
           "input_schema"
         ],
         "title": "DiscoveredTool",
+        "type": "object"
+      },
+      "EvaluationArtifactLink": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Dataset Checksum",
+            "type": "string"
+          },
+          "dataset_version_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Dataset Version Id",
+            "type": "string"
+          },
+          "model_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Model Checksum",
+            "type": "string"
+          },
+          "model_version_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Model Version Id",
+            "type": "string"
+          },
+          "seed": {
+            "default": 42,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "split": {
+            "const": "test",
+            "default": "test",
+            "title": "Split",
+            "type": "string"
+          },
+          "task_type": {
+            "enum": [
+              "detection",
+              "anomaly",
+              "semantic_segmentation",
+              "instance_segmentation",
+              "mot_tracking"
+            ],
+            "title": "Task Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_version_id",
+          "model_checksum",
+          "dataset_version_id",
+          "dataset_checksum",
+          "task_type"
+        ],
+        "title": "EvaluationArtifactLink",
+        "type": "object"
+      },
+      "EvaluationJobRequest": {
+        "additionalProperties": false,
+        "description": "Operator-submitted evaluation job bound to artifact and dataset identity.",
+        "properties": {
+          "evidence_kind": {
+            "default": "held_out_evaluation",
+            "enum": [
+              "software_test_fixture",
+              "held_out_evaluation"
+            ],
+            "title": "Evidence Kind",
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": true,
+            "title": "Inputs",
+            "type": "object"
+          },
+          "link": {
+            "$ref": "#/components/schemas/EvaluationArtifactLink"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromotionPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "link"
+        ],
+        "title": "EvaluationJobRequest",
+        "type": "object"
+      },
+      "EvaluationOutcomeResponse": {
+        "additionalProperties": false,
+        "description": "Evaluation execution result before optional persistence.",
+        "properties": {
+          "promotion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromotionDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "report": {
+            "$ref": "#/components/schemas/EvaluationReport"
+          }
+        },
+        "required": [
+          "report"
+        ],
+        "title": "EvaluationOutcomeResponse",
+        "type": "object"
+      },
+      "EvaluationReport": {
+        "additionalProperties": false,
+        "properties": {
+          "anomaly": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnomalyMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DetectionMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence_kind": {
+            "default": "held_out_evaluation",
+            "enum": [
+              "software_test_fixture",
+              "held_out_evaluation"
+            ],
+            "title": "Evidence Kind",
+            "type": "string"
+          },
+          "link": {
+            "$ref": "#/components/schemas/EvaluationArtifactLink"
+          },
+          "manufacturing_accuracy_proof": {
+            "const": false,
+            "default": false,
+            "title": "Manufacturing Accuracy Proof",
+            "type": "boolean"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "title": "Metadata",
+            "type": "object"
+          },
+          "operational": {
+            "$ref": "#/components/schemas/OperationalErrorRates"
+          },
+          "report_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Report Checksum",
+            "type": "string"
+          },
+          "segmentation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SegmentationMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tracking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackingMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "link",
+          "operational",
+          "report_checksum"
+        ],
+        "title": "EvaluationReport",
         "type": "object"
       },
       "ExecutionStatus": {
@@ -4083,6 +4439,30 @@
       "IndustrialRuntimeTriggerRequest": {
         "description": "Typed trigger payload submitted by the factory-local MQTT connector.",
         "properties": {
+          "acquisition_ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquisition Ended At"
+          },
+          "acquisition_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquisition Started At"
+          },
           "batch_id": {
             "anyOf": [
               {
@@ -4095,6 +4475,31 @@
               }
             ],
             "title": "Batch Id"
+          },
+          "camera_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Id"
+          },
+          "captured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
           },
           "content_type": {
             "anyOf": [
@@ -4133,6 +4538,18 @@
               }
             ],
             "title": "Filename"
+          },
+          "frame_number": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Number"
           },
           "image_base64": {
             "anyOf": [
@@ -4183,6 +4600,18 @@
             "minLength": 1,
             "title": "Sequence Id",
             "type": "string"
+          },
+          "source_generation": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Generation"
           }
         },
         "required": [
@@ -4527,7 +4956,7 @@
         "type": "object"
       },
       "InspectionHistoryResponse": {
-        "description": "Paginated inspection history.",
+        "description": "Paginated inspection history with a stable keyset cursor.",
         "properties": {
           "items": {
             "items": {
@@ -4535,6 +4964,17 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
           },
           "total": {
             "title": "Total",
@@ -5903,6 +6343,65 @@
         "title": "ObservabilityToolLink",
         "type": "object"
       },
+      "OperationalErrorRates": {
+        "additionalProperties": false,
+        "properties": {
+          "false_accept_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "False Accept Rate"
+          },
+          "false_accepts": {
+            "minimum": 0.0,
+            "title": "False Accepts",
+            "type": "integer"
+          },
+          "false_reject_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "False Reject Rate"
+          },
+          "false_rejects": {
+            "minimum": 0.0,
+            "title": "False Rejects",
+            "type": "integer"
+          },
+          "true_accepts": {
+            "minimum": 0.0,
+            "title": "True Accepts",
+            "type": "integer"
+          },
+          "true_rejects": {
+            "minimum": 0.0,
+            "title": "True Rejects",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "false_accepts",
+          "false_rejects",
+          "true_accepts",
+          "true_rejects"
+        ],
+        "title": "OperationalErrorRates",
+        "type": "object"
+      },
       "OrganizationActiveUpdate": {
         "additionalProperties": false,
         "properties": {
@@ -6335,6 +6834,166 @@
           }
         },
         "title": "ProfileUpdate",
+        "type": "object"
+      },
+      "PromotionDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "approved"
+        ],
+        "title": "PromotionDecision",
+        "type": "object"
+      },
+      "PromotionPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_dataset_checksum": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Dataset Checksum"
+          },
+          "expected_model_checksum": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Model Checksum"
+          },
+          "max_false_accept_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max False Accept Rate"
+          },
+          "max_false_reject_rate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max False Reject Rate"
+          },
+          "min_anomaly_image_auroc": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Anomaly Image Auroc"
+          },
+          "min_anomaly_pixel_dice": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Anomaly Pixel Dice"
+          },
+          "min_detection_ap50": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Detection Ap50"
+          },
+          "min_detection_recall": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Detection Recall"
+          },
+          "min_segmentation_iou": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Segmentation Iou"
+          },
+          "min_tracking_mota": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Tracking Mota"
+          },
+          "require_held_out": {
+            "default": true,
+            "title": "Require Held Out",
+            "type": "boolean"
+          }
+        },
+        "title": "PromotionPolicy",
         "type": "object"
       },
       "ReadToolPolicy": {
@@ -9100,6 +9759,36 @@
         "title": "RuntimeTrackingEvent",
         "type": "object"
       },
+      "SegmentationMetrics": {
+        "additionalProperties": false,
+        "properties": {
+          "mean_dice": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Mean Dice",
+            "type": "number"
+          },
+          "mean_iou": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Mean Iou",
+            "type": "number"
+          },
+          "pixel_accuracy": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Pixel Accuracy",
+            "type": "number"
+          }
+        },
+        "required": [
+          "mean_iou",
+          "mean_dice",
+          "pixel_accuracy"
+        ],
+        "title": "SegmentationMetrics",
+        "type": "object"
+      },
       "SegmentationSignature": {
         "additionalProperties": false,
         "properties": {
@@ -10245,6 +10934,36 @@
         "title": "StationUpdate",
         "type": "object"
       },
+      "StoredEvaluationResponse": {
+        "additionalProperties": false,
+        "description": "Recorded evaluation evidence for one model version.",
+        "properties": {
+          "promotion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromotionDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/EvaluationReport"
+          }
+        },
+        "required": [
+          "report",
+          "recorded_at"
+        ],
+        "title": "StoredEvaluationResponse",
+        "type": "object"
+      },
       "ToolConsent": {
         "additionalProperties": false,
         "properties": {
@@ -10546,6 +11265,46 @@
           "dwell_seconds"
         ],
         "title": "TrackingEventItem",
+        "type": "object"
+      },
+      "TrackingMetrics": {
+        "additionalProperties": false,
+        "properties": {
+          "counting_error": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Counting Error",
+            "type": "integer"
+          },
+          "id_switches": {
+            "minimum": 0.0,
+            "title": "Id Switches",
+            "type": "integer"
+          },
+          "idf1": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idf1"
+          },
+          "mota": {
+            "maximum": 1.0,
+            "title": "Mota",
+            "type": "number"
+          }
+        },
+        "required": [
+          "mota",
+          "id_switches"
+        ],
+        "title": "TrackingMetrics",
         "type": "object"
       },
       "TrainingConfig": {
@@ -16686,6 +17445,23 @@
             }
           },
           {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -17104,6 +17880,163 @@
           }
         },
         "summary": "Archive Model Version",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/model-versions/{version_id}/evaluation": {
+      "get": {
+        "operationId": "get_model_version_evaluation_api_v1_crystal_model_versions__version_id__evaluation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredEvaluationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Model Version Evaluation",
+        "tags": [
+          "crystal"
+        ]
+      },
+      "post": {
+        "description": "Execute a bounded evaluation job and persist its evidence on the version.",
+        "operationId": "record_model_version_evaluation_endpoint_api_v1_crystal_model_versions__version_id__evaluation_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationJobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationOutcomeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Model Version Evaluation Endpoint",
         "tags": [
           "crystal"
         ]

@@ -2,11 +2,13 @@
 
 import argparse
 import asyncio
+import base64
 import hashlib
 import json
 import sys
 import tempfile
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +23,7 @@ from crystal_runtime.acquisition.rtsp import RTSPCameraSource
 from crystal_runtime.acquisition.usb import USBCameraSource
 from crystal_runtime.acquisition.video import VideoSource
 from crystal_runtime.artifact_resolver import LocalArtifactResolver, RemoteArtifactResolver
-from crystal_runtime.capabilities import prepare_runtime_directories, probe_runtime
+from crystal_runtime.capabilities import prepare_runtime_directories, probe_ocr, probe_runtime
 from crystal_runtime.communication.api_client import RecipeSynchronizer, RuntimeAPIClient
 from crystal_runtime.communication.event_publisher import EventPublisher
 from crystal_runtime.communication.heartbeat import HeartbeatSender
@@ -34,6 +36,7 @@ from crystal_runtime.config import (
 )
 from crystal_runtime.contracts import (
     DropPolicy,
+    ImageFrame,
     RuntimeEngineCapability,
     RuntimeRegistrationRequest,
     SourceType,
@@ -49,6 +52,7 @@ from crystal_runtime.logging import configure_logging
 from crystal_runtime.pipeline.continuous import ContinuousPipeline
 from crystal_runtime.pipeline.executor import SequentialPipeline
 from crystal_runtime.pipeline.stages import StageExecutor
+from crystal_runtime.providers.ocr import OCRSettings
 from crystal_runtime.rules.base import InspectionRuleConfig
 from crystal_runtime.rules.evaluator import RuleEvaluator
 from crystal_runtime.stage_manifest import StageExecutionManifest
@@ -316,6 +320,17 @@ def _parse_stage_manifest(raw_manifest: str | None) -> StageExecutionManifest | 
     return StageExecutionManifest.model_validate(value)
 
 
+def _validate_manifest_ocr(manifest: StageExecutionManifest) -> None:
+    """Probe each OCR stage with its actual language and resource settings."""
+    for stage in manifest.stages:
+        if stage.provider != "ocr":
+            continue
+        settings = OCRSettings.model_validate(stage.options)
+        capability = probe_ocr(settings)
+        if not capability.available:
+            raise OCRError(capability.reason or "OCR engine unavailable.")
+
+
 def _build_metadata(args: argparse.Namespace) -> ModelMetadata:
     class_names = (
         [name.strip() for name in args.class_names.split(",") if name.strip()]
@@ -483,6 +498,11 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
         log_level=args.log_level,
         log_json=not args.no_json_logs,
         model_metadata=metadata,
+        rtsp_decoder_path=(
+            source.policy.decoder_path
+            if isinstance(source, ConfinedRTSPCameraSource)
+            else base.rtsp_decoder_path
+        ),
         api_base_url=api_url,
         api_token=api_token,
         camera_id=args.camera_id or base.camera_id,
@@ -522,6 +542,13 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
     capabilities = _startup_capabilities(config)
     if config.provider == "onnx" and not capabilities.engines["onnx"].available:
         raise InferenceError(capabilities.engines["onnx"].reason or "ONNX engine unavailable.")
+    if (
+        isinstance(source, ConfinedRTSPCameraSource)
+        and not capabilities.engines["ffmpeg"].available
+    ):
+        raise InferenceError(
+            capabilities.engines["ffmpeg"].reason or "RTSP decoder engine unavailable."
+        )
     provider = None
     pipeline = None
     stage_executor = None
@@ -605,7 +632,61 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
             stage_executor.close()
 
 
-def _industrial_main(args: argparse.Namespace) -> int:
+def _capture_frame_for_trigger(
+    source: Any,
+    trigger: industrial_contracts.IndustrialTriggerMessage,
+    *,
+    camera_id: str,
+    max_payload_bytes: int,
+) -> dict[str, Any]:
+    import cv2
+
+    requested_at = datetime.now(UTC)
+    frame: ImageFrame = source.acquire()
+    captured_at = frame.acquired_at
+    if captured_at.tzinfo is None or captured_at.utcoffset() is None:
+        raise ValueError("camera acquisition timestamp must include a timezone")
+    captured_at = captured_at.astimezone(UTC)
+    started_at = frame.acquisition_started_at or captured_at
+    ended_at = frame.acquisition_ended_at or captured_at
+    if started_at.tzinfo is None or ended_at.tzinfo is None:
+        raise ValueError("camera acquisition window must include timezones")
+    started_at = started_at.astimezone(UTC)
+    ended_at = ended_at.astimezone(UTC)
+    if (
+        started_at < requested_at - timedelta(seconds=1)
+        or ended_at > trigger.expires_at
+        or not started_at <= captured_at <= ended_at
+    ):
+        raise ValueError("camera frame falls outside the industrial trigger acquisition window")
+    if camera_id and frame.camera_id is not None and frame.camera_id != camera_id:
+        raise ValueError("camera frame identity does not match the configured camera")
+    actual_camera_id = frame.camera_id or camera_id
+    if not actual_camera_id:
+        raise ValueError("industrial camera capture requires a configured camera identity")
+    encoded_ok, encoded_image = cv2.imencode(".jpg", frame.image, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    if not encoded_ok:
+        raise ValueError("camera frame could not be encoded as JPEG")
+    image_bytes = encoded_image.tobytes()
+    payload = {
+        "filename": "camera-trigger.jpg",
+        "content_type": "image/jpeg",
+        "image_base64": base64.b64encode(image_bytes).decode("ascii"),
+        "camera_id": actual_camera_id,
+        "captured_at": captured_at.isoformat(),
+        "acquisition_started_at": started_at.isoformat(),
+        "acquisition_ended_at": ended_at.isoformat(),
+        "frame_number": frame.frame_number,
+        "source_generation": frame.source_generation,
+    }
+    industrial_contracts.assert_payload_size(
+        industrial_contracts.encode_payload_dict({**trigger.to_trigger_payload(), **payload}),
+        max_bytes=max_payload_bytes,
+    )
+    return payload
+
+
+def _industrial_main(args: argparse.Namespace, source: Any = None) -> int:
     base = RuntimeConfig()
     api_token = args.api_token or base.api_token
     if not api_token:
@@ -649,7 +730,29 @@ def _industrial_main(args: argparse.Namespace) -> int:
     raw_config.setdefault("reconnect", {})
     raw_config.setdefault("qos", {})
     connector_config = industrial_contracts.IndustrialConnectorConfig.model_validate(raw_config)
-    connector = IndustrialMqttConnector(config=connector_config, control_plane=control_plane)
+    camera_id = args.camera_id or base.camera_id
+    if source is not None and not camera_id:
+        raise ValueError(
+            "industrial camera capture requires --camera-id or CRYSTAL_RUNTIME_CAMERA_ID"
+        )
+    capture_trigger = None
+    if source is not None:
+
+        def capture_trigger(
+            trigger: industrial_contracts.IndustrialTriggerMessage,
+        ) -> dict[str, Any]:
+            return _capture_frame_for_trigger(
+                source,
+                trigger,
+                camera_id=camera_id or "",
+                max_payload_bytes=connector_config.max_payload_bytes,
+            )
+
+    connector = IndustrialMqttConnector(
+        config=connector_config,
+        control_plane=control_plane,
+        capture_trigger=capture_trigger,
+    )
     connector.start()
     try:
         while True:
@@ -658,6 +761,8 @@ def _industrial_main(args: argparse.Namespace) -> int:
         pass
     finally:
         connector.stop()
+        if source is not None:
+            source.close()
     return 0
 
 
@@ -674,6 +779,7 @@ def _persistent_server_main(args: argparse.Namespace) -> int:
             max_sessions=config.persistent_max_sessions,
             max_memory_bytes=config.persistent_max_memory_bytes,
             max_queue=config.persistent_max_queue,
+            runtime_config=config,
             log_level=args.log_level,
             log_json=not args.no_json_logs,
         )
@@ -690,6 +796,8 @@ def main(argv: list[str] | None = None) -> int:
                 config = config.model_copy(update={"event_buffer_dir": args.event_buffer_dir})
             if args.cache_dir is not None:
                 config = config.model_copy(update={"cache_dir": args.cache_dir})
+            if args.rtsp_decoder is not None:
+                config = config.model_copy(update={"rtsp_decoder_path": args.rtsp_decoder})
             capabilities = probe_runtime(config)
         except (CrystalRuntimeError, ValueError, OSError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
@@ -707,7 +815,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.persistent_server:
             return _persistent_server_main(args)
         if args.industrial:
-            return _industrial_main(args)
+            source = None
+            if args.video is not None or args.usb is not None or args.rtsp is not None:
+                source = _source_from_args(args, RuntimeConfig())
+            return _industrial_main(args, source)
         source = None
         if args.video is not None or args.usb is not None or args.rtsp is not None:
             source = _source_from_args(args, RuntimeConfig())
@@ -750,9 +861,7 @@ def main(argv: list[str] | None = None) -> int:
         capabilities = _startup_capabilities(config)
         stage_manifest = _parse_stage_manifest(args.stage_manifest)
         if stage_manifest is not None:
-            needs_ocr = any(stage.provider == "ocr" for stage in stage_manifest.stages)
-            if needs_ocr and not capabilities.engines["ocr"].available:
-                raise OCRError(capabilities.engines["ocr"].reason or "OCR engine unavailable.")
+            _validate_manifest_ocr(stage_manifest)
             resolver = (
                 LocalArtifactResolver(args.artifact_dir) if args.artifact_dir is not None else None
             )

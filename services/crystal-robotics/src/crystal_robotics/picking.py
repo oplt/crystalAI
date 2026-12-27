@@ -69,6 +69,32 @@ class PickCommand(BaseModel):
     timeout_seconds: float = Field(default=90, gt=0, le=120)
 
 
+class SeededTargetPose(BaseModel):
+    """Deterministic table placement for the target in the fixed simulation scene."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    x_m: float = Field(allow_inf_nan=False)
+    y_m: float = Field(allow_inf_nan=False)
+    z_m: float = Field(allow_inf_nan=False)
+    yaw_rad: float = Field(allow_inf_nan=False)
+
+    def as_xyzw_quaternion(self) -> tuple[float, float, float, float]:
+        return (0.0, 0.0, float(np.sin(self.yaw_rad / 2.0)), float(np.cos(self.yaw_rad / 2.0)))
+
+
+def seeded_target_pose(seed: int) -> SeededTargetPose:
+    """Derive one reproducible in-workspace target placement from the job seed."""
+
+    if not 0 <= seed <= 2**32 - 1:
+        raise ValueError("Simulation seed must be an unsigned 32-bit integer.")
+    generator = np.random.default_rng(seed)
+    yaw = float(generator.uniform(-0.7, 0.7))
+    x_m = float(generator.uniform(0.35, 0.55))
+    y_m = float(generator.uniform(-0.15, 0.15))
+    return SeededTargetPose(x_m=x_m, y_m=y_m, z_m=0.03, yaw_rad=yaw)
+
+
 @dataclass(frozen=True)
 class PickObservation:
     frame: SimulationRgbdFrame

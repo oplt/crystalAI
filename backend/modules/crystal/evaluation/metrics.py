@@ -66,12 +66,15 @@ def compute_detection_metrics(
     fn = max(0, total_gt - tp)
     precision = tp / (tp + fp) if (tp + fp) else 0.0
     recall = tp / total_gt if total_gt else 0.0
-    # Compute 11-point interpolated AP over the sorted PR curve.
+    # Compute 11-point interpolated AP over the sorted PR curve, clamped to [0, 1]
+    # because floating-point accumulation of the eleven interpolated maxima can
+    # otherwise exceed the unit interval (for example 1.0000000000000002).
     ap = 0.0
     if total_gt and precisions:
         for r_thresh in (i / 10.0 for i in range(11)):
             candidates = [p for p, r in zip(precisions, recalls, strict=True) if r >= r_thresh]
             ap += (max(candidates) if candidates else 0.0) / 11.0
+    ap = min(1.0, max(0.0, ap))
     return DetectionMetrics(
         ap50=ap,
         precision=precision,
@@ -168,7 +171,12 @@ def compute_tracking_metrics(
         if (total_gt + total_pred) > 0 and gt_matches >= 0
         else None
     )
-    return TrackingMetrics(mota=mota, id_switches=id_switches, idf1=idf1)
+    return TrackingMetrics(
+        mota=mota,
+        id_switches=id_switches,
+        idf1=idf1,
+        counting_error=false_positives + misses,
+    )
 
 
 def compute_operational_rates(

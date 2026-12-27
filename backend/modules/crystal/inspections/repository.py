@@ -516,7 +516,9 @@ class InspectionRepository:
         decision: str | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> tuple[list[CrystalInspection], int]:
+        cursor_created_at: datetime | None = None,
+        cursor_id: str | None = None,
+    ) -> tuple[list[CrystalInspection], int, bool]:
         conditions = [CrystalInspection.workspace_id == CRYSTAL_WORKSPACE_ID]
         if status is not None:
             conditions.append(CrystalInspection.execution_status == status)
@@ -525,12 +527,31 @@ class InspectionRepository:
         where = and_(*conditions)
         count_stmt = select(func.count()).select_from(CrystalInspection).where(where)
         total = (await self.db.execute(count_stmt)).scalar_one()
+        use_cursor = cursor_created_at is not None and cursor_id is not None
+        page_conditions = list(conditions)
+        if use_cursor:
+            page_conditions.append(
+                or_(
+                    CrystalInspection.created_at < cursor_created_at,
+                    and_(
+                        CrystalInspection.created_at == cursor_created_at,
+                        CrystalInspection.id < cursor_id,
+                    ),
+                )
+            )
         stmt = (
             workspace_select(CrystalInspection)
-            .where(where)
+            .where(and_(*page_conditions))
             .order_by(CrystalInspection.created_at.desc(), CrystalInspection.id.desc())
-            .limit(limit)
-            .offset(offset)
+            .limit(limit + 1 if use_cursor else limit)
         )
-        items = list((await self.db.execute(stmt)).scalars().all())
-        return items, total
+        if not use_cursor:
+            stmt = stmt.offset(offset)
+        rows = list((await self.db.execute(stmt)).scalars().all())
+        if use_cursor:
+            has_more = len(rows) > limit
+            items = rows[:limit]
+        else:
+            items = rows
+            has_more = offset + len(items) < total
+        return items, total, has_more

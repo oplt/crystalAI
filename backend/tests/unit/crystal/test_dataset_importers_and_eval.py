@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -120,9 +122,6 @@ def test_mot_round_trip_preserves_coordinates_and_splits_by_sequence(tmp_path: P
 
 
 def test_validation_rejects_cross_split_leakage_and_held_out_test_in_train() -> None:
-    import hashlib
-    import json
-
     base_manifest = {
         "task_type": "detection",
         "classes": [{"id": 0, "name": "scratch"}],
@@ -209,6 +208,8 @@ def test_per_task_evaluation_metrics_and_operational_rates() -> None:
     )
     assert trk.mota == pytest.approx(0.7)
     assert trk.id_switches == 1
+    assert trk.idf1 == pytest.approx(0.9)
+    assert trk.counting_error == 2
 
     ops = compute_operational_rates(
         ground_truth_pass=[True, True, False, False],
@@ -243,6 +244,9 @@ def test_reproducible_evaluation_and_promotion_policy() -> None:
     second = run_evaluation(link=link, inputs=inputs)
     assert first.report_checksum == second.report_checksum
     assert first.manufacturing_accuracy_proof is False
+    assert first.metadata["dataset_version_id"] == "dv-1"
+    assert first.metadata["split"] == "test"
+    assert first.metadata["hota_supported"] is False
 
     policy = PromotionPolicy(
         require_held_out=True,

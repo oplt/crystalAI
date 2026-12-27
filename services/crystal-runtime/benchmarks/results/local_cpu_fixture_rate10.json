@@ -1,0 +1,116 @@
+{
+  "measured_at_utc": "2026-12-26T22:47:42.154119+00:00",
+  "host": {
+    "system": "Linux",
+    "release": "7.0.0-56-generic",
+    "machine": "x86_64"
+  },
+  "cpu_model": "11th Gen Intel(R) Core(TM) i9-11900K @ 3.50GHz",
+  "python": "3.12.16",
+  "onnxruntime": "1.30.0",
+  "model_sha256": "a1882964b05f9b7642ac2f1baab844ccb1f4329a252d0e1ea79ef3f5a242e17a",
+  "image_sha256": "a8fafad7bd6b602abc88d25c880f33a8dd565f8b90239de2c39621b6c44f40dd",
+  "offered_requests_per_second": 10.0,
+  "concurrency_limit": 2,
+  "tolerance": 0.0001,
+  "one_shot": {
+    "cold": {
+      "count": 10,
+      "completed_requests_per_second": 2.766,
+      "end_to_end_ms": {
+        "p50": 1763.7,
+        "p95": 2706.963,
+        "p99": 2713.361
+      },
+      "client_queue_ms": {
+        "p50": 1067.818,
+        "p95": 2067.26,
+        "p99": 2092.525
+      },
+      "inference_time_ms": {
+        "p50": 0.262,
+        "p95": 0.323,
+        "p99": 0.333
+      }
+    },
+    "warm": {
+      "count": 30,
+      "completed_requests_per_second": 3.024,
+      "end_to_end_ms": {
+        "p50": 3891.291,
+        "p95": 6818.914,
+        "p99": 7037.429
+      },
+      "client_queue_ms": {
+        "p50": 3231.859,
+        "p95": 6142.715,
+        "p99": 6360.738
+      },
+      "inference_time_ms": {
+        "p50": 0.245,
+        "p95": 0.31,
+        "p99": 0.34
+      }
+    }
+  },
+  "persistent": {
+    "cold": {
+      "count": 10,
+      "completed_requests_per_second": 11.062,
+      "end_to_end_ms": {
+        "p50": 3.269,
+        "p95": 4.639,
+        "p99": 5.31
+      },
+      "client_queue_ms": {
+        "p50": 0.005,
+        "p95": 0.006,
+        "p99": 0.007
+      },
+      "inference_time_ms": {
+        "p50": 0.091,
+        "p95": 0.165,
+        "p99": 0.191
+      },
+      "session_wait_ms": {
+        "p50": 2.147,
+        "p95": 3.188,
+        "p99": 3.719
+      },
+      "inference_queue_ms": {
+        "p50": 0.0,
+        "p95": 0.001,
+        "p99": 0.001
+      }
+    },
+    "warm": {
+      "count": 30,
+      "completed_requests_per_second": 10.339,
+      "end_to_end_ms": {
+        "p50": 1.148,
+        "p95": 1.414,
+        "p99": 2.619
+      },
+      "client_queue_ms": {
+        "p50": 0.004,
+        "p95": 0.007,
+        "p99": 0.01
+      },
+      "inference_time_ms": {
+        "p50": 0.043,
+        "p95": 0.082,
+        "p99": 0.12
+      },
+      "session_wait_ms": {
+        "p50": 0.003,
+        "p95": 0.005,
+        "p99": 0.007
+      },
+      "inference_queue_ms": {
+        "p50": 0.001,
+        "p95": 0.001,
+        "p99": 0.002
+      }
+    }
+  }
+}

@@ -10,6 +10,14 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { crystalErrorPresentation } from "../utils";
 
+function readFormValues(form: HTMLFormElement): Record<string, FormDataEntryValue> {
+    const values = Object.fromEntries(new FormData(form));
+    for (const input of form.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
+        if (input.name && input.files?.[0]) values[input.name] = input.files[0];
+    }
+    return values;
+}
+
 export function OperationForm<T, TResult>({
     schema,
     mutationFn,
@@ -51,7 +59,7 @@ export function OperationForm<T, TResult>({
                 event.preventDefault();
                 if (mutation.isPending || forbidden || disabled) return;
                 setSaved(false);
-                const result = schema.safeParse(Object.fromEntries(new FormData(event.currentTarget)));
+                const result = schema.safeParse(readFormValues(event.currentTarget));
                 setValidation(result.success ? null : (result.error.issues[0]?.message ?? "Check the form."));
                 if (result.success) mutation.mutate(result.data);
             }}

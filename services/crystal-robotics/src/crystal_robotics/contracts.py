@@ -17,6 +17,8 @@ from typing import Annotated, Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from crystal_robotics.transforms import validate_rigid_transform
+
 Matrix3 = list[list[float]]
 Matrix4 = list[list[float]]
 Finite = Annotated[float, Field(allow_inf_nan=False)]
@@ -48,17 +50,7 @@ class RigidTransform(BaseModel):
 
     @model_validator(mode="after")
     def validate_se3(self) -> RigidTransform:
-        matrix = np.asarray(self.matrix, dtype=np.float64)
-        if matrix.shape != (4, 4) or not np.isfinite(matrix).all():
-            raise ValueError("Transform must be a finite 4x4 matrix.")
-        if not np.allclose(matrix[3], [0.0, 0.0, 0.0, 1.0], atol=1e-8):
-            raise ValueError("Transform must have homogeneous bottom row [0, 0, 0, 1].")
-        rotation = matrix[:3, :3]
-        if not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-6):
-            raise ValueError("Transform rotation must be orthonormal.")
-        determinant = float(np.linalg.det(rotation))
-        if not math.isclose(determinant, 1.0, abs_tol=1e-6):
-            raise ValueError("Transform rotation must be right-handed with determinant +1.")
+        validate_rigid_transform(self.matrix)
         if self.parent_frame == self.child_frame:
             raise ValueError("Transform parent and child frames must differ.")
         return self

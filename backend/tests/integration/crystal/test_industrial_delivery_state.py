@@ -1,6 +1,7 @@
 """Industrial delivery state against a disposable PostgreSQL schema."""
 
 import asyncio
+import logging
 import os
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
@@ -18,15 +19,15 @@ from backend.modules.crystal.inspections.runtime import RuntimeInferenceResponse
 from backend.modules.crystal.inspections.service import InspectionService, persist_runtime_result
 from backend.modules.crystal.integrations import delivery as delivery_state
 from backend.modules.crystal.integrations import service
-from backend.modules.crystal.integrations.repository import delivery_key_for
-from backend.modules.crystal.integrations.schemas import (
-    IndustrialBrokerAckRequest,
-    IndustrialDownstreamAckRequest,
-)
 from backend.modules.crystal.integrations.models import (
     CrystalIndustrialDelivery,
     CrystalIndustrialIntegration,
     CrystalIndustrialTrigger,
+)
+from backend.modules.crystal.integrations.repository import delivery_key_for
+from backend.modules.crystal.integrations.schemas import (
+    IndustrialBrokerAckRequest,
+    IndustrialDownstreamAckRequest,
 )
 from backend.modules.crystal.model_registry.models import CrystalModel, CrystalModelVersion
 from backend.modules.crystal.models import CrystalWorkspaceMember
@@ -42,6 +43,7 @@ from sqlalchemy import MetaData, func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 PNG = b"\x89PNG\r\n\x1a\ninspection-test"
+logger = logging.getLogger(__name__)
 
 
 class _Storage:
@@ -602,3 +604,97 @@ async def test_delivery_failures_are_fenced_retried_and_manually_replayable(sess
         assert replayed[0].status == "pending"
         assert replayed[0].attempt_count == 0
         assert replayed[0].next_attempt_at is not None
+
+
+@pytest.mark.asyncio
+async def test_phase9_product_trigger_to_durable_acknowledged_trace(sessions, monkeypatch):
+    _patch_storage(monkeypatch, _Storage())
+    monkeypatch.setattr(inspection_service_module, "_publish_inspection", AsyncMock())
+    trace_id = "phase9-durable-trace-001"
+    sequence_id = "phase9-trace-sequence"
+    async with sessions() as db:
+        trigger, inspection = await _trigger(db, sequence_id=sequence_id, content=PNG)
+        trigger_id = trigger.id
+        inspection_id = inspection.id
+        product_id = trigger.product_id
+        await db.commit()
+
+    async with sessions() as db:
+        inspection = await db.get(CrystalInspection, inspection_id)
+        await persist_runtime_result(
+            db,
+            inspection,
+            RuntimeInferenceResponse(
+                inspection_id=inspection_id,
+                model_version_id="model-version",
+                model_version="v1",
+                inference_latency_ms=12,
+                runtime_latency_ms=30,
+                rule_evaluation={"decision": "PASS", "results": []},
+            ),
+        )
+        delivery = await db.scalar(
+            select(CrystalIndustrialDelivery).where(
+                CrystalIndustrialDelivery.trigger_id == trigger_id
+            )
+        )
+        assert delivery is not None and delivery.status == "pending"
+        delivery_id = delivery.id
+        pending = await service.runtime_pending_deliveries(db, station_id="station")
+        assert [item.id for item in pending] == [delivery_id]
+        assert pending[0].payload_json["inspection_id"] == inspection_id
+        assert pending[0].payload_json["product_id"] == product_id
+
+        from backend.modules.crystal.integrations.repository import (  # noqa: PLC0415
+            IndustrialRepository,
+        )
+
+        class TracePublisher:
+            def publish_result(self, *, topic, qos, payload):
+                assert topic == "factory/result"
+                assert qos == 1
+                assert b"phase9-trace-sequence" in payload
+                return delivery_state.BrokerAcknowledgement(
+                    broker_message_id="phase9-broker-message",
+                    acknowledged_at=datetime.now(UTC),
+                )
+
+        repo = IndustrialRepository(db)
+        integration = await repo.get_integration("integration")
+        assert integration is not None
+        assert (
+            await delivery_state.publish_pending_results(
+                db,
+                repo,
+                integration,
+                TracePublisher(),
+                result_topic="factory/result",
+                publish_qos=1,
+            )
+            == 1
+        )
+        await db.commit()
+        delivered = await db.get(CrystalIndustrialDelivery, delivery_id)
+        assert delivered.status == "delivered"
+        assert delivered.acknowledged_at is None
+        acknowledged = await service.runtime_acknowledge(
+            db,
+            user_id="user",
+            station_id="station",
+            payload=IndustrialDownstreamAckRequest(sequence_id=sequence_id, product_id=product_id),
+        )
+        assert acknowledged.status == "acknowledged"
+        assert acknowledged.broker_acked_at is not None
+        assert acknowledged.acknowledged_at is not None
+        logger.info(
+            "phase9_durable_trace %s",
+            {
+                "trace_id": trace_id,
+                "product_id": product_id,
+                "sequence_id": sequence_id,
+                "inspection_id": inspection_id,
+                "delivery_id": delivery_id,
+                "broker_message_id": acknowledged.broker_message_id,
+                "status": acknowledged.status,
+            },
+        )

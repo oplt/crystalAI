@@ -12,6 +12,7 @@ CrystalModuleKey = Literal[
     "datasets",
     "training",
     "analytics",
+    "robotics",
 ]
 
 CrystalCapabilityState = Literal["available", "degraded", "disabled", "unvalidated"]
@@ -31,3 +32,4 @@ class CrystalModuleResponse(BaseModel):
 
 class CrystalOverviewResponse(BaseModel):
     modules: list[CrystalModuleResponse]
+    role: Literal["owner", "editor", "viewer"]

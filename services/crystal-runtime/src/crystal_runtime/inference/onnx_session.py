@@ -11,7 +11,7 @@ from typing import Any
 import onnxruntime as ort
 
 from crystal_runtime.config import RuntimeConfig
-from crystal_runtime.exceptions import InferenceError
+from crystal_runtime.exceptions import InferenceError, ProviderUnavailableError
 from crystal_runtime.inference.gpu_resources import GpuSessionLease
 
 logger = logging.getLogger(__name__)
@@ -65,13 +65,17 @@ def _cuda_device_memory(device_id: int) -> tuple[int, int]:
         "nvidia.cuda_runtime", "libcudart"
     )
     if library_path is None:
-        raise InferenceError("Could not locate CUDA runtime libraries for GPU memory admission.")
+        raise ProviderUnavailableError(
+            "Could not locate CUDA runtime libraries for GPU memory admission."
+        )
     runtime = ctypes.CDLL(library_path)
     runtime.cudaSetDevice.argtypes = [ctypes.c_int]
     runtime.cudaSetDevice.restype = ctypes.c_int
     status = runtime.cudaSetDevice(device_id)
     if status != 0:
-        raise InferenceError(f"Could not select CUDA device {device_id} (CUDA status {status}).")
+        raise ProviderUnavailableError(
+            f"Could not select CUDA device {device_id} (CUDA status {status})."
+        )
     free_bytes = ctypes.c_size_t()
     total_bytes = ctypes.c_size_t()
     runtime.cudaMemGetInfo.argtypes = [
@@ -116,18 +120,22 @@ def create_onnx_session(
 
     available = ort.get_available_providers()
     if CUDA_PROVIDER not in available:
-        raise InferenceError(
+        raise ProviderUnavailableError(
             "GPU execution was requested, but this ONNX Runtime installation does not "
             f"provide {CUDA_PROVIDER}; available providers: {available}."
         )
 
     preload_dlls = getattr(ort, "preload_dlls", None)
     if not callable(preload_dlls):
-        raise InferenceError("GPU execution requires ONNX Runtime's CUDA/cuDNN library loader.")
+        raise ProviderUnavailableError(
+            "GPU execution requires ONNX Runtime's CUDA/cuDNN library loader."
+        )
     try:
         preload_dlls()
     except Exception as exc:
-        raise InferenceError(f"Could not load the CUDA/cuDNN runtime libraries: {exc}") from exc
+        raise ProviderUnavailableError(
+            f"Could not load the CUDA/cuDNN runtime libraries: {exc}"
+        ) from exc
 
     free_vram_bytes, total_vram_bytes = _cuda_device_memory(config.gpu_device_id)
     if free_vram_bytes < config.gpu_model_vram_reservation_bytes:

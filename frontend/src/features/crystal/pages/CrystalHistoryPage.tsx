@@ -14,12 +14,15 @@ import { useInspectionHistory } from "../hooks/useCrystalInspections";
 const HISTORY_PAGE_SIZE = 50;
 
 export default function CrystalHistoryPage() {
-    const [offset, setOffset] = useState(0);
-    const historyQuery = useInspectionHistory({ limit: HISTORY_PAGE_SIZE, offset });
+    const [cursorStack, setCursorStack] = useState<string[]>([]);
+    const cursor = cursorStack.at(-1);
+    const offset = cursorStack.length * HISTORY_PAGE_SIZE;
+    const historyQuery = useInspectionHistory({ limit: HISTORY_PAGE_SIZE, offset, cursor });
     const items = historyQuery.data?.items ?? [];
     const total = historyQuery.data?.total ?? 0;
-    const hasPrevious = offset > 0;
-    const hasNext = offset + items.length < total;
+    const nextCursor = historyQuery.data?.next_cursor ?? null;
+    const hasPrevious = cursorStack.length > 0;
+    const hasNext = Boolean(nextCursor);
     return (
         <PageShell width="wide">
             <Stack gap="lg">
@@ -63,7 +66,7 @@ export default function CrystalHistoryPage() {
                                             variant="outline"
                                             size="sm"
                                             disabled={!hasPrevious || historyQuery.isFetching}
-                                            onClick={() => setOffset((prev) => Math.max(0, prev - HISTORY_PAGE_SIZE))}
+                                            onClick={() => setCursorStack((prev) => prev.slice(0, -1))}
                                         >
                                             Previous
                                         </Button>
@@ -72,7 +75,9 @@ export default function CrystalHistoryPage() {
                                             variant="outline"
                                             size="sm"
                                             disabled={!hasNext || historyQuery.isFetching}
-                                            onClick={() => setOffset((prev) => prev + HISTORY_PAGE_SIZE)}
+                                            onClick={() => {
+                                                if (nextCursor) setCursorStack((prev) => [...prev, nextCursor]);
+                                            }}
                                         >
                                             Next
                                         </Button>

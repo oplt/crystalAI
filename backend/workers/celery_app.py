@@ -28,6 +28,9 @@ celery_app.conf.update(
         "backend.workers.tasks.run_crystal_training_task": {
             "queue": settings.CELERY_AI_BATCH_QUEUE
         },
+        "backend.workers.tasks.run_crystal_evaluation_task": {
+            "queue": settings.CELERY_AI_BATCH_QUEUE
+        },
         "backend.workers.tasks.dispatch_crystal_inspection_outbox_task": {
             "queue": settings.CELERY_MAINTENANCE_QUEUE
         },

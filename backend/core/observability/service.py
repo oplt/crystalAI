@@ -257,16 +257,6 @@ class ObservabilityService:
                     prometheus_metrics.worker_queue_depth.labels(queue=queue).set(depth)
             except (ImportError, AttributeError, ValueError) as exc:
                 logger.debug("Worker queue metrics unavailable error_type=%s", type(exc).__name__)
-            try:
-                from backend.core.db.session import SessionLocal  # noqa: PLC0415
-                from backend.modules.crystal.operational_metrics import (  # noqa: PLC0415
-                    collect_outbox_metrics,
-                )
-
-                async with SessionLocal() as db:
-                    await collect_outbox_metrics(db)
-            except Exception as exc:
-                logger.debug("Crystal outbox metrics unavailable error_type=%s", type(exc).__name__)
             total_depth = sum(depths.values())
             missing = missing_required_queues(queues, self._settings)
             return ObservabilityStatusItem(

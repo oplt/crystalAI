@@ -64,7 +64,7 @@ class _Service:
 
     async def list_history(self, **values):
         self.history_values = values
-        return [self.inspection], 1
+        return [self.inspection], 1, None
 
     async def get_evidence(self, **values):
         self.evidence_values = values
@@ -137,6 +137,20 @@ def test_history_forwards_execution_and_decision_filters(monkeypatch) -> None:
     assert "project_id" not in service.history_values
     assert service.history_values["status"] == "COMPLETED"
     assert service.history_values["decision"] == "REVIEW"
+    assert service.history_values["cursor"] is None
+
+
+def test_history_forwards_stable_cursor(monkeypatch) -> None:
+    service = _Service()
+    with _client(monkeypatch, service) as client:
+        response = client.get(
+            "/api/v1/crystal/inspections/history",
+            params={"limit": 10, "cursor": "a3Vyc29y"},
+        )
+
+    assert response.status_code == 200
+    assert service.history_values["cursor"] == "a3Vyc29y"
+    assert response.json()["next_cursor"] is None
 
 
 def test_inspection_evidence_returns_stored_image(monkeypatch) -> None:

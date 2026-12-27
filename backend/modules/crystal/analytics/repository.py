@@ -208,9 +208,16 @@ async def fetch_bucketed_dispositions(
     )
     dialect_name = db.get_bind().dialect.name if db.get_bind() is not None else "postgresql"
     if dialect_name == "postgresql":
-        bucket_col = func.date_trunc(
-            bucket, func.timezone(timezone_name, CrystalInspection.created_at)
-        ).label("bucket_local")
+        # UTC hourly buckets preserve both occurrences of an hour at fall-back DST.
+        bucket_col = (
+            func.date_trunc("hour", func.timezone("UTC", CrystalInspection.created_at)).label(
+                "bucket_utc"
+            )
+            if bucket == "hour"
+            else func.date_trunc(
+                "day", func.timezone(timezone_name, CrystalInspection.created_at)
+            ).label("bucket_local")
+        )
         stmt = (
             workspace_select(CrystalInspection)
             .with_only_columns(bucket_col, *_disposition_aggregates())
@@ -221,7 +228,7 @@ async def fetch_bucketed_dispositions(
         rows = (await db.execute(stmt)).all()
         return [
             {
-                "bucket_local": row.bucket_local,
+                "bucket_utc" if bucket == "hour" else "bucket_local": row[0],
                 "passed": int(row.passed or 0),
                 "failed": int(row.failed or 0),
                 "review": int(row.review or 0),

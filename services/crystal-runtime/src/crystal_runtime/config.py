@@ -1,5 +1,7 @@
 """Typed runtime configuration and model metadata."""
 
+import os
+import tempfile
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
@@ -159,7 +161,7 @@ class RuntimeConfig(BaseSettings):
     rtsp_decoder_path: str = Field(default="ffmpeg", min_length=1)
     rtsp_connect_timeout_seconds: float = Field(default=5.0, gt=0.0, le=60.0)
     rtsp_read_timeout_seconds: float = Field(default=5.0, gt=0.0, le=60.0)
-    rtsp_max_frame_bytes: int = Field(default=16 * 1024 * 1024, gt=0)
+    rtsp_max_frame_bytes: int = Field(default=16 * 1024 * 1024, gt=0, le=64 * 1024 * 1024)
 
     # Persistent local IPC server (off by default; must be explicitly enabled).
     persistent_enabled: bool = Field(
@@ -167,11 +169,13 @@ class RuntimeConfig(BaseSettings):
         description="Run the persistent local IPC inference server instead of one-shot mode.",
     )
     persistent_socket: str = Field(
-        default="/tmp/crystal-runtime.sock",
+        default=str(
+            Path(tempfile.gettempdir()) / f"crystal-runtime-{os.getuid()}" / "runtime.sock"
+        ),
         description="Unix-domain socket path for the persistent IPC server.",
     )
     persistent_cache_dir: str = Field(
-        default="/tmp/crystal-runtime-cache",
+        default=str(Path(tempfile.gettempdir()) / f"crystal-runtime-{os.getuid()}" / "cache"),
         description="Content-addressed artifact and session cache directory.",
     )
     persistent_max_sessions: int = Field(default=8, gt=0, le=256)

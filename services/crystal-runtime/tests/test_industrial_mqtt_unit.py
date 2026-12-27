@@ -9,6 +9,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
+import pytest
+
+from crystal_runtime.cli import _capture_frame_for_trigger
+from crystal_runtime.contracts import ImageFrame
 from crystal_runtime.industrial import contracts
 from crystal_runtime.industrial.handshake import IndustrialHandshake
 from crystal_runtime.industrial.mqtt import IndustrialMqttConnector
@@ -21,9 +26,11 @@ class _ControlPlane:
         self.failures: list[dict[str, Any]] = []
         self.broker_acks: list[dict[str, Any]] = []
         self.pending: list[dict[str, Any]] = []
+        self.submitted_payloads: list[dict[str, Any]] = []
 
     def submit_trigger(self, payload: dict[str, Any]) -> dict[str, Any]:
         self.submit_calls += 1
+        self.submitted_payloads.append(payload)
         if self.submit_calls == 1:
             raise _TemporaryAPIError()
         return {"inspection_id": "inspection-1"}
@@ -117,6 +124,87 @@ def test_trigger_is_not_acked_until_idempotent_backend_submission_succeeds(tmp_p
     assert client.acknowledged == [(14, 1)]
     assert control.submit_calls == 2
     assert connector.handshake.record("sequence-1", "product-1").submitted
+
+
+def test_industrial_trigger_captures_fresh_frame_and_reuses_it_on_retry(tmp_path: Path) -> None:
+    control = _ControlPlane()
+    trigger = contracts.IndustrialTriggerMessage.model_validate(_trigger_payload())
+    acquired_at = datetime.now(UTC)
+    frame = ImageFrame(
+        source="camera",
+        image=np.zeros((8, 8, 3), dtype=np.uint8),
+        width=8,
+        height=8,
+        channels=3,
+        frame_number=7,
+        source_generation=2,
+        acquired_at=acquired_at,
+        camera_id="camera-1",
+        acquisition_started_at=acquired_at - timedelta(milliseconds=2),
+        acquisition_ended_at=acquired_at + timedelta(milliseconds=2),
+    )
+
+    class _Source:
+        def acquire(self) -> ImageFrame:
+            return frame
+
+    capture = _capture_frame_for_trigger(
+        _Source(),
+        trigger,
+        camera_id="camera-1",
+        max_payload_bytes=contracts.DEFAULT_MAX_PAYLOAD_BYTES,
+    )
+    assert capture["camera_id"] == "camera-1"
+    assert capture["frame_number"] == 7
+    assert capture["source_generation"] == 2
+    assert capture["content_type"] == "image/jpeg"
+
+    captures = 0
+
+    def capture_once(_trigger: contracts.IndustrialTriggerMessage) -> dict[str, Any]:
+        nonlocal captures
+        captures += 1
+        return capture
+
+    connector = IndustrialMqttConnector(
+        config=_connector(tmp_path, control).config,
+        control_plane=control,
+        handshake=IndustrialHandshake(integration_id="integration"),
+        capture_trigger=capture_once,
+    )
+    incoming = trigger.to_trigger_payload()
+    assert connector._handle_trigger(incoming, retained=False) is False
+    assert connector._handle_trigger(incoming, retained=False) is True
+    assert captures == 1
+    assert control.submitted_payloads[0] == control.submitted_payloads[1]
+
+
+def test_industrial_capture_rejects_a_different_camera_identity() -> None:
+    trigger = contracts.IndustrialTriggerMessage.model_validate(_trigger_payload())
+    acquired_at = datetime.now(UTC)
+    frame = ImageFrame(
+        source="camera",
+        image=np.zeros((8, 8, 3), dtype=np.uint8),
+        width=8,
+        height=8,
+        channels=3,
+        acquired_at=acquired_at,
+        camera_id="camera-2",
+        acquisition_started_at=acquired_at - timedelta(milliseconds=2),
+        acquisition_ended_at=acquired_at + timedelta(milliseconds=2),
+    )
+
+    class Source:
+        def acquire(self) -> ImageFrame:
+            return frame
+
+    with pytest.raises(ValueError, match="camera"):
+        _capture_frame_for_trigger(
+            Source(),
+            trigger,
+            camera_id="camera-1",
+            max_payload_bytes=contracts.DEFAULT_MAX_PAYLOAD_BYTES,
+        )
 
 
 def test_failed_backend_downstream_ack_does_not_persist_local_ack(tmp_path: Path) -> None:

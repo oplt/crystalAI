@@ -15,6 +15,8 @@ import ssl
 import tempfile
 import threading
 import time
+from collections import OrderedDict
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -39,6 +41,8 @@ STATUS_CONNECTING = "connecting"
 STATUS_CONNECTED = "connected"
 STATUS_DEGRADED = "degraded"
 STATUS_ERROR = "error"
+TRIGGER_CAPTURE_CACHE_BYTES = 16 * 1024 * 1024
+TRIGGER_CAPTURE_CACHE_ITEMS = 32
 
 
 class IndustrialControlPlane(Protocol):
@@ -115,6 +119,8 @@ class IndustrialMqttConnector:
         control_plane: IndustrialControlPlane,
         handshake: IndustrialHandshake | None = None,
         publish_ack_timeout_seconds: float = PUBLISH_ACK_TIMEOUT_SECONDS,
+        capture_trigger: Callable[[contracts.IndustrialTriggerMessage], dict[str, Any]]
+        | None = None,
     ) -> None:
         if publish_ack_timeout_seconds <= 0:
             raise ValueError("publish acknowledgement timeout must be greater than zero")
@@ -125,6 +131,9 @@ class IndustrialMqttConnector:
             ledger_dir=Path(config.ledger_dir) if config.ledger_dir else None,
         )
         self.publish_ack_timeout_seconds = publish_ack_timeout_seconds
+        self.capture_trigger = capture_trigger
+        self._trigger_capture_cache: OrderedDict[str, tuple[dict[str, Any], int]] = OrderedDict()
+        self._trigger_capture_cache_size = 0
         self.status = STATUS_DISCONNECTED
         self.last_error: str | None = None
         self._failure_details: list[str] = []
@@ -340,7 +349,7 @@ class IndustrialMqttConnector:
             )
             return True
         try:
-            response = self.control_plane.submit_trigger(trigger.to_trigger_payload())
+            response = self.control_plane.submit_trigger(self._trigger_payload(trigger))
         except Exception as exc:
             self.status = STATUS_DEGRADED
             self._record_failure(f"trigger submission failed: {type(exc).__name__}: {exc}")
@@ -353,6 +362,35 @@ class IndustrialMqttConnector:
             inspection_id = response.get("inspection_id")
         self.handshake.mark_submitted(trigger.sequence_id, inspection_id, trigger.product_id)
         return True
+
+    def _trigger_payload(self, trigger: contracts.IndustrialTriggerMessage) -> dict[str, Any]:
+        payload = trigger.to_trigger_payload()
+        if self.capture_trigger is None:
+            return payload
+
+        cached = self._trigger_capture_cache.get(trigger.event_key)
+        if cached is not None:
+            self._trigger_capture_cache.move_to_end(trigger.event_key)
+            payload.update(cached[0])
+            return payload
+
+        captured = self.capture_trigger(trigger)
+        payload.update(captured)
+        encoded = contracts.encode_payload_dict(payload)
+        contracts.assert_payload_size(encoded, max_bytes=self.config.max_payload_bytes)
+        if len(encoded) > TRIGGER_CAPTURE_CACHE_BYTES:
+            raise contracts.PayloadTooLargeError(
+                "Captured trigger exceeds the bounded duplicate-retry cache size"
+            )
+        while self._trigger_capture_cache and (
+            len(self._trigger_capture_cache) >= TRIGGER_CAPTURE_CACHE_ITEMS
+            or self._trigger_capture_cache_size + len(encoded) > TRIGGER_CAPTURE_CACHE_BYTES
+        ):
+            _key, (_value, size) = self._trigger_capture_cache.popitem(last=False)
+            self._trigger_capture_cache_size -= size
+        self._trigger_capture_cache[trigger.event_key] = (captured, len(encoded))
+        self._trigger_capture_cache_size += len(encoded)
+        return payload
 
     def _handle_ack(self, data: dict[str, Any]) -> bool:
         try:

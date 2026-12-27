@@ -28,6 +28,7 @@ from crystal_robotics.pose import (
     evaluate_pose,
 )
 from crystal_robotics.ros2_adapter import simulation_frame_from_ros
+from crystal_robotics.transforms import validate_rigid_transform
 
 NOW = datetime.now(UTC)
 INTRINSICS = CameraIntrinsics(
@@ -321,3 +322,41 @@ def test_ros_rgbd_adapter_keeps_timestamp_frames_and_explicit_depth_units() -> N
     assert abs((frame.observed_at - NOW).total_seconds()) < 2e-6
     assert frame.depth_encoding == "16UC1_mm"
     assert frame.depth_m[50, 50] == pytest.approx(1.5)
+
+
+def test_rigid_transform_validator_rejects_invalid_homogeneous_rotations() -> None:
+    with pytest.raises(ValueError, match="finite 4x4"):
+        validate_rigid_transform(np.eye(3))
+    non_finite = np.eye(4)
+    non_finite[0, 3] = np.nan
+    with pytest.raises(ValueError, match="finite 4x4"):
+        validate_rigid_transform(non_finite)
+    bad_bottom_row = np.eye(4)
+    bad_bottom_row[3, 0] = 0.1
+    with pytest.raises(ValueError, match="homogeneous bottom row"):
+        validate_rigid_transform(bad_bottom_row)
+    scaled_rotation = np.diag([2.0, 2.0, 2.0, 1.0])
+    with pytest.raises(ValueError, match="orthonormal"):
+        validate_rigid_transform(scaled_rotation)
+    reflection = np.diag([-1.0, 1.0, 1.0, 1.0])
+    with pytest.raises(ValueError, match="right-handed"):
+        validate_rigid_transform(reflection)
+
+
+def test_localization_reconstructs_world_point_with_rotated_extrinsic() -> None:
+    matrix = np.array(
+        [
+            [1.0, 0.0, 0.0, 0.5],
+            [0.0, 0.0, -1.0, 0.25],
+            [0.0, 1.0, 0.0, 0.75],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    )
+    result = localize_object(
+        _frame(calibration=_calibration(matrix.tolist())),
+        object_label="part",
+        bbox=BoundingBoxPx(x1=40, y1=40, x2=60, y2=60),
+        now=NOW,
+    )
+    assert result.point_camera_m == pytest.approx((0.0, 0.0, 2.0))
+    assert result.point_world_m == pytest.approx((0.5, -1.75, 0.75))

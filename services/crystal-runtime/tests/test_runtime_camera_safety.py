@@ -170,13 +170,12 @@ def test_trigger_deadline_never_publishes_a_late_pass():
         pipeline.close()
 
 
-def test_pending_trigger_results_are_bounded_and_duplicate_ids_rejected():
+def test_pending_trigger_results_are_bounded_and_duplicate_ids_are_idempotent():
     pipeline = ContinuousPipeline(RuntimeConfig(), source=SimpleNamespace(), pipeline=Pipeline())
     pipeline._ever_started = True
     try:
         pipeline.submit_trigger(frame(), trigger_id="product", timeout=0.01)
-        with pytest.raises(TriggerTimeoutError, match="already pending"):
-            pipeline.submit_trigger(frame(), trigger_id="product", timeout=0.01)
+        assert pipeline.submit_trigger(frame(), trigger_id="product", timeout=0.01) == "product"
         assert len(pipeline._trigger_ids) == 1
         accepted = pipeline._trigger_buffer.get_nowait()
         pipeline._process_with_context(accepted, pipeline._trigger_contexts[id(accepted)])

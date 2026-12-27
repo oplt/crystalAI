@@ -1,5 +1,7 @@
 import json
+import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -282,11 +284,15 @@ class Settings(BaseSettings):
     CRYSTAL_RUNTIME_COMMAND: str = "crystal-runtime"
     CRYSTAL_RUNTIME_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0, le=300)
     CRYSTAL_MODEL_VALIDATION_LEASE_SECONDS: int = Field(default=60, ge=30, le=3600)
+    CRYSTAL_MODEL_APPROVAL_REQUIRES_EVALUATION: bool = False
     CRYSTAL_INSPECTION_LEASE_SECONDS: int = Field(default=300, ge=30, le=3600)
     CRYSTAL_INSPECTION_RECOVERY_INTERVAL_SECONDS: int = Field(default=60, ge=5, le=300)
     CRYSTAL_ALLOW_MOCK_INFERENCE: bool = False
     CRYSTAL_PERSISTENT_RUNTIME_ENABLED: bool = False
-    CRYSTAL_PERSISTENT_RUNTIME_SOCKET: str = "/tmp/crystal-runtime.sock"
+    CRYSTAL_PERSISTENT_RUNTIME_SOCKET: str = str(
+        Path(tempfile.gettempdir()) / f"crystal-runtime-{os.getuid()}" / "runtime.sock"
+    )
+    CRYSTAL_PERSISTENT_RUNTIME_DEVICE: str = Field(default="cpu", pattern=r"^(cpu|cuda:[0-9]+)$")
     CRYSTAL_MAX_CONCURRENT_INSPECTIONS: int = Field(default=4, ge=1, le=256)
     CRYSTAL_EVIDENCE_RETENTION_DAYS: int = Field(default=30, ge=1, le=3650)
     CRYSTAL_CAMERA_PREVIEW_MAX_BYTES: int = Field(

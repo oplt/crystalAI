@@ -10,7 +10,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -34,6 +34,7 @@ from crystal_runtime.pipeline.frame_buffer import (
 )
 from crystal_runtime.rules.base import InspectionRuleConfig
 from crystal_runtime.rules.evaluator import RuleEvaluator
+from crystal_runtime.stage_manifest import manifest_from_recipe
 from crystal_runtime.tracking.base import TrackedDetection, Tracker
 from crystal_runtime.tracking.zones import ZoneEventProcessor
 
@@ -60,6 +61,7 @@ class _CompletedTrigger:
     rule_evaluation: Any
     error: Exception | None
     completed_at: float
+    inspection_id: str | None
 
 
 class _PublicationError(RuntimeError):
@@ -289,12 +291,18 @@ class ContinuousPipeline:
             self.health.continuous_queue_oldest_age_seconds = continuous_age
             self.health.trigger_queue_backlog = trigger_backlog
             self.health.trigger_queue_oldest_age_seconds = trigger_age
-            if spool is not None:
-                self.health.spool_backlog = int(spool.get("backlog", 0))
-                self.health.spool_bytes = int(spool.get("bytes", 0))
-                self.health.spool_oldest_age_seconds = float(
-                    spool.get("oldest_age_seconds", 0.0)
-                )
+            if isinstance(spool, Mapping):
+                try:
+                    self.health.spool_backlog = int(spool.get("backlog", 0))
+                    self.health.spool_bytes = int(spool.get("bytes", 0))
+                    self.health.spool_oldest_age_seconds = float(
+                        spool.get("oldest_age_seconds", 0.0)
+                    )
+                except Exception as exc:
+                    self.health.spool_backlog = 0
+                    self.health.spool_bytes = 0
+                    self.health.spool_oldest_age_seconds = 0.0
+                    self._record_error(exc, status="error")
             if isinstance(reconnect_count, (int, float)) and reconnect_count >= 0:
                 self.health.reconnects = int(reconnect_count)
             delivery_failures = getattr(self.event_publisher, "delivery_failures", None)
@@ -315,12 +323,18 @@ class ContinuousPipeline:
     def _record_error(self, error: Exception, *, status: str = "error") -> None:
         self._update_health(status=status, last_error=self._safe_error(error))
 
-    def _completed_result(self, trigger_id: str) -> _CompletedTrigger | None:
+    def _completed_result(
+        self, trigger_id: str, *, inspection_id: str | None = None
+    ) -> _CompletedTrigger | None:
         now = time.monotonic()
         with self._state_lock:
             completed = self._completed_triggers.get(trigger_id)
             if completed is None:
                 return None
+            if inspection_id is not None and completed.inspection_id != inspection_id:
+                raise TriggerTimeoutError(
+                    "A completed trigger identity cannot be reused for another inspection"
+                )
             if now - completed.completed_at > self._completed_trigger_retention_seconds:
                 self._completed_triggers.pop(trigger_id, None)
                 return None
@@ -342,6 +356,7 @@ class ContinuousPipeline:
             rule_evaluation=context.rule_evaluation,
             error=context.error,
             completed_at=context.completed_at,
+            inspection_id=context.inspection_id,
         )
         with self._state_lock:
             self._completed_triggers[context.trigger_id] = completed
@@ -452,6 +467,7 @@ class ContinuousPipeline:
         camera_id = (
             getattr(self.event_publisher, "camera_id", None)
             or (recipe.camera_id if recipe else None)
+            or self._camera_id
             or "runtime"
         )
         station_id = getattr(self.event_publisher, "station_id", None) or (
@@ -462,10 +478,21 @@ class ContinuousPipeline:
             if trigger_context is not None
             else getattr(result, "inspection_id", None)
         )
-        if trigger_context is not None:
-            event_identity = f"{camera_id}:{trigger_context.trigger_id}"
+        identity_parts = (
+            [camera_id, trigger_context.trigger_id]
+            if trigger_context is not None
+            else [camera_id, self._session_id, frame_number]
+        )
+        identity_text = [str(part) for part in identity_parts]
+        if all(":" not in part for part in identity_text):
+            # Preserve the established event ID for existing collision-safe IDs.
+            event_identity = ":".join(identity_text)
         else:
-            event_identity = f"{camera_id}:{self._session_id}:{frame_number}"
+            # A versioned, unambiguous encoding prevents colon-based collisions
+            # without changing IDs emitted by older runtime versions.
+            event_identity = "v2:" + json.dumps(
+                identity_text, ensure_ascii=False, separators=(",", ":")
+            )
         event_id = hashlib.sha256(event_identity.encode()).hexdigest()
         kwargs = {
             "frame_number": frame_number,
@@ -930,7 +957,7 @@ class ContinuousPipeline:
         """Request the next newly acquired frame for an in-process product trigger."""
         timeout = self._trigger_timeout(timeout)
         trigger_id = trigger_id or str(uuid4())
-        if self._completed_result(trigger_id) is not None:
+        if self._completed_result(trigger_id, inspection_id=inspection_id) is not None:
             return trigger_id
         if self._reconciling or not self._ever_started or self._stop_event.is_set() or self._closed:
             error = TriggerTimeoutError("Runtime is not accepting queued triggers")
@@ -945,10 +972,13 @@ class ContinuousPipeline:
             fresh=True,
         )
         with self._state_lock:
-            if trigger_id in self._trigger_ids:
-                raise TriggerTimeoutError(
-                    "A trigger with this identity or frame is already pending"
-                )
+            existing = self._trigger_ids.get(trigger_id)
+            if existing is not None:
+                if existing.inspection_id != inspection_id:
+                    raise TriggerTimeoutError(
+                        "A pending trigger identity cannot be reused for another inspection"
+                    )
+                return trigger_id
             if len(self._trigger_ids) >= self._trigger_buffer.capacity + 1:
                 self._increment_health("missed_triggers")
                 raise TriggerTimeoutError(
@@ -969,13 +999,21 @@ class ContinuousPipeline:
         """Queue a triggered frame without applying the continuous drop policy."""
         timeout = self._trigger_timeout(timeout)
         trigger_id = trigger_id or str(uuid4())
-        if self._completed_result(trigger_id) is not None:
+        if self._completed_result(trigger_id, inspection_id=inspection_id) is not None:
             return trigger_id
         if self._reconciling or not self._ever_started or self._stop_event.is_set() or self._closed:
             error = TriggerTimeoutError("Runtime is not accepting queued triggers")
             self._increment_health("missed_triggers")
             self._record_error(error)
             raise error
+        with self._state_lock:
+            existing = self._trigger_ids.get(trigger_id)
+            if existing is not None:
+                if existing.inspection_id != inspection_id:
+                    raise TriggerTimeoutError(
+                        "A pending trigger identity cannot be reused for another inspection"
+                    )
+                return trigger_id
         context = _TriggerContext(
             trigger_id=trigger_id,
             inspection_id=inspection_id,
@@ -988,7 +1026,14 @@ class ContinuousPipeline:
             self._reject_trigger(frame, context, exc)
             raise
         with self._state_lock:
-            if trigger_id in self._trigger_ids or id(frame) in self._trigger_contexts:
+            existing = self._trigger_ids.get(trigger_id)
+            if existing is not None:
+                if existing.inspection_id != inspection_id:
+                    raise TriggerTimeoutError(
+                        "A pending trigger identity cannot be reused for another inspection"
+                    )
+                return trigger_id
+            if id(frame) in self._trigger_contexts:
                 raise TriggerTimeoutError(
                     "A trigger with this identity or frame is already pending"
                 )
@@ -1070,7 +1115,7 @@ class ContinuousPipeline:
         """Process a triggered frame synchronously or through the running workers."""
         timeout = self._trigger_timeout(timeout)
         trigger_id = trigger_id or str(uuid4())
-        completed = self._completed_result(trigger_id)
+        completed = self._completed_result(trigger_id, inspection_id=inspection_id)
         if completed is not None:
             return self._raise_completed(completed)
         if self._reconciling or self._closed or (self._ever_started and self._stop_event.is_set()):
@@ -1305,8 +1350,17 @@ class ContinuousPipeline:
             self._reconciling = False
             self._reconcile_thread = None
 
+    def _validate_recipe(self, recipe: ActiveRecipe) -> None:
+        if not recipe.stages or self._stage_executor is None:
+            return
+        try:
+            manifest_from_recipe(recipe)
+        except Exception as exc:
+            raise InferenceError("Active recipe stage manifest is invalid") from exc
+
     def set_recipe(self, recipe: ActiveRecipe) -> None:
         """Apply a recipe or supervise an atomic replacement generation."""
+        self._validate_recipe(recipe)
         generation = _recipe_generation(recipe)
         self._set_desired_generation(generation)
         if self._recipe is not None:
@@ -1356,7 +1410,10 @@ class ContinuousPipeline:
             raise error
         loaded_id, loaded_version = self._loaded_identity
         metadata = self._metadata_for_recipe(recipe)
-        model_mismatch = self._stage_executor is None and (
+        # Stage-only recipes execute their own immutable artifacts and do not
+        # use the primary provider. Every other recipe must reload a mismatched
+        # primary model instead of pairing it with new recipe metadata.
+        model_mismatch = not recipe.stages and (
             metadata.model_version != loaded_version
             or loaded_id not in {metadata.model_id, recipe.model_version_id}
             or metadata != self._config.model_metadata

@@ -106,25 +106,28 @@ async def create_inspection(  # noqa: PLR0913, PLR0917
 
 
 @router.get("/inspections/history", response_model=InspectionHistoryResponse)
-async def inspection_history(
+async def inspection_history(  # noqa: PLR0913, PLR0917
     execution_status: ExecutionStatus | None = Query(default=None, alias="status"),
     decision: InspectionDecision | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    cursor: str | None = Query(default=None, max_length=512),
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ) -> InspectionHistoryResponse:
     inspection_service = InspectionService(db)
-    items, total = await inspection_service.list_history(
+    items, total, next_cursor = await inspection_service.list_history(
         user_id=current_user.id,
         status=execution_status,
         decision=decision,
         limit=limit,
         offset=offset,
+        cursor=cursor,
     )
     return InspectionHistoryResponse(
         items=[inspection_status_response(item) for item in items],
         total=total,
+        next_cursor=next_cursor,
     )
 
 
@@ -134,7 +137,7 @@ async def list_inspections(
     current_user: Principal = Depends(get_current_principal),
 ) -> list[InspectionStatusResponse]:
     inspection_service = InspectionService(db)
-    items, _ = await inspection_service.list_history(
+    items, _, _ = await inspection_service.list_history(
         user_id=current_user.id,
         limit=100,
     )

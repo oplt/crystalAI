@@ -45,6 +45,40 @@ is disabled by default; permit and expose it only with
 Each loaded session reserves the configured per-model amount, and ONNX Runtime
 enforces that amount as its CUDA allocator limit.
 
+## Optional persistent inference
+
+Start the local IPC server under the same OS identity as the inspection worker:
+
+```bash
+uv run --extra cpu crystal-runtime --persistent-server
+```
+
+Set `CRYSTAL_PERSISTENT_RUNTIME_ENABLED=true` in the backend worker to use it.
+`CRYSTAL_PERSISTENT_RUNTIME_SOCKET` must match the server socket. The default is
+`/tmp/crystal-runtime-<uid>/runtime.sock`; any custom socket directory must be
+private and owned by the worker UID. The backend
+defaults to `CRYSTAL_PERSISTENT_RUNTIME_DEVICE=cpu`; set it to `cuda:N` only when
+the server runs with `CRYSTAL_RUNTIME_EXECUTION_PROFILE=gpu` and the matching
+`CRYSTAL_RUNTIME_GPU_DEVICE_ID=N`. A requested CUDA provider fails closed when
+unavailable. The socket accepts only the configured local UID. Persistent mode
+is off by default, and staged recipes continue through the one-shot CLI.
+The artifact cache defaults to the same private per-user directory; custom
+`CRYSTAL_RUNTIME_PERSISTENT_CACHE_DIR` locations must also be private and owned.
+
+For a reproducible CPU fixture comparison from the repository root, run:
+
+```bash
+services/crystal-runtime/.venv/bin/python services/crystal-runtime/benchmarks/compare_cpu.py \
+  --model tests/fixtures/crystal/onnx_v1/yolo_v8_chw.onnx \
+  --image tests/fixtures/crystal/onnx_v1/input.png \
+  --metadata tests/fixtures/crystal/onnx_v1/manifest.json \
+  --cold-count 10 --count 30 --rate 3 --concurrency 2
+```
+
+The benchmark checks decisions, detections and provider lineage before reporting
+cold and warm p50/p95/p99, queueing and throughput at equal offered load. Use a
+representative model, images and target hardware before making deployment claims.
+
 Run a supported ONNX detector on CPU (the default execution profile):
 
 ```bash
@@ -123,11 +157,13 @@ distance is converted to physical units, and cross-camera identity is not inferr
 
 The default RTSP source remains fail-closed. Live capture requires an explicit
 operator policy with an exact endpoint allowlist, approved private IP/CIDR networks,
-and an egress-policy declaration. The runtime resolves hostnames once, pins the
-validated numeric address, rejects every redirect, and supervises a bounded FFmpeg
-decoder. The container/host firewall or network policy must independently enforce
+and an egress-policy declaration. The runtime performs a bounded hostname lookup once,
+pins the validated numeric address, rejects every redirect, and supervises a bounded
+FFmpeg decoder. The container/host firewall or network policy must independently enforce
 the same camera-only egress boundary; the Python allowlist is not a substitute for
-that OS/container restriction.
+that OS/container restriction. Startup `--capabilities` also reports the selected
+FFmpeg decoder, ONNX, OCR, and spool/cache state; confined continuous capture exits
+before acquisition when that decoder is unavailable.
 
 ```bash
 crystal-runtime --continuous --rtsp rtsp://192.168.1.10:8554/live \
@@ -232,11 +268,18 @@ hardware; mocked sessions do not satisfy it.
 
 ```bash
 docker build -t crystal-runtime services/crystal-runtime
-docker run --rm -v "$PWD:/data:ro" crystal-runtime \
+docker volume create crystal-runtime-spool
+docker volume create crystal-runtime-cache
+docker run --rm \
+  --mount source=crystal-runtime-spool,target=/var/lib/crystal-runtime/spool \
+  --mount source=crystal-runtime-cache,target=/var/lib/crystal-runtime/cache \
+  -v "$PWD:/data:ro" crystal-runtime \
   --image /data/image.png --provider onnx --model /data/detector.onnx \
   --output-format yolo_v8
 ```
 
 The image runs as UID/GID `10001`; mounted models, images, and videos must be readable by
-that user. See `../../docs/crystal/ARCHITECTURE.md` and
+that user. The image declares writable spool/cache volumes at the paths configured by
+`CRYSTAL_RUNTIME_EVENT_BUFFER_DIR` and `CRYSTAL_RUNTIME_CACHE_DIR`; use named volumes or
+prepare bind-mount ownership for UID/GID `10001`. See `../../docs/crystal/ARCHITECTURE.md` and
 `../../docs/crystal/ROADMAP.md` for the platform boundary and remaining work.

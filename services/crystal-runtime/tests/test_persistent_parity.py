@@ -15,9 +15,8 @@ import struct
 
 import cv2
 import numpy as np
-import pytest
 
-from crystal_runtime.config import ModelMetadata, RuntimeConfig
+from crystal_runtime.config import ModelMetadata
 from crystal_runtime.contracts import ImageFrame
 from crystal_runtime.inference import MockInferenceProvider
 from crystal_runtime.postprocessing.detection import postprocess_detections
@@ -129,12 +128,12 @@ async def _send(socket_path, request):
 def _detections_equal(a, b, tol=1e-4):
     if len(a) != len(b):
         return False
-    for left, right in zip(a, b):
+    for left, right in zip(a, b, strict=True):
         if left["class_id"] != right["class_id"] or left["class_name"] != right["class_name"]:
             return False
         if abs(left["confidence"] - right["confidence"]) > tol:
             return False
-        if any(abs(x - y) > tol for x, y in zip(left["bbox"], right["bbox"])):
+        if any(abs(x - y) > tol for x, y in zip(left["bbox"], right["bbox"], strict=True)):
             return False
     return True
 
@@ -144,9 +143,7 @@ def _serialize_detection(detection) -> dict:
         "class_id": detection.class_id,
         "class_name": detection.class_name,
         "confidence": detection.confidence,
-        "bbox": [detection.bbox.x1, detection.bbox.y1, detection.bbox.x2, detection.bbox.y3] if False else [
-            detection.bbox.x1, detection.bbox.y1, detection.bbox.x2, detection.bbox.y2
-        ],
+        "bbox": [detection.bbox.x1, detection.bbox.y1, detection.bbox.x2, detection.bbox.y2],
     }
 
 
@@ -162,13 +159,15 @@ def test_persistent_server_matches_one_shot_pipeline(tmp_path):
         cache_dir=str(tmp_path / "cache"),
         allowed_uid=os.getuid(),
     )
-    try:
-        asyncio.run(server.start())
-        response = asyncio.run(
-            _send(str(tmp_path / "runtime.sock"), _server_request(image_bytes, RULES))
-        )
-    finally:
-        asyncio.run(server.stop())
+
+    async def run():
+        await server.start()
+        try:
+            return await _send(str(tmp_path / "runtime.sock"), _server_request(image_bytes, RULES))
+        finally:
+            await server.stop()
+
+    response = asyncio.run(run())
 
     assert response["accepted"] is True
     assert response["error_code"] is None
@@ -200,17 +199,18 @@ def test_persistent_server_is_deterministic_across_calls(tmp_path):
         cache_dir=str(tmp_path / "cache2"),
         allowed_uid=os.getuid(),
     )
-    try:
-        asyncio.run(server.start())
-        socket_path = str(tmp_path / "runtime2.sock")
-        first = asyncio.run(
-            _send(socket_path, dict(base, request_id="r1", attempt_generation=1))
-        )
-        second = asyncio.run(
-            _send(socket_path, dict(base, request_id="r2", attempt_generation=2))
-        )
-    finally:
-        asyncio.run(server.stop())
+
+    async def run():
+        await server.start()
+        try:
+            socket_path = str(tmp_path / "runtime2.sock")
+            first = await _send(socket_path, dict(base, request_id="r1", attempt_generation=1))
+            second = await _send(socket_path, dict(base, request_id="r2", attempt_generation=2))
+            return first, second
+        finally:
+            await server.stop()
+
+    first, second = asyncio.run(run())
 
     assert first["accepted"] and second["accepted"]
     assert first["rule_evaluation"] == second["rule_evaluation"]

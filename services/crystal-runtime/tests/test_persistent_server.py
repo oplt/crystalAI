@@ -12,12 +12,19 @@ import hashlib
 import json
 import os
 import struct
+import threading
 import time
+from pathlib import Path
 
 import cv2
 import numpy as np
+import onnxruntime as ort
 import pytest
 
+from crystal_runtime.config import RuntimeConfig
+from crystal_runtime.exceptions import CrystalRuntimeError
+from crystal_runtime.inference.mock import MockInferenceProvider
+from crystal_runtime.inference.onnx import OnnxObjectDetectionProvider
 from crystal_runtime.server import (
     DEFAULT_MAX_MEMORY_BYTES,
     DEFAULT_MAX_QUEUE,
@@ -26,6 +33,7 @@ from crystal_runtime.server import (
     IPCInferenceRequest,
     IPCInferenceResponse,
     PersistentRuntimeServer,
+    _install_artifact,
 )
 
 
@@ -77,6 +85,7 @@ async def _start_server(tmp_path, **kwargs):
         max_memory_bytes=kwargs.get("max_memory_bytes", DEFAULT_MAX_MEMORY_BYTES),
         max_queue=kwargs.get("max_queue", DEFAULT_MAX_QUEUE),
         allowed_uid=os.getuid(),
+        runtime_config=kwargs.get("runtime_config"),
     )
     await server.start()
     return server, socket_path
@@ -141,6 +150,54 @@ def test_persistent_server_reuses_cached_session_on_hit(tmp_path):
     asyncio.run(run())
 
 
+def test_persistent_server_keeps_rules_per_request_on_cached_model(tmp_path):
+    async def run() -> None:
+        server, socket_path = await _start_server(tmp_path)
+        try:
+            no_rules = await _send(socket_path, _base_request())
+            with_rule = await _send(
+                socket_path,
+                _base_request(
+                    {
+                        "request_id": "with-rule",
+                        "rules": [{"type": "object_absence", "class_name": "scratch"}],
+                    }
+                ),
+            )
+            assert no_rules["rule_evaluation"]["decision"] == "PASS"
+            assert with_rule["rule_evaluation"]["decision"] == "FAIL"
+            assert len(server._cache._sessions) == 1
+        finally:
+            await server.stop()
+
+    asyncio.run(run())
+
+
+def test_persistent_server_separates_model_versions(tmp_path):
+    async def run() -> None:
+        server, socket_path = await _start_server(tmp_path)
+        try:
+            first = await _send(socket_path, _base_request())
+            changed = await _send(
+                socket_path,
+                _base_request(
+                    {
+                        "request_id": "new-version",
+                        "model_version_id": "version-2",
+                        "model_version": "v2",
+                    }
+                ),
+            )
+            assert first["model_version_id"] == "version-1"
+            assert changed["model_version_id"] == "version-2"
+            assert first["lineage"]["cache_key"] != changed["lineage"]["cache_key"]
+            assert len(server._cache._sessions) == 2
+        finally:
+            await server.stop()
+
+    asyncio.run(run())
+
+
 def test_persistent_server_coalesces_concurrent_cache_misses(tmp_path):
     async def run() -> None:
         server, socket_path = await _start_server(tmp_path)
@@ -198,6 +255,29 @@ def test_persistent_server_rejects_expired_deadline(tmp_path):
     asyncio.run(run())
 
 
+def test_expired_request_does_not_advance_attempt_generation(tmp_path):
+    async def run() -> None:
+        server, socket_path = await _start_server(tmp_path)
+        try:
+            expired = await _send(
+                socket_path,
+                _base_request(
+                    {
+                        "request_id": "expired",
+                        "attempt_generation": 3,
+                        "deadline_ms": time.time() * 1000 - 1,
+                    }
+                ),
+            )
+            current = await _send(socket_path, _base_request({"attempt_generation": 2}))
+            assert expired["error_code"] == IPCErrorCodes.RUNTIME_TIMEOUT
+            assert current["accepted"] is True
+        finally:
+            await server.stop()
+
+    asyncio.run(run())
+
+
 def test_persistent_server_rejects_invalid_request(tmp_path):
     async def run() -> None:
         server, socket_path = await _start_server(tmp_path)
@@ -242,6 +322,241 @@ def test_persistent_server_process_death_refuses_connections(tmp_path):
         await server.stop()
         with pytest.raises((ConnectionRefusedError, FileNotFoundError, OSError)):
             await asyncio.open_unix_connection(socket_path)
+
+    asyncio.run(run())
+
+
+def test_persistent_server_keeps_timed_out_session_pinned(tmp_path, monkeypatch):
+    entered = threading.Event()
+    release = threading.Event()
+    original_predict = MockInferenceProvider.predict
+
+    def slow_predict(self, image):
+        entered.set()
+        release.wait(timeout=2)
+        return original_predict(self, image)
+
+    monkeypatch.setattr(MockInferenceProvider, "predict", slow_predict)
+
+    async def run() -> None:
+        server, socket_path = await _start_server(tmp_path, max_sessions=1)
+        try:
+            first = asyncio.create_task(
+                _send(
+                    socket_path,
+                    _base_request({"deadline_ms": time.time() * 1000 + 100}),
+                )
+            )
+            for _ in range(100):
+                if entered.is_set():
+                    break
+                await asyncio.sleep(0.005)
+            assert entered.is_set()
+            timed_out = await first
+            assert timed_out["error_code"] == IPCErrorCodes.RUNTIME_TIMEOUT
+            other = await _send(
+                socket_path,
+                _base_request(
+                    {
+                        "inspection_id": "other",
+                        "model_checksum": hashlib.sha256(b"other").hexdigest(),
+                    }
+                ),
+            )
+            assert other["error_code"] == IPCErrorCodes.SESSION_LOAD_FAILED
+        finally:
+            release.set()
+            await asyncio.sleep(0.02)
+            await server.stop()
+
+    asyncio.run(run())
+
+
+def test_persistent_server_counts_timed_out_inference_against_queue(tmp_path, monkeypatch):
+    entered = threading.Event()
+    release = threading.Event()
+    original_predict = MockInferenceProvider.predict
+
+    def slow_predict(self, image):
+        entered.set()
+        release.wait(timeout=2)
+        return original_predict(self, image)
+
+    monkeypatch.setattr(MockInferenceProvider, "predict", slow_predict)
+
+    async def run() -> None:
+        server, socket_path = await _start_server(tmp_path, max_queue=1)
+        try:
+            first = asyncio.create_task(
+                _send(socket_path, _base_request({"deadline_ms": time.time() * 1000 + 100}))
+            )
+            for _ in range(100):
+                if entered.is_set():
+                    break
+                await asyncio.sleep(0.005)
+            assert entered.is_set()
+            assert (await first)["error_code"] == IPCErrorCodes.RUNTIME_TIMEOUT
+            overloaded = await _send(socket_path, _base_request({"inspection_id": "other"}))
+            assert overloaded["error_code"] == IPCErrorCodes.OVERLOAD
+        finally:
+            release.set()
+            await asyncio.sleep(0.02)
+            await server.stop()
+
+    asyncio.run(run())
+
+
+def test_persistent_server_rejects_unimplemented_stage_manifest(tmp_path):
+    async def run() -> None:
+        server, socket_path = await _start_server(tmp_path)
+        try:
+            response = await _send(socket_path, _base_request({"stage_manifest": {}}))
+            assert response["accepted"] is False
+            assert response["error_code"] == IPCErrorCodes.INVALID_REQUEST
+        finally:
+            await server.stop()
+
+    asyncio.run(run())
+
+
+def test_persistent_server_rejects_gpu_without_enabled_profile(tmp_path):
+    async def run() -> None:
+        server, socket_path = await _start_server(tmp_path)
+        try:
+            response = await _send(
+                socket_path,
+                _base_request({"provider": "onnx", "device": "cuda:0"}),
+            )
+            assert response["accepted"] is False
+            assert response["error_code"] == IPCErrorCodes.PROVIDER_DEVICE_UNSUPPORTED
+        finally:
+            await server.stop()
+
+    asyncio.run(run())
+
+
+def test_persistent_server_classifies_missing_cuda_provider(tmp_path):
+    if "CUDAExecutionProvider" in ort.get_available_providers():
+        pytest.skip("CUDA provider is installed")
+    fixture = (
+        Path(__file__).resolve().parents[3] / "tests/fixtures/crystal/onnx_v1/yolo_v8_chw.onnx"
+    )
+    model_bytes = fixture.read_bytes()
+
+    async def run() -> None:
+        server, socket_path = await _start_server(
+            tmp_path, runtime_config=RuntimeConfig(execution_profile="gpu")
+        )
+        try:
+            response = await _send(
+                socket_path,
+                _base_request(
+                    {
+                        "provider": "onnx",
+                        "device": "cuda:0",
+                        "model_bytes": base64.b64encode(model_bytes).decode(),
+                        "model_checksum": hashlib.sha256(model_bytes).hexdigest(),
+                    }
+                ),
+            )
+            assert response["error_code"] == IPCErrorCodes.PROVIDER_DEVICE_UNSUPPORTED
+            assert "CUDAExecutionProvider" in response["error_message"]
+        finally:
+            await server.stop()
+
+    asyncio.run(run())
+
+
+def test_persistent_server_does_not_change_existing_socket_directory(tmp_path):
+    tmp_path.chmod(0o755)
+
+    async def run() -> None:
+        private_dir = tmp_path / "private"
+        server = PersistentRuntimeServer(
+            socket_path=str(private_dir / "runtime.sock"),
+            cache_dir=str(tmp_path / "cache"),
+            allowed_uid=os.getuid(),
+        )
+        await server.start()
+        try:
+            assert tmp_path.stat().st_mode & 0o777 == 0o755
+            assert private_dir.stat().st_mode & 0o777 == 0o700
+            assert server.socket_path.stat().st_mode & 0o777 == 0o600
+        finally:
+            await server.stop()
+
+    asyncio.run(run())
+
+
+def test_persistent_server_rejects_public_socket_directory(tmp_path):
+    tmp_path.chmod(0o755)
+
+    async def run() -> None:
+        server = PersistentRuntimeServer(socket_path=str(tmp_path / "runtime.sock"))
+        with pytest.raises(CrystalRuntimeError, match="Socket directory must be private"):
+            await server.start()
+        assert tmp_path.stat().st_mode & 0o777 == 0o755
+
+    asyncio.run(run())
+
+
+def test_persistent_server_rejects_public_artifact_cache(tmp_path):
+    tmp_path.chmod(0o755)
+    model = b"private model"
+    with pytest.raises(CrystalRuntimeError, match="Artifact cache directory must be private"):
+        _install_artifact(model, hashlib.sha256(model).hexdigest(), tmp_path)
+
+
+def test_persistent_server_deadline_during_cold_model_load(tmp_path, monkeypatch):
+    fixture = (
+        Path(__file__).resolve().parents[3] / "tests/fixtures/crystal/onnx_v1/yolo_v8_chw.onnx"
+    )
+    model_bytes = fixture.read_bytes()
+    entered = threading.Event()
+    release = threading.Event()
+    original_load = OnnxObjectDetectionProvider.load
+
+    def slow_load(self, path):
+        entered.set()
+        release.wait(timeout=2)
+        return original_load(self, path)
+
+    monkeypatch.setattr(OnnxObjectDetectionProvider, "load", slow_load)
+
+    async def run() -> None:
+        server, socket_path = await _start_server(tmp_path)
+        try:
+            request = _base_request(
+                {
+                    "provider": "onnx",
+                    "model_bytes": base64.b64encode(model_bytes).decode(),
+                    "model_checksum": hashlib.sha256(model_bytes).hexdigest(),
+                    "options": {
+                        "output_format": "yolo_v8",
+                        "output_layout": "chw",
+                        "class_names": ["dent", "scratch"],
+                    },
+                    "deadline_ms": time.time() * 1000 + 100,
+                }
+            )
+            first = asyncio.create_task(_send(socket_path, request))
+            for _ in range(100):
+                if entered.is_set():
+                    break
+                await asyncio.sleep(0.005)
+            assert entered.is_set()
+            response = await asyncio.wait_for(first, timeout=0.5)
+            assert response["error_code"] == IPCErrorCodes.RUNTIME_TIMEOUT
+            assert len(server._cache._pending_loads) == 1
+        finally:
+            release.set()
+            for _ in range(100):
+                if not server._cache._pending_loads:
+                    break
+                await asyncio.sleep(0.005)
+            assert not server._cache._pending_loads
+            assert all(entry.refs == 0 for entry in server._cache._sessions.values())
+            await server.stop()
 
     asyncio.run(run())
 

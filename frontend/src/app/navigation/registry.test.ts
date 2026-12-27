@@ -8,14 +8,26 @@ describe("navigation registry", () => {
         expect(navigationByGroup("management").map((item) => item.id)).toEqual(["administration"]);
     });
 
-    it("keeps AI Studio as one navigation item with nested-route matching", () => {
+    it("keeps the Crystal module ordered with analytics, robotics and integrations", () => {
         const crystal = NAVIGATION_REGISTRY.find((item) => item.id === "crystal");
         expect(crystal?.children?.map((item) => item.id)).toEqual([
             "live-monitoring",
             "inspections",
             "stations",
             "history",
+            "analytics",
+            "robotics",
+            "industrial-integrations",
             "vision-studio",
+        ]);
+        const visionStudio = crystal?.children?.find((item) => item.id === "vision-studio");
+        expect(visionStudio?.children?.map((item) => item.id)).toEqual([
+            "datasets",
+            "models",
+            "training",
+            "recipes",
+            "deployments",
+            "calibrations",
         ]);
     });
 

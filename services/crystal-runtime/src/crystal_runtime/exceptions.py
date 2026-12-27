@@ -29,6 +29,10 @@ class InferenceError(CrystalRuntimeError):
     """Raised when model loading or inference execution fails."""
 
 
+class ProviderUnavailableError(InferenceError):
+    """Raised when the requested execution provider or device cannot initialize."""
+
+
 class CalibrationError(CrystalRuntimeError):
     """Raised when calibration is missing, mismatched, or invalid."""
 

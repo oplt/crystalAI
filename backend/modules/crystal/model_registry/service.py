@@ -335,6 +335,9 @@ async def approve_model_version(
             status_code=status.HTTP_409_CONFLICT,
             detail="Only 'ready' model versions can be approved.",
         )
+    from backend.modules.crystal.evaluation import service as evaluation_service  # noqa: PLC0415
+
+    evaluation_service.require_evaluation_for_approval(entity)
 
     updated = await _update_version_status(
         db,
@@ -345,6 +348,13 @@ async def approve_model_version(
     )
     await db.commit()
     return updated
+
+
+async def get_model_version_evaluation_entity(
+    db: AsyncSession, *, user_id: str, version_id: str
+) -> CrystalModelVersion:
+    """Resolve a readable model version for evaluation-evidence retrieval."""
+    return await _get_authorized_version(db, user_id=user_id, version_id=version_id)
 
 
 async def archive_model_version(

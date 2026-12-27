@@ -3,10 +3,13 @@
 import asyncio
 import base64
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 
 import httpx
 import pytest
 from backend.core.db.dependencies import get_db
+from backend.core.observability import prometheus_metrics
+from backend.modules.crystal import operational_metrics
 from backend.modules.crystal.cameras import router
 from backend.modules.crystal.cameras.models import CrystalCamera, CrystalCameraEvent
 from backend.modules.crystal.cameras.schemas import RuntimeEventRequest, RuntimeHeartbeatRequest
@@ -21,6 +24,7 @@ from backend.modules.crystal.integrations.models import (
 from backend.modules.crystal.recipes.models import CrystalRecipeVersion
 from backend.tests.integration.crystal.conftest import JPEG
 from fastapi import FastAPI
+from prometheus_client import REGISTRY
 from sqlalchemy import func, select
 
 
@@ -230,6 +234,49 @@ async def test_replayed_events_do_not_refresh_heartbeat_or_replace_newer_preview
 
 
 @pytest.mark.asyncio
+async def test_camera_ingestion_exports_distinct_execution_latency_metrics(
+    camera_database, camera_storage
+):
+    def sample(name, labels=None):
+        return REGISTRY.get_sample_value(name, labels or {}) or 0.0
+
+    body = payload("phase9-metrics")
+    body["result"].update(
+        {
+            "inference_latency_ms": 25,
+            "end_to_end_latency_ms": 80,
+        }
+    )
+    before = {
+        "inference_count": sample("crystal_inspection_inference_duration_seconds_count"),
+        "inference_sum": sample("crystal_inspection_inference_duration_seconds_sum"),
+        "end_to_end_count": sample("crystal_inspection_end_to_end_duration_seconds_count"),
+        "end_to_end_sum": sample("crystal_inspection_end_to_end_duration_seconds_sum"),
+    }
+
+    async with camera_database() as db:
+        camera = await db.get(CrystalCamera, "camera")
+        await CameraService(db, storage=camera_storage).ingest_event(
+            camera, RuntimeEventRequest.model_validate(body)
+        )
+
+    assert sample("crystal_inspection_inference_duration_seconds_count") == (
+        before["inference_count"] + 1
+    )
+    assert sample("crystal_inspection_end_to_end_duration_seconds_count") == (
+        before["end_to_end_count"] + 1
+    )
+    assert (
+        sample("crystal_inspection_inference_duration_seconds_sum") - before["inference_sum"]
+        >= 0.025
+    )
+    assert (
+        sample("crystal_inspection_end_to_end_duration_seconds_sum") - before["end_to_end_sum"]
+        >= 0.08
+    )
+
+
+@pytest.mark.asyncio
 async def test_slow_storage_does_not_block_heartbeat(camera_database, camera_storage, monkeypatch):
     application = app(camera_database, camera_storage, monkeypatch)
     camera_storage.release.clear()
@@ -334,6 +381,39 @@ async def test_revoked_runtime_cannot_finish_an_inflight_event(
 
 
 @pytest.mark.asyncio
+async def test_concurrent_heartbeats_do_not_double_count_capture_deltas(
+    camera_database, monkeypatch
+):
+    missed = Mock()
+    heartbeats = Mock()
+    fps = Mock()
+    monkeypatch.setattr(prometheus_metrics, "crystal_camera_missed_triggers_total", missed)
+    monkeypatch.setattr(prometheus_metrics, "crystal_camera_heartbeats_total", heartbeats)
+    monkeypatch.setattr(prometheus_metrics, "crystal_camera_fps_observed", fps)
+    monkeypatch.setattr(operational_metrics, "observe_runtime_health", lambda *_args: None)
+    body = payload("heartbeat")
+    body["health"]["frames_acquired"] = 0
+    body["health"]["frames_inferred"] = 0
+    body["health"]["missed_triggers"] = 1
+    request = RuntimeHeartbeatRequest.model_validate(
+        {"status": "running", "metrics": body["health"]}
+    )
+
+    async with camera_database() as first_db, camera_database() as second_db:
+        first = await first_db.get(CrystalCamera, "camera")
+        second = await second_db.get(CrystalCamera, "camera")
+
+        await asyncio.gather(
+            CameraService(first_db).heartbeat(first, request),
+            CameraService(second_db).heartbeat(second, request),
+        )
+
+    assert missed.inc.call_count == 1
+    assert missed.inc.call_args.args == (1,)
+    assert heartbeats.inc.call_count == 2
+
+
+@pytest.mark.asyncio
 async def test_retention_removes_expired_evidence_but_preserves_results(
     camera_database, camera_storage, monkeypatch
 ):
@@ -421,6 +501,66 @@ async def test_retention_preserves_evidence_until_delivery_is_acknowledged(
         assert await inspections.cleanup_expired_evidence(db, user_id="user", retention_days=1) == 1
         assert inspection.image_storage_key not in camera_storage.objects
         assert inspection.evidence_deleted_at is not None
+
+
+@pytest.mark.asyncio
+async def test_retention_commits_each_item_before_a_later_storage_failure(
+    camera_database, camera_storage, monkeypatch
+):
+    monkeypatch.setattr(inspections, "ObjectStorage", lambda: camera_storage)
+    old = datetime.now(UTC) - timedelta(days=2)
+    first_key = "retention-first-image"
+    second_key = "retention-second-image"
+    original_delete = inspections._storage_delete
+
+    async def fail_second_delete(storage, key):
+        if key == second_key:
+            raise RuntimeError("injected retention storage failure")
+        await original_delete(storage, key)
+
+    monkeypatch.setattr(inspections, "_storage_delete", fail_second_delete)
+    async with camera_database() as db:
+        first = CrystalInspection(
+            id="retention-first",
+            model_version_id="model-version",
+            station_id="station",
+            image_storage_key=first_key,
+            image_checksum="a" * 64,
+            original_filename="first.jpg",
+            image_content_type="image/jpeg",
+            created_by_id="user",
+            created_at=old,
+            execution_status="COMPLETED",
+            decision="PASS",
+        )
+        second = CrystalInspection(
+            id="retention-second",
+            model_version_id="model-version",
+            station_id="station",
+            image_storage_key=second_key,
+            image_checksum="b" * 64,
+            original_filename="second.jpg",
+            image_content_type="image/jpeg",
+            created_by_id="user",
+            created_at=old,
+            execution_status="COMPLETED",
+            decision="PASS",
+        )
+        db.add_all([first, second])
+        camera_storage.objects[first_key] = b"first"
+        camera_storage.objects[second_key] = b"second"
+        await db.commit()
+
+        with pytest.raises(RuntimeError, match="injected retention storage failure"):
+            await inspections.cleanup_expired_evidence(db, user_id="user", retention_days=1)
+
+    async with camera_database() as db:
+        first = await db.get(CrystalInspection, "retention-first")
+        second = await db.get(CrystalInspection, "retention-second")
+        assert first.evidence_deleted_at is not None
+        assert second.evidence_deleted_at is None
+    assert first_key not in camera_storage.objects
+    assert camera_storage.objects[second_key] == b"second"
 
 
 @pytest.mark.asyncio

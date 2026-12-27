@@ -77,6 +77,7 @@ export interface CrystalInspectionHistoryOptions {
     decision?: string;
     limit?: number;
     offset?: number;
+    cursor?: string;
 }
 
 export interface CrystalAnalyticsSummaryOptions {
@@ -151,7 +152,9 @@ export type CrystalDataset = import("@/lib/generated/types").DatasetResponse;
 export type CrystalDatasetClass = import("@/lib/generated/types").DatasetClassResponse;
 export type CrystalDatasetVersion = import("@/lib/generated/types").DatasetVersionResponse;
 export type CrystalTrainingJob = import("@/lib/generated/types").TrainingJobResponse;
+export type CrystalCalibration = import("@/lib/generated/types").CalibrationRead;
 export type CrystalIndustrialIntegration = import("@/lib/generated/types").IndustrialIntegrationResponse;
+export type CrystalIndustrialDelivery = import("@/lib/generated/types").IndustrialDeliveryResponse;
 export type CrystalRoboticsConfiguration = import("@/lib/generated/types").RoboticsConfigurationRead;
 export type CrystalRoboticsJob = import("@/lib/generated/types").RoboticsJobRead;
 export type CrystalRoboticsJobCreate = import("@/lib/generated/types").RoboticsJobCreate;
@@ -198,7 +201,11 @@ function historyQuery(options: CrystalInspectionHistoryOptions): string {
     if (options.status) search.set("status", options.status);
     if (options.decision) search.set("decision", options.decision);
     search.set("limit", String(options.limit ?? 50));
-    search.set("offset", String(options.offset ?? 0));
+    if (options.cursor) {
+        search.set("cursor", options.cursor);
+    } else {
+        search.set("offset", String(options.offset ?? 0));
+    }
     return `?${search.toString()}`;
 }
 
@@ -232,6 +239,11 @@ export const crystalApi = {
             signal,
             cache: "no-store",
         }),
+    listIndustrialDeliveries: (integrationId: string, signal?: AbortSignal) =>
+        apiFetch<CrystalIndustrialDelivery[]>(
+            `/crystal/industrial-integrations/${encodeURIComponent(integrationId)}/deliveries`,
+            { signal, cache: "no-store" },
+        ),
     createIndustrialIntegration: (payload: import("@/lib/generated/types").IndustrialIntegrationCreate) =>
         apiFetch<CrystalIndustrialIntegration>("/crystal/industrial-integrations", {
             method: "POST",
@@ -323,6 +335,15 @@ export const crystalApi = {
     },
     cancelTrainingJob: (jobId: string) =>
         apiFetch<CrystalTrainingJob>(`/crystal/training/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" }),
+    listCalibrations: (signal?: AbortSignal) =>
+        apiFetch<CrystalCalibration[]>("/crystal/calibrations?limit=100", { signal, cache: "no-store" }),
+    createCalibration: (payload: import("@/lib/generated/types").CalibrationCreate) =>
+        apiFetch<CrystalCalibration>("/crystal/calibrations", { method: "POST", body: JSON.stringify(payload) }),
+    reviewCalibration: (id: string, payload: import("@/lib/generated/types").CalibrationApproval) =>
+        apiFetch<CrystalCalibration>(`/crystal/calibrations/${encodeURIComponent(id)}/review`, {
+            method: "POST",
+            body: JSON.stringify(payload),
+        }),
     listStations: (projectId?: string, signal?: AbortSignal) =>
         apiFetch<CrystalStation[]>(`/crystal/stations${query(projectId)}`, { signal, cache: "no-store" }),
     createStation: (payload: import("@/lib/generated/types").StationCreate) =>

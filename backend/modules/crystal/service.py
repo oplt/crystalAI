@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,7 @@ CrystalModuleKey = Literal[
     "datasets",
     "training",
     "analytics",
+    "robotics",
 ]
 CrystalCapabilityState = Literal["available", "degraded", "disabled", "unvalidated"]
 
@@ -36,6 +37,7 @@ class CrystalModuleAvailability:
 @dataclass(frozen=True, slots=True)
 class CrystalOverview:
     modules: tuple[CrystalModuleAvailability, ...]
+    role: Literal["owner", "editor", "viewer"]
 
 
 def _training_capability() -> CrystalModuleAvailability:
@@ -51,12 +53,12 @@ def _training_capability() -> CrystalModuleAvailability:
         return CrystalModuleAvailability(
             key="training",
             available=True,
-            state="available",
+            state="unvalidated",
             eligible_for_production=False,
             reason=(
-                "Isolated trainer interpreter and preinstalled weights are configured; "
-                "external package export/import is also available. Production eligibility "
-                "requires target-hardware validation."
+                "Trainer interpreter and weights exist on the API host, but ai-batch worker "
+                "installation and execution have not been verified. External package "
+                "export/import is available."
             ),
         )
     return CrystalModuleAvailability(
@@ -122,6 +124,16 @@ def evaluate_module_capabilities() -> tuple[CrystalModuleAvailability, ...]:
                 "(excludes review/error/pending; first-pass yield is not modelled)."
             ),
         ),
+        CrystalModuleAvailability(
+            key="robotics",
+            available=True,
+            state="unvalidated",
+            eligible_for_production=False,
+            reason=(
+                "Robotics routes and simulation persistence are available; physical picking "
+                "and localization remain unvalidated for production."
+            ),
+        ),
     )
 
 
@@ -129,5 +141,8 @@ async def get_overview(
     db: AsyncSession,
     user_id: str,
 ) -> CrystalOverview:
-    await authorize_crystal_operator(db, user_id)
-    return CrystalOverview(modules=evaluate_module_capabilities())
+    member = await authorize_crystal_operator(db, user_id)
+    return CrystalOverview(
+        modules=evaluate_module_capabilities(),
+        role=cast(Literal["owner", "editor", "viewer"], member.role),
+    )

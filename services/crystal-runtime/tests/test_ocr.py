@@ -138,10 +138,24 @@ def test_ocr_engine_failure_publishes_error_not_pass() -> None:
     from crystal_runtime.providers.ocr import OCRProvider, OCRSettings
 
     image, _ = _image("gold.png")
-    publisher = Mock()
+
+    class FailingOCRPipeline:
+        def run_frame(self, _frame, **_kwargs):
+            OCRProvider(OCRSettings(executable=str(FIXTURES / "missing-tesseract"))).predict(image)
+
+    class RecordingPublisher:
+        camera_id = "camera-1"
+
+        def __init__(self) -> None:
+            self.calls = []
+
+        def publish_result(self, result, **kwargs):
+            self.calls.append((result, kwargs))
+
+    publisher = RecordingPublisher()
     pipeline = ContinuousPipeline(
         config=RuntimeConfig(),
-        provider=OCRProvider(OCRSettings(executable=str(FIXTURES / "missing-tesseract"))),
+        pipeline=FailingOCRPipeline(),
         source=Mock(),
         event_publisher=publisher,
     )
@@ -155,7 +169,8 @@ def test_ocr_engine_failure_publishes_error_not_pass() -> None:
     try:
         with pytest.raises(CrystalRuntimeError):
             pipeline.trigger(frame, timeout=0.5)
-        evaluation = publisher.publish_result.call_args.kwargs["rule_evaluation"]
+        assert len(publisher.calls) == 1
+        evaluation = publisher.calls[0][1]["rule_evaluation"]
         assert evaluation["decision"] == "ERROR"
     finally:
         pipeline.close()

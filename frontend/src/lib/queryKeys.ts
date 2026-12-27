@@ -6,6 +6,7 @@ export type CrystalInspectionHistoryParams = {
     decision?: string;
     limit: number;
     offset: number;
+    cursor?: string | null;
 };
 
 export const queryKeys = {
@@ -33,7 +34,9 @@ export const queryKeys = {
         datasetClasses: (id: string) => ["crystal", "dataset-classes", id] as const,
         datasetVersions: (id: string) => ["crystal", "dataset-versions", id] as const,
         training: ["crystal", "training-jobs"] as const,
+        calibrations: ["crystal", "calibrations"] as const,
         industrial: ["crystal", "industrial-integrations"] as const,
+        industrialDeliveries: (id: string) => ["crystal", "industrial-integrations", id, "deliveries"] as const,
         camerasAll: ["crystal", "cameras"] as const,
         cameraAll: ["crystal", "camera"] as const,
         cameras: (projectId?: string) => ["crystal", "cameras", projectId ?? "all"] as const,

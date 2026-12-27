@@ -77,7 +77,8 @@ def production_readiness() -> dict[str, Any]:
             "training_isolation",
             "configured" if trainer_ready else "unvalidated",
             (
-                "Isolated trainer interpreter and preinstalled weights are configured."
+                "Trainer interpreter and weights exist on the API host; "
+                "ai-batch worker execution is unverified."
                 if trainer_ready
                 else (
                     "CRYSTAL_TRAINING_PYTHON and/or CRYSTAL_TRAINING_WEIGHTS_DIR "
@@ -90,8 +91,18 @@ def production_readiness() -> dict[str, Any]:
             "analytics_aggregates",
             "implemented",
             (
-                "Server-side operational yield excludes review/error/pending; "
-                "Postgres query plan check pending."
+                "Server-side operational yield excludes review/error/pending and is backed by "
+                "composite workspace/station/created_at indexes; production query plans on "
+                "real volumes remain to be reviewed."
+            ),
+            eligible_for_production=False,
+        ),
+        ReadinessCheck(
+            "robotics_simulation",
+            "unvalidated",
+            (
+                "Simulation routes and persistence exist; physical picking and localization "
+                "require validation."
             ),
             eligible_for_production=False,
         ),
@@ -115,7 +126,11 @@ def production_readiness() -> dict[str, Any]:
         ),
     ]
     failing = [item.name for item in checks if item.status in {"missing", "error"}]
-    unvalidated = [item.name for item in checks if item.status == "unvalidated"]
+    unvalidated = [
+        item.name
+        for item in checks
+        if not item.eligible_for_production and item.name not in failing
+    ]
     eligible = not failing and not unvalidated
     return {
         "status": "hardened" if eligible else "unvalidated",

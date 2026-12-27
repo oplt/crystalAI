@@ -19,6 +19,7 @@ export const ROUTES = {
     crystalStations: "/crystal/stations",
     crystalRecipes: "/crystal/recipes",
     crystalDeployments: "/crystal/deployments",
+    crystalCalibrations: "/crystal/calibrations",
     crystalDatasets: "/crystal/datasets",
     crystalTraining: "/crystal/training",
     crystalIntegrations: "/crystal/integrations",

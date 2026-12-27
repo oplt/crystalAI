@@ -25,6 +25,8 @@ RUN useradd --create-home --uid 10001 --user-group crystal \
         /var/lib/crystal-runtime/spool \
         /var/lib/crystal-runtime/cache
 
+VOLUME ["/var/lib/crystal-runtime/spool", "/var/lib/crystal-runtime/cache"]
+
 COPY --from=ghcr.io/astral-sh/uv:0.6 /uv /usr/local/bin/uv
 
 # Install the locked production dependency set and the package.

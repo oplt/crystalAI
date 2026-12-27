@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import socket
+import time
 
 import numpy as np
 import pytest
@@ -164,6 +165,25 @@ def test_reconnect_reuses_the_pinned_dns_answer() -> None:
         source.close()
 
 
+def test_dns_resolution_is_bounded_by_the_connection_timeout(monkeypatch) -> None:
+    module = _module()
+    policy = _policy(
+        module,
+        allowed_endpoints=("rtsp://camera.local:8554/live",),
+        connect_timeout_seconds=0.05,
+    )
+
+    def hanging_resolver(_host, _port, **_kwargs):
+        time.sleep(1.0)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.1.10", 8554))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", hanging_resolver)
+    started = time.monotonic()
+    with pytest.raises(ImageAcquisitionError, match="timed out"):
+        policy.resolve("rtsp://camera.local:8554/live")
+    assert time.monotonic() - started < 0.5
+
+
 def test_unsafe_dns_answer_is_rejected_as_a_whole() -> None:
     module = _module()
     policy = _policy(
@@ -272,6 +292,20 @@ def test_egress_policy_declaration_is_required() -> None:
         )
 
 
+@pytest.mark.parametrize("timeout", [float("nan"), float("inf"), 61.0])
+def test_decoder_timeouts_must_be_finite_and_bounded(timeout: float) -> None:
+    module = _module()
+    with pytest.raises(ValueError, match="timeouts"):
+        _policy(module, read_timeout_seconds=timeout)
+
+
+@pytest.mark.parametrize("max_frame_bytes", [0, 64 * 1024 * 1024 + 1])
+def test_decoder_frame_limit_is_bounded(max_frame_bytes: int) -> None:
+    module = _module()
+    with pytest.raises(ValueError, match="frame size"):
+        _policy(module, max_frame_bytes=max_frame_bytes)
+
+
 def test_non_rtsp_response_prefix_cannot_bypass_redirect_guard() -> None:
     module = _module()
     guard = module._StreamGuard(response=True, authority="camera.local:8554")
@@ -288,6 +322,24 @@ def test_response_body_with_absolute_rtsp_endpoint_is_rejected() -> None:
     ).encode()
     guard.process(header)
     with pytest.raises(ImageAcquisitionError, match="endpoint|body"):
+        guard.process(body)
+
+
+@pytest.mark.parametrize("control", [b"//8.8.8.8/live", b"../other"])
+def test_unconfined_sdp_control_is_rejected(control: bytes) -> None:
+    module = _module()
+    guard = module._StreamGuard(
+        response=True,
+        authority="camera.local:8554",
+        original_url="rtsp://camera.local:8554/live",
+        local_url="rtsp://127.0.0.1:9000/token/live",
+    )
+    body = b"v=0\r\na=control:" + control + b"\r\n"
+    header = (
+        f"RTSP/1.0 200 OK\r\nContent-Length: {len(body)}\r\nContent-Type: application/sdp\r\n\r\n"
+    ).encode()
+    guard.process(header)
+    with pytest.raises(ImageAcquisitionError, match="endpoint|path|confined"):
         guard.process(body)
 
 
@@ -351,6 +403,46 @@ def test_request_path_traversal_cannot_escape_the_camera_endpoint() -> None:
     )
     with pytest.raises(ImageAcquisitionError, match="target|path|confined"):
         guard.process(b"DESCRIBE rtsp://127.0.0.1:9000/token/live/../other RTSP/1.0\r\n\r\n")
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        b"RTP-Info: url=//8.8.8.8/live/trackID=0;seq=7\r\n",
+        b"Content-Base: //8.8.8.8/live\r\n",
+        b"Content-Location: //8.8.8.8/live\r\n",
+    ],
+)
+def test_network_path_response_endpoint_is_rejected(header: bytes) -> None:
+    module = _module()
+    guard = module._StreamGuard(
+        response=True,
+        authority="camera.local:8554",
+        original_url="rtsp://camera.local:8554/live",
+        local_url="rtsp://127.0.0.1:9000/token/live",
+    )
+    with pytest.raises(ImageAcquisitionError, match="endpoint|confined"):
+        guard.process(b"RTSP/1.0 200 OK\r\n" + header + b"\r\n")
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        b"RTP-Info: url=../other;seq=7\r\n",
+        b"Content-Base: ../other\r\n",
+        b"Content-Location: /live/../other\r\n",
+    ],
+)
+def test_relative_response_path_traversal_is_rejected(header: bytes) -> None:
+    module = _module()
+    guard = module._StreamGuard(
+        response=True,
+        authority="camera.local:8554",
+        original_url="rtsp://camera.local:8554/live",
+        local_url="rtsp://127.0.0.1:9000/token/live",
+    )
+    with pytest.raises(ImageAcquisitionError, match="path|confined"):
+        guard.process(b"RTSP/1.0 200 OK\r\n" + header + b"\r\n")
 
 
 def test_foreign_rtp_info_url_is_rejected() -> None:

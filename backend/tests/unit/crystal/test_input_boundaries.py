@@ -1,4 +1,5 @@
 import base64
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -173,11 +174,27 @@ async def test_model_failed_version_insert_cleans_up_artifact(monkeypatch) -> No
 async def test_history_uses_explicit_crystal_membership_instead_of_projects(monkeypatch) -> None:
     authorize = AsyncMock()
     monkeypatch.setattr(inspection_service, "authorize_crystal_operator", authorize)
-    repo = SimpleNamespace(list_history=AsyncMock(return_value=([], 0)))
+    repo = SimpleNamespace(list_history=AsyncMock(return_value=([], 0, False)))
     db = AsyncMock()
     service = inspection_service.InspectionService(db, repo=repo)
 
-    await service.list_history(user_id="user-1", limit=37, offset=100)
+    items, total, next_cursor = await service.list_history(user_id="user-1", limit=37, offset=100)
 
+    assert items == []
+    assert total == 0
+    assert next_cursor is None
     authorize.assert_awaited_once_with(db, "user-1")
     repo.list_history.assert_awaited_once_with(limit=37, offset=100)
+
+
+@pytest.mark.asyncio
+async def test_history_cursor_round_trip_and_rejection() -> None:
+    cursor_time = datetime(2026, 12, 26, 12, 30, tzinfo=UTC)
+    inspection = SimpleNamespace(id="insp-1", created_at=cursor_time)
+    cursor = inspection_service.encode_history_cursor(inspection)
+    decoded_time, decoded_id = inspection_service.decode_history_cursor(cursor)
+    assert decoded_time == cursor_time
+    assert decoded_id == "insp-1"
+    with pytest.raises(HTTPException) as err:
+        inspection_service.decode_history_cursor("not-a-valid-cursor")
+    assert err.value.status_code == 422

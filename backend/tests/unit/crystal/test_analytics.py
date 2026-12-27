@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
 
 import pytest
 from backend.modules.crystal.analytics import service
@@ -28,6 +29,74 @@ def test_operational_yield_metric_core_and_zero_denominator() -> None:
     ratio_zero, pct_zero = service.compute_operational_yield(passed=0, failed=0)
     assert ratio_zero is None
     assert pct_zero is None
+
+
+def test_hourly_buckets_preserve_both_fall_back_hours() -> None:
+    start = datetime(2026, 10, 25, 0, 0, tzinfo=UTC)
+    end = start + timedelta(hours=3)
+    rows = [
+        {
+            "bucket_utc": start + timedelta(hours=offset),
+            "passed": 1,
+            "failed": 0,
+            "review": 0,
+            "error": 0,
+            "pending": 0,
+        }
+        for offset in (0, 1, 2)
+    ]
+    buckets = service._build_buckets(
+        raw_rows=rows,
+        start_utc=start,
+        end_utc=end,
+        tz=ZoneInfo("Europe/Brussels"),
+        bucket="hour",
+    )
+    assert [bucket.bucket_start for bucket in buckets] == [
+        start,
+        start + timedelta(hours=1),
+        start + timedelta(hours=2),
+    ]
+    assert [bucket.passed for bucket in buckets] == [1, 1, 1]
+    assert all(bucket.bucket_end - bucket.bucket_start == timedelta(hours=1) for bucket in buckets)
+
+
+def test_hourly_buckets_skip_nonexistent_spring_hour() -> None:
+    start = datetime(2026, 3, 29, 0, 0, tzinfo=UTC)
+    end = start + timedelta(hours=3)
+    buckets = service._build_buckets(
+        raw_rows=[],
+        start_utc=start,
+        end_utc=end,
+        tz=ZoneInfo("Europe/Brussels"),
+        bucket="hour",
+    )
+    assert len(buckets) == 3
+    assert [bucket.bucket_start for bucket in buckets] == [
+        start,
+        start + timedelta(hours=1),
+        start + timedelta(hours=2),
+    ]
+
+
+def test_sqlite_naive_created_at_is_interpreted_as_utc() -> None:
+    start = datetime(2026, 12, 26, 0, 0, tzinfo=UTC)
+    rows = [
+        {
+            "created_at": datetime(2026, 12, 26, 0, 30),
+            "execution_status": ExecutionStatus.COMPLETED.value,
+            "decision": InspectionDecision.PASS.value,
+        }
+    ]
+    buckets = service._build_buckets(
+        raw_rows=rows,
+        start_utc=start,
+        end_utc=start + timedelta(hours=2),
+        tz=ZoneInfo("Europe/Brussels"),
+        bucket="hour",
+    )
+    assert buckets[0].passed == 1
+    assert buckets[1].passed == 0
 
 
 def test_analytics_route_is_registered_on_crystal_router() -> None:

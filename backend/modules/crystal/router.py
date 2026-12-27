@@ -60,6 +60,7 @@ async def get_crystal_overview(
 ) -> CrystalOverviewResponse:
     overview = await service.get_overview(db, current_user.id)
     return CrystalOverviewResponse(
+        role=overview.role,
         modules=[
             CrystalModuleResponse(
                 key=module.key,

@@ -1077,10 +1077,11 @@ class InspectionResultResponse(BaseModel):
 
 
 class InspectionHistoryResponse(BaseModel):
-    """Paginated inspection history."""
+    """Paginated inspection history with a stable keyset cursor."""
 
     items: list[InspectionStatusResponse]
     total: int
+    next_cursor: str | None = None
 
 
 class CrystalInspectionResponse(BaseModel):

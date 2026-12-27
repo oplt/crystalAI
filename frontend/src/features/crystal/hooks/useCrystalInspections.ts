@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     crystalApi,
     type CrystalInspectionCreateInput,
-    type CrystalInspectionHistory,
     type CrystalInspectionHistoryOptions,
     type CrystalInspectionStatus,
 } from "@/api/crystal";
@@ -16,39 +15,15 @@ export function isInspectionActive(status: string | null | undefined): boolean {
     return Boolean(status && ACTIVE_STATUSES.has(status));
 }
 
-const ALL_INSPECTIONS_PAGE_SIZE = 100;
-const INSPECTION_PAGE_CONCURRENCY = 4;
-
-async function listAllInspections(signal: AbortSignal) {
-    const first = await crystalApi.listInspectionHistory({ limit: ALL_INSPECTIONS_PAGE_SIZE, offset: 0 }, signal);
-    const pageCount = Math.max(1, Math.ceil(first.total / ALL_INSPECTIONS_PAGE_SIZE));
-    const offsets = Array.from({ length: pageCount - 1 }, (_, index) => (index + 1) * ALL_INSPECTIONS_PAGE_SIZE);
-    const pages: CrystalInspectionHistory[] = [];
-    for (let start = 0; start < offsets.length; start += INSPECTION_PAGE_CONCURRENCY) {
-        const chunk = await Promise.all(
-            offsets.slice(start, start + INSPECTION_PAGE_CONCURRENCY).map((offset) => {
-                signal.throwIfAborted();
-                return crystalApi.listInspectionHistory({ limit: ALL_INSPECTIONS_PAGE_SIZE, offset }, signal);
-            }),
-        );
-        pages.push(...chunk);
-    }
-    return [...first.items, ...pages.flatMap((page) => page.items)];
-}
-
-export function useAllInspectionHistory() {
-    return useQuery({
-        queryKey: queryKeys.crystal.inspectionsAll,
-        queryFn: ({ signal }) => listAllInspections(signal),
-    });
-}
-
-export function useInspectionHistory(options: CrystalInspectionHistoryOptions & { limit: number; offset: number }) {
+export function useInspectionHistory(
+    options: CrystalInspectionHistoryOptions & { limit: number; offset: number; cursor?: string },
+) {
     const params: CrystalInspectionHistoryParams = {
         status: options.status,
         decision: options.decision,
         limit: options.limit,
         offset: options.offset,
+        cursor: options.cursor ?? null,
     };
     return useQuery({
         queryKey: queryKeys.crystal.inspectionHistory(params),

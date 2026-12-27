@@ -22,6 +22,7 @@ const CrystalRoboticsPage = lazy(() => import("../features/crystal/pages/Crystal
 const CrystalStationsPage = lazy(() => import("../features/crystal/pages/CrystalStationsPage"));
 const CrystalRecipesPage = lazy(() => import("../features/crystal/pages/CrystalRecipesPage"));
 const CrystalDeploymentsPage = lazy(() => import("../features/crystal/pages/CrystalDeploymentsPage"));
+const CrystalCalibrationsPage = lazy(() => import("../features/crystal/pages/CrystalCalibrationsPage"));
 const CrystalDatasetsPage = lazy(() => import("../features/crystal/pages/CrystalDatasetsPage"));
 const CrystalTrainingPage = lazy(() => import("../features/crystal/pages/CrystalTrainingPage"));
 const CrystalIndustrialIntegrationsPage = lazy(
@@ -58,6 +59,7 @@ const MANAGED_ROUTES: ManagedRoute[] = [
     { path: ROUTES.crystalStations, Component: CrystalStationsPage },
     { path: ROUTES.crystalRecipes, Component: CrystalRecipesPage },
     { path: ROUTES.crystalDeployments, Component: CrystalDeploymentsPage },
+    { path: ROUTES.crystalCalibrations, Component: CrystalCalibrationsPage },
     { path: ROUTES.crystalDatasets, Component: CrystalDatasetsPage },
     { path: ROUTES.crystalTraining, Component: CrystalTrainingPage },
     { path: ROUTES.crystalIntegrations, Component: CrystalIndustrialIntegrationsPage },

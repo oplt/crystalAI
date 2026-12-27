@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import contextlib
 import ipaddress
+import math
 import os
+import queue
 import secrets
 import select
 import socket
@@ -151,11 +153,30 @@ def _address_in_networks(
     return any(address.version == network.version and address in network for network in networks)
 
 
-def _dns_resolve(hostname: str, port: int) -> list[str]:
-    # An absolute name prevents resolver search-domain expansion.
+def _dns_resolve(hostname: str, port: int, *, timeout_seconds: float = 5.0) -> list[str]:
+    if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+        raise ValueError("RTSP DNS timeout must be finite and positive")
+    # An absolute name prevents resolver search-domain expansion. The OS resolver
+    # is isolated so a hung lookup cannot bypass the acquisition deadline.
     absolute = hostname.rstrip(".") + "."
-    results = socket.getaddrinfo(absolute, port, type=socket.SOCK_STREAM)
-    return list(dict.fromkeys(result[4][0] for result in results))
+    outcome: queue.Queue[tuple[bool, Any]] = queue.Queue(maxsize=1)
+
+    def resolve() -> None:
+        try:
+            result = socket.getaddrinfo(absolute, port, type=socket.SOCK_STREAM)
+        except Exception as exc:
+            outcome.put((False, exc))
+        else:
+            outcome.put((True, result))
+
+    threading.Thread(target=resolve, name="crystal-rtsp-dns", daemon=True).start()
+    try:
+        succeeded, value = outcome.get(timeout=timeout_seconds)
+    except queue.Empty as exc:
+        raise ImageAcquisitionError("RTSP DNS resolution timed out") from exc
+    if not succeeded:
+        raise value
+    return list(dict.fromkeys(result[4][0] for result in value))
 
 
 def _resolver_addresses(results: Any) -> list[str]:
@@ -197,10 +218,13 @@ class ConfinedRTSPPolicy:
             raise ValueError("A confined RTSP endpoint allowlist is required")
         if not self.egress_policy or not self.egress_policy.strip():
             raise ValueError("An explicit RTSP egress policy is required")
-        if self.connect_timeout_seconds <= 0 or self.read_timeout_seconds <= 0:
-            raise ValueError("RTSP timeouts must be greater than zero")
-        if self.max_frame_bytes <= 0 or not self.decoder_path:
-            raise ValueError("RTSP decoder limits must be positive")
+        timeouts = (self.connect_timeout_seconds, self.read_timeout_seconds)
+        if any(not math.isfinite(value) or value <= 0 or value > 60 for value in timeouts):
+            raise ValueError("RTSP timeouts must be finite and between zero and 60 seconds")
+        if not 0 < self.max_frame_bytes <= 64 * 1024 * 1024:
+            raise ValueError("RTSP frame size must be between 1 byte and 64 MiB")
+        if not self.decoder_path.strip():
+            raise ValueError("RTSP decoder path must not be empty")
         parsed = [_parse_endpoint(value) for value in endpoints]
         for endpoint in parsed:
             if not _is_ip(endpoint.hostname) and not networks:
@@ -241,7 +265,14 @@ class ConfinedRTSPPolicy:
             if not networks:
                 raise ImageAcquisitionError("RTSP hostname requires approved IP networks")
             try:
-                raw_results = (resolver or _dns_resolve)(endpoint.hostname, endpoint.port)
+                if resolver is None:
+                    raw_results = _dns_resolve(
+                        endpoint.hostname,
+                        endpoint.port,
+                        timeout_seconds=self.connect_timeout_seconds,
+                    )
+                else:
+                    raw_results = resolver(endpoint.hostname, endpoint.port)
                 resolved = _resolver_addresses(raw_results)
             except ImageAcquisitionError:
                 raise
@@ -488,6 +519,10 @@ class _StreamGuard:
         new_path = local_base.rstrip("/") + suffix if suffix else local_base
         return urlunsplit(("rtsp", local.netloc, new_path, "", ""))
 
+    def _reject_network_path(self, value: bytes) -> None:
+        if value.strip().startswith(b"//"):
+            self._fail("RTSP response endpoint is not confined")
+
     def _rewrite_rtp_info(self, value: bytes) -> bytes:
         try:
             text = value.decode("ascii")
@@ -505,6 +540,8 @@ class _StreamGuard:
             if "://" in parameters:
                 self._fail("RTSP RTP-Info contains an absolute endpoint")
             url = url.strip()
+            self._reject_network_path(url.encode("ascii"))
+            self._validate_confined_path(url)
             if "://" in url:
                 url = self._rewrite_camera_url(url)
             rewritten.append(f"{key}={url}{semicolon}{parameters}")
@@ -514,15 +551,24 @@ class _StreamGuard:
         lines = header.split(b"\r\n")
         for index, line in enumerate(lines[1:], start=1):
             lower = line.lower()
-            if b"://" not in lower:
+            if b":" not in line:
                 continue
             name, value = line.split(b":", 1)
             try:
+                if lower.startswith(b"rtp-info:"):
+                    # RTP-Info is endpoint-bearing even when it uses a relative
+                    # or network-path reference instead of an absolute URL.
+                    lines[index] = name + b": " + self._rewrite_rtp_info(value.strip())
+                    continue
+                if lower.startswith((b"content-base:", b"content-location:")):
+                    raw_value = value.strip()
+                    self._reject_network_path(raw_value)
+                    self._validate_confined_path(raw_value.decode("ascii"))
+                if b"://" not in lower:
+                    continue
                 if lower.startswith((b"content-base:", b"content-location:")):
                     rewritten = self._rewrite_camera_url(value.strip().decode("ascii"))
                     lines[index] = name + b": " + rewritten.encode("ascii")
-                elif lower.startswith(b"rtp-info:"):
-                    lines[index] = name + b": " + self._rewrite_rtp_info(value.strip())
                 else:
                     self._fail("RTSP response header contains an absolute endpoint")
             except UnicodeDecodeError:
@@ -536,11 +582,13 @@ class _StreamGuard:
             if line.lower().startswith(b"a=control:"):
                 prefix = line[: len(b"a=control:")]
                 value = line[len(prefix) :]
-                if b"://" in value:
-                    try:
+                try:
+                    self._reject_network_path(value)
+                    self._validate_confined_path(value.decode("ascii"))
+                    if b"://" in value:
                         value = self._rewrite_camera_url(value.decode("ascii")).encode("ascii")
-                    except UnicodeDecodeError:
-                        self._fail("RTSP SDP endpoint is not ASCII")
+                except UnicodeDecodeError:
+                    self._fail("RTSP SDP endpoint is not ASCII")
                 output.append(prefix + value)
             elif b"://" in line:
                 self._fail("RTSP response body contains an absolute endpoint")

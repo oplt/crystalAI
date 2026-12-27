@@ -1,9 +1,12 @@
 """Application services for Crystal inspection creation and execution."""
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import hashlib
 import logging
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -288,7 +291,8 @@ def _validated_rule_dicts(
 
 def _validated_runtime_metadata(value: Any, runtime_client: Any) -> dict[str, Any]:
     allow_mock = settings.CRYSTAL_ALLOW_MOCK_INFERENCE or not isinstance(
-        runtime_client, runtime_contracts.SubprocessRuntimeClient
+        runtime_client,
+        (runtime_contracts.SubprocessRuntimeClient, runtime_contracts.PersistentRuntimeClient),
     )
     try:
         return parse_model_inference_metadata(value, allow_mock=allow_mock)
@@ -305,6 +309,26 @@ def _detection_dicts(response: RuntimeInferenceResponse) -> list[dict[str, Any]]
         item.model_dump(mode="json") if hasattr(item, "model_dump") else dict(item)
         for item in response.detections
     ]
+
+
+_METRIC_LATENCY_CEILING_MS = 300_000.0
+
+
+def _metric_latency_ms(value: Any) -> float | None:
+    """Return a finite metric sample, rejecting implausible runtime values.
+
+    This is a metric sanity bound, not a station latency SLO. Invalid samples are
+    omitted while outcome counters are still exported by the caller.
+    """
+    if value is None:
+        return None
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(numeric) or not 0.0 <= numeric <= _METRIC_LATENCY_CEILING_MS:
+        return None
+    return numeric
 
 
 def _end_to_end_latency_ms(response: RuntimeInferenceResponse, inspection: Any) -> float:
@@ -329,6 +353,8 @@ def _observe_execution_metrics(
     try:
         from backend.core.observability import prometheus_metrics  # noqa: PLC0415
 
+        inference_ms = _metric_latency_ms(inference_ms)
+        end_to_end_ms = _metric_latency_ms(end_to_end_ms)
         if inference_ms is not None:
             prometheus_metrics.crystal_inspection_inference_duration_seconds.observe(
                 inference_ms / 1000.0
@@ -469,13 +495,14 @@ async def persist_runtime_result(
         return inspection
     is_error = response.decision == InspectionDecision.ERROR
     exec_status = ExecutionStatus.FAILED.value if is_error else ExecutionStatus.COMPLETED.value
+    end_to_end_ms = _end_to_end_latency_ms(response, inspection)
     result = await repository.InspectionRepository(db).save_result(
         inspection=inspection,
         decision=response.decision.value,
         detections_json=_detection_dicts(response),
         rule_results_json=response.rule_outcomes,
         inference_latency_ms=response.inference_ms,
-        end_to_end_latency_ms=response.total_ms,
+        end_to_end_latency_ms=end_to_end_ms,
         stage_results_json=response.stage_results,
         lineage_json=response.lineage,
         stage_manifest=stage_manifest,
@@ -490,7 +517,7 @@ async def persist_runtime_result(
         detections_json=_detection_dicts(response),
         rule_outcomes_json=response.rule_outcomes,
         inference_ms=response.inference_ms,
-        total_ms=response.total_ms,
+        total_ms=end_to_end_ms,
         error_message=response.error_message,
         error_code="RUNTIME_EXECUTION_ERROR" if is_error else None,
         completed_at=datetime.now(UTC),
@@ -511,7 +538,7 @@ async def persist_runtime_result(
         decision=response.decision.value,
         execution_status=exec_status,
         inference_ms=response.inference_ms,
-        end_to_end_ms=response.total_ms,
+        end_to_end_ms=end_to_end_ms,
         provider=response.lineage.get("provider"),
     )
     return updated
@@ -576,8 +603,7 @@ async def cleanup_expired_evidence(
         )
         .where(
             CrystalIndustrialTrigger.inspection_id == CrystalInspection.id,
-            CrystalIndustrialDelivery.status
-            != IndustrialDeliveryStatus.ACKNOWLEDGED.value,
+            CrystalIndustrialDelivery.status != IndustrialDeliveryStatus.ACKNOWLEDGED.value,
         )
     )
     stmt = (
@@ -594,11 +620,40 @@ async def cleanup_expired_evidence(
     storage = ObjectStorage()
     deleted = 0
     for item in items:
-        await _storage_delete(storage, item.image_storage_key)
-        item.evidence_deleted_at = datetime.now(UTC)
-        deleted += 1
-    await db.commit()
+        try:
+            await _storage_delete(storage, item.image_storage_key)
+            item.evidence_deleted_at = datetime.now(UTC)
+            # Commit each item so a later storage failure cannot roll back an
+            # earlier object deletion and leave its database row inconsistent.
+            await db.commit()
+            deleted += 1
+        except Exception:
+            await db.rollback()
+            raise
     return deleted
+
+
+def encode_history_cursor(inspection: CrystalInspection) -> str:
+    """Encode a stable keyset cursor from the last row of a history page."""
+    created_at = inspection.created_at
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=UTC)
+    raw = f"{created_at.astimezone(UTC).isoformat()}|{inspection.id}".encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def decode_history_cursor(cursor: str) -> tuple[datetime, str]:
+    """Decode and validate a stable inspection history keyset cursor."""
+    try:
+        padding = "=" * (-len(cursor) % 4)
+        decoded = base64.urlsafe_b64decode(cursor + padding).decode()
+        created_at_raw, inspection_id = decoded.split("|", 1)
+        created_at = datetime.fromisoformat(created_at_raw)
+    except (ValueError, binascii.Error, UnicodeDecodeError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid inspection history cursor.") from exc
+    if created_at.tzinfo is None or not inspection_id:
+        raise HTTPException(status_code=422, detail="Invalid inspection history cursor.")
+    return created_at, inspection_id
 
 
 class InspectionService:
@@ -858,14 +913,21 @@ class InspectionService:
         decision: InspectionDecision | None = None,
         limit: int = 50,
         offset: int = 0,
-    ) -> tuple[list[CrystalInspection], int]:
+        cursor: str | None = None,
+    ) -> tuple[list[CrystalInspection], int, str | None]:
         await authorize_crystal_operator(self.db, user_id)
         filters: dict[str, Any] = {"limit": limit, "offset": offset}
         if status is not None:
             filters["status"] = status
         if decision is not None:
             filters["decision"] = decision
-        return await self.repo.list_history(**filters)
+        if cursor is not None:
+            cursor_created_at, cursor_id = decode_history_cursor(cursor)
+            filters["cursor_created_at"] = cursor_created_at
+            filters["cursor_id"] = cursor_id
+        items, total, has_more = await self.repo.list_history(**filters)
+        next_cursor = encode_history_cursor(items[-1]) if has_more and items else None
+        return items, total, next_cursor
 
     async def recover_inspections(self, *, limit: int = 100) -> int:
         """Recover durable queued work and leases left by interrupted workers."""
@@ -1040,8 +1102,15 @@ class InspectionService:
                 rules=list(_value(claimed, "rules_json", default=[]) or []),
                 stage_manifest=stage_manifest,
             )
+            runtime_client = self.runtime_client
+            if stage_manifest is not None and isinstance(
+                runtime_client, runtime_contracts.PersistentRuntimeClient
+            ):
+                # Stage execution has its own artifact and lineage contract.
+                # Keep it on the existing CLI until the IPC path supports it.
+                runtime_client = runtime_contracts.SubprocessRuntimeClient()
             if stage_manifest is None:
-                response = await self.runtime_client.infer(
+                response = await runtime_client.infer(
                     request,
                     image_bytes=image_bytes,
                     model_bytes=model_bytes,
@@ -1049,7 +1118,7 @@ class InspectionService:
                     deadline_seconds=float(settings.CRYSTAL_RUNTIME_TIMEOUT_SECONDS),
                 )
             else:
-                response = await self.runtime_client.infer(
+                response = await runtime_client.infer(
                     request,
                     image_bytes=image_bytes,
                     model_bytes=model_bytes,

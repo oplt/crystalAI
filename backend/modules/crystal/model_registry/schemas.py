@@ -27,6 +27,9 @@ class CrystalModelVersionResponse(BaseModel):
     checksum: str
     metadata_json: dict[str, Any]
     provenance_json: dict[str, Any] = Field(default_factory=dict)
+    evaluation_evidence_kind: str | None = None
+    evaluation_report_checksum: str | None = None
+    evaluation_promotion_approved: bool | None = None
     status: str
     validation_error: str | None
     created_by_id: str

@@ -278,19 +278,61 @@ function useOverviewData(period: AnalyticsPeriod, stationId: string) {
     return { overviewQuery, stationsQuery, camerasQuery, analyticsQuery, readinessQuery };
 }
 
+function OverviewDashboard({
+    period,
+    stationId,
+    setPeriod,
+    setStationId,
+    data,
+}: {
+    period: AnalyticsPeriod;
+    stationId: string;
+    setPeriod: (period: AnalyticsPeriod) => void;
+    setStationId: (stationId: string) => void;
+    data: ReturnType<typeof useOverviewData>;
+}) {
+    const { analyticsQuery, stationsQuery, camerasQuery, readinessQuery } = data;
+    const analytics = analyticsQuery.data;
+    const stations = stationsQuery.data ?? [];
+    return (
+        <>
+            <OverviewToolbar
+                readinessStatus={readinessQuery.data?.status}
+                counts={analytics?.counts ?? ZERO_COUNTS}
+                stationId={stationId}
+                stations={stations}
+                period={period}
+                onStationChange={setStationId}
+                onPeriodChange={setPeriod}
+            />
+            <AnalyticsKpiGrid analytics={analytics} />
+            <StationSection stations={stations} cameras={camerasQuery.data ?? []} />
+            <LineChartCard
+                title="Operational yield"
+                description="accepted / (accepted + rejected); excludes review, error, and pending"
+                data={buildChartData(analytics, period)}
+                xKey="time"
+                series={[{ dataKey: "yield", label: "Operational yield (%)", color: "var(--success)" }]}
+                height={220}
+                className="min-w-0"
+            />
+            <RecentAttention inspections={analytics?.recent_attention ?? []} />
+        </>
+    );
+}
+
 export default function CrystalOverviewPage() {
     const [period, setPeriod] = useState<AnalyticsPeriod>("today");
     const [stationId, setStationId] = useState<string>("");
-    const { analyticsQuery, overviewQuery, stationsQuery, camerasQuery, readinessQuery } =
-        useOverviewData(period, stationId);
+    const data = useOverviewData(period, stationId);
+    const { analyticsQuery, overviewQuery, stationsQuery, camerasQuery } = data;
     const dataQueries = [overviewQuery, stationsQuery, camerasQuery, analyticsQuery];
     const overviewError = crystalErrorPresentation(
         overviewQuery.error ?? analyticsQuery.error,
         "Crystal workspace unavailable",
         "Could not load the Crystal workspace.",
     );
-    const analytics = analyticsQuery.data;
-    const stations = stationsQuery.data ?? [];
+    const canWrite = overviewQuery.data?.role === "owner" || overviewQuery.data?.role === "editor";
 
     return (
         <PageShell width="wide">
@@ -300,9 +342,15 @@ export default function CrystalOverviewPage() {
                     description="Production / Overview"
                     icon={<Factory aria-hidden="true" />}
                     primaryAction={
-                        <Button render={<Link to={ROUTES.crystalInspectionNew} />} nativeButton={false} type="button">
-                            New inspection
-                        </Button>
+                        canWrite ? (
+                            <Button
+                                render={<Link to={ROUTES.crystalInspectionNew} />}
+                                nativeButton={false}
+                                type="button"
+                            >
+                                New inspection
+                            </Button>
+                        ) : undefined
                     }
                 />
                 <QueryBoundary
@@ -313,28 +361,13 @@ export default function CrystalOverviewPage() {
                     errorDescription={overviewError.description}
                     onRetry={() => void analyticsQuery.refetch()}
                 >
-                    <OverviewToolbar
-                        readinessStatus={readinessQuery.data?.status}
-                        counts={analytics?.counts ?? ZERO_COUNTS}
-                        stationId={stationId}
-                        stations={stations}
+                    <OverviewDashboard
                         period={period}
-                        onStationChange={setStationId}
-                        onPeriodChange={setPeriod}
+                        stationId={stationId}
+                        setPeriod={setPeriod}
+                        setStationId={setStationId}
+                        data={data}
                     />
-
-                    <AnalyticsKpiGrid analytics={analytics} />
-                    <StationSection stations={stations} cameras={camerasQuery.data ?? []} />
-                    <LineChartCard
-                        title="Operational yield"
-                        description="accepted / (accepted + rejected); excludes review, error, and pending"
-                        data={buildChartData(analytics, period)}
-                        xKey="time"
-                        series={[{ dataKey: "yield", label: "Operational yield (%)", color: "var(--success)" }]}
-                        height={220}
-                        className="min-w-0"
-                    />
-                    <RecentAttention inspections={analytics?.recent_attention ?? []} />
                 </QueryBoundary>
             </Stack>
         </PageShell>

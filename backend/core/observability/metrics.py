@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from functools import lru_cache
 from typing import Any
@@ -12,6 +12,23 @@ from fastapi import Request, Response
 from backend.core.observability.setup import load_config
 
 logger = logging.getLogger(__name__)
+
+MetricsCollector = Callable[[], Awaitable[None]]
+_METRIC_COLLECTORS: list[MetricsCollector] = []
+
+
+def register_metrics_collector(collector: MetricsCollector) -> None:
+    """Register an async collector to run before each Prometheus scrape."""
+    if collector not in _METRIC_COLLECTORS:
+        _METRIC_COLLECTORS.append(collector)
+
+
+async def _run_registered_collectors() -> None:
+    for collector in tuple(_METRIC_COLLECTORS):
+        try:
+            await collector()
+        except Exception as exc:
+            logger.debug("Registered metrics collector failed error_type=%s", type(exc).__name__)
 
 
 def _safe_attrs(attrs: dict[str, Any] | None = None) -> dict[str, str | int | float | bool]:
@@ -117,7 +134,8 @@ def setup_metrics(app: Any) -> None:
         ).inc()
         return response
 
-    def metrics_endpoint() -> Response:
+    async def metrics_endpoint() -> Response:
+        await _run_registered_collectors()
         return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     app.add_api_route(

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
+from pathlib import Path
 
 import numpy as np
 
@@ -202,7 +204,7 @@ class _FrameSource:
         pass
 
 
-def _frame(seconds: int) -> ImageFrame:
+def _frame(seconds: float) -> ImageFrame:
     return ImageFrame(
         source="fixture",
         image=np.zeros((100, 100, 3), dtype=np.uint8),
@@ -243,6 +245,137 @@ def test_continuous_pipeline_namespaces_tracks_and_resets_session_on_reconnect()
     )
     assert publisher.results[1].tracking_session_id == publisher.results[2].tracking_session_id
     assert tracker.resets == 1
+
+
+def _tracking_sequence() -> dict:
+    path = Path(__file__).parent / "fixtures" / "tracking_sequence_v1" / "sequence.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+class _SequenceInference:
+    def __init__(self, sequence: dict) -> None:
+        self._points: dict[float, list[float] | None] = {
+            float(item["t"]): item["detection"] for item in sequence["frames"]
+        }
+
+    def run_frame(self, frame, *, include_rule_candidates=False):
+        point = self._points[frame.acquired_at.timestamp()]
+        detections = [_detection(point[0], point[1])] if point is not None else []
+        return PipelineResult(
+            source=frame.source,
+            provider="stub",
+            model_id="sequence",
+            image_width=frame.width,
+            image_height=frame.height,
+            detections=detections,
+            latency=LatencyMetrics(),
+        )
+
+
+class _SequenceSource:
+    camera_id = "camera-1"
+    station_id = "station-1"
+
+    def __init__(self, sequence: dict) -> None:
+        self._frames: list[tuple[ImageFrame, bool]] = []
+        for item in sequence["frames"]:
+            frame = _frame(float(item["t"]))
+            self._frames.append((frame, bool(item.get("reconnect", False))))
+        self._index = 0
+        self.stream_generation = 0
+
+    def open(self) -> None:
+        pass
+
+    def acquire_with_reconnect(self) -> ImageFrame:
+        if self._index >= len(self._frames):
+            raise StopIteration
+        frame, reconnect = self._frames[self._index]
+        if reconnect:
+            self.stream_generation += 1
+        self._index += 1
+        return frame
+
+    def close(self) -> None:
+        pass
+
+
+def test_fixed_annotated_sequence_tracks_through_occlusion_and_reconnect() -> None:
+    sequence = _tracking_sequence()
+    tracker = ByteTrackAdapter(
+        frame_rate=sequence["fps"],
+        lost_track_buffer=30,
+        track_activation_threshold=0.2,
+        minimum_consecutive_frames=1,
+    )
+    publisher = _Publisher()
+    source = _SequenceSource(sequence)
+    pipeline = ContinuousPipeline(
+        config=RuntimeConfig(
+            tracking_enabled=True,
+            tracking_zones=[sequence["zone"]],
+            frame_buffer_capacity=64,
+            model_metadata=ModelMetadata(input_width=100, input_height=100),
+        ),
+        pipeline=_SequenceInference(sequence),
+        source=source,
+        event_publisher=publisher,
+        tracker=tracker,
+        max_frames=len(sequence["frames"]),
+    )
+    try:
+        pipeline.start()
+        assert pipeline.wait(timeout=5)
+    finally:
+        pipeline.close()
+
+    results = publisher.results
+    assert len(results) == len(sequence["frames"])
+    # The track survives the occlusion gap (frames 8-9 have no detection).
+    before_occlusion = results[7].detections[0].track_id
+    after_occlusion = results[10].detections[0].track_id
+    assert before_occlusion is not None and before_occlusion == after_occlusion
+
+    # Reconnect starts a new session and a new namespaced track identity.
+    sessions = [result.tracking_session_id for result in results]
+    assert len(set(sessions[0:13])) == 1
+    assert sessions[13] is not None and sessions[13] != sessions[0]
+    assert set(sessions[13:]) == {sessions[13]}
+    assert results[12].detections[0].track_id != results[14].detections[0].track_id
+
+    events = [event for result in results for event in result.tracking_events]
+    assert [(event.event_type, event.direction) for event in events] == [
+        ("line_crossing", "positive_to_negative"),
+        ("line_crossing", "positive_to_negative"),
+    ]
+    assert [event.session_id for event in events] == [sessions[0], sessions[13]]
+    assert len({event.event_id for event in events}) == len(events)
+    assert all(event.track_id.startswith(f"camera-1:{event.session_id}:") for event in events)
+
+
+def test_replayed_crossing_frame_does_not_duplicate_event() -> None:
+    zones = ZoneEventProcessor([_tracking_sequence()["zone"]])
+    first = zones.update(
+        [TrackedDetection(_detection(42, 50), 5)],
+        camera_id="camera-1",
+        session_id="session-1",
+        acquired_at=_timestamp(10.0),
+    )
+    crossing = zones.update(
+        [TrackedDetection(_detection(54, 50), 5)],
+        camera_id="camera-1",
+        session_id="session-1",
+        acquired_at=_timestamp(10.1),
+    )
+    replay = zones.update(
+        [TrackedDetection(_detection(54, 50), 5)],
+        camera_id="camera-1",
+        session_id="session-1",
+        acquired_at=_timestamp(10.1),
+    )
+    assert first == []
+    assert [event.event_type for event in crossing] == ["line_crossing"]
+    assert replay == []
 
 
 def test_triggered_inspection_does_not_advance_continuous_tracker() -> None:

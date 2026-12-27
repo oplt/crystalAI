@@ -24,6 +24,14 @@ def test_benchmark_reports_scene_seed_success_and_completed_latency() -> None:
                 "input": {"simulation_seed": 12},
                 "evidence": [],
             },
+            {
+                "id": "job-pending",
+                "status": "executing",
+                "created_at": "2026-12-26T10:00:00+00:00",
+                "completed_at": None,
+                "input": {"simulation_seed": 13},
+                "evidence": [],
+            },
         ]
     )
 
@@ -32,4 +40,7 @@ def test_benchmark_reports_scene_seed_success_and_completed_latency() -> None:
     assert report["success_rate"] == 0.5
     assert report["latency_median_ms"] == 2500.0
     assert report["latency_p95_ms"] == 3000.0
-    assert [item["seed"] for item in report["runs"]] == [11, 12]
+    assert [item["seed"] for item in report["runs"]] == [11, 12, 13]
+    assert report["completed_runs"] == 2
+    assert report["runs"][2]["status"] == "executing"
+    assert report["runs"][2]["latency_ms"] is None

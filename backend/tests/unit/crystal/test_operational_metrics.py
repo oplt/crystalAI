@@ -3,10 +3,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from backend.core.config import settings
 from backend.core.db import session as db_session
 from backend.core.observability import prometheus_metrics
-from backend.core.observability import service as observability_service
 from backend.modules.crystal import operational_metrics
 from backend.modules.crystal.cameras import service as camera_service
 from backend.modules.crystal.cameras.schemas import RuntimeHealthMetrics
@@ -274,13 +272,9 @@ async def test_outbox_collector_reads_each_durable_store():
 
 
 @pytest.mark.asyncio
-async def test_worker_health_refreshes_crystal_outbox_metrics(monkeypatch):
+async def test_outbox_session_collector_uses_request_session(monkeypatch):
     collector = AsyncMock()
     monkeypatch.setattr(operational_metrics, "collect_outbox_metrics", collector)
-    monkeypatch.setattr(
-        observability_service, "worker_queue_snapshot", AsyncMock(return_value=(0, set()))
-    )
-    monkeypatch.setattr(observability_service, "queue_depths", AsyncMock(return_value={}))
 
     class Session:
         async def __aenter__(self):
@@ -290,9 +284,8 @@ async def test_worker_health_refreshes_crystal_outbox_metrics(monkeypatch):
             return None
 
     monkeypatch.setattr(db_session, "SessionLocal", Session)
-    service = observability_service.ObservabilityService(settings)
 
-    await service._worker_status("2026-01-01T00:00:00+00:00")
+    await operational_metrics.collect_outbox_metrics_from_session()
 
     collector.assert_awaited_once()
 

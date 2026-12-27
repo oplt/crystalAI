@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import queue
 import threading
 import time
@@ -196,6 +197,113 @@ def test_duplicate_completed_trigger_returns_original_result() -> None:
         pipeline.close()
 
 
+def test_trigger_event_ids_are_collision_safe_and_legacy_compatible() -> None:
+    def published_event_id(camera_id: str, trigger_id: str) -> str:
+        config = RuntimeConfig(
+            provider="mock",
+            model_metadata=ModelMetadata(input_width=64, input_height=64),
+            camera_id=camera_id,
+        )
+        source = QueueSource()
+        source.camera_id = camera_id
+        publisher = Publisher()
+        publisher.camera_id = camera_id
+        pipeline = ContinuousPipeline(
+            config=config,
+            provider=CountingProvider(config.model_metadata),
+            source=source,
+            event_publisher=publisher,
+        )
+        try:
+            pipeline.trigger(_frame(camera_id=camera_id), trigger_id=trigger_id, timeout=0.5)
+            return publisher.calls[0][1]["event_id"]
+        finally:
+            pipeline.close()
+
+    first = published_event_id("camera:west", "product")
+    second = published_event_id("camera", "west:product")
+
+    assert first != second
+    legacy = published_event_id("camera", "product")
+    assert legacy == hashlib.sha256(b"camera:product").hexdigest()
+
+
+def test_published_trigger_uses_camera_identity_from_acquisition_source() -> None:
+    publisher = Publisher()
+    publisher.camera_id = None
+    pipeline = _pipeline(publisher=publisher)
+    try:
+        pipeline.trigger(_frame(), trigger_id="camera-identified-product", timeout=0.5)
+        assert publisher.calls[0][1]["camera_id"] == "camera-1"
+    finally:
+        pipeline.close()
+
+
+def test_completed_trigger_identity_cannot_be_reassigned_to_another_inspection() -> None:
+    pipeline = _pipeline()
+    try:
+        pipeline.trigger(
+            _frame(), trigger_id="inspection-bound-product", inspection_id="inspection-1"
+        )
+        with pytest.raises(TriggerTimeoutError, match="another inspection"):
+            pipeline.trigger(
+                _frame(200),
+                trigger_id="inspection-bound-product",
+                inspection_id="inspection-2",
+            )
+    finally:
+        pipeline.close()
+
+
+def test_duplicate_pending_trigger_uses_the_original_capture_and_result() -> None:
+    provider = CountingProvider(ModelMetadata(input_width=64, input_height=64))
+    pipeline = _pipeline(provider=provider)
+    pipeline._ever_started = True
+    try:
+        first_id = pipeline.submit_trigger(
+            _frame(100), trigger_id="pending-product", inspection_id="inspection-1"
+        )
+        duplicate_id = pipeline.submit_trigger(
+            _frame(200), trigger_id="pending-product", inspection_id="inspection-1"
+        )
+        assert duplicate_id == first_id
+        assert pipeline._trigger_buffer.qsize == 1
+        with pytest.raises(TriggerTimeoutError, match="another inspection"):
+            pipeline.submit_trigger(
+                _frame(250), trigger_id="pending-product", inspection_id="inspection-2"
+            )
+
+        accepted = pipeline._trigger_buffer.get_nowait()
+        assert accepted is not None
+        assert accepted.image[0, 0, 0] == 100
+        pipeline._process_with_context(accepted, pipeline._trigger_contexts[id(accepted)])
+        result = pipeline.wait_for_trigger(first_id, timeout=0.5)
+        assert result is not None
+        assert provider.calls == 1
+    finally:
+        pipeline.close()
+
+
+def test_duplicate_fresh_trigger_reuses_the_existing_capture_request() -> None:
+    pipeline = _pipeline()
+    pipeline._ever_started = True
+    try:
+        first_id = pipeline.request_trigger(
+            trigger_id="fresh-product", inspection_id="inspection-1", timeout=0.5
+        )
+        duplicate_id = pipeline.request_trigger(
+            trigger_id="fresh-product", inspection_id="inspection-1", timeout=0.5
+        )
+        assert duplicate_id == first_id
+        with pytest.raises(TriggerTimeoutError, match="another inspection"):
+            pipeline.request_trigger(
+                trigger_id="fresh-product", inspection_id="inspection-2", timeout=0.5
+            )
+        assert len(pipeline._trigger_ids) == 1
+    finally:
+        pipeline.close()
+
+
 def test_initial_reload_failure_is_fail_closed_and_reports_generation() -> None:
     def failing_factory(_recipe, _metadata):
         raise InferenceError("initial artifact is invalid")
@@ -220,6 +328,64 @@ def test_initial_reload_failure_is_fail_closed_and_reports_generation() -> None:
         assert pipeline._config.model_metadata.model_dump() == original_metadata
         assert pipeline.active_recipe is None
         assert pipeline._stop_event.is_set()
+    finally:
+        pipeline.close()
+
+
+def test_initial_recipe_reloads_model_when_stage_executor_is_configured() -> None:
+    from crystal_runtime.pipeline.stages import StageExecutor
+
+    config = RuntimeConfig(
+        provider="mock",
+        model_metadata=ModelMetadata(input_width=64, input_height=64),
+    )
+    old_provider = CountingProvider(config.model_metadata)
+    replacements = []
+
+    def provider_factory(_recipe, metadata):
+        provider = CountingProvider(metadata)
+        replacements.append(provider)
+        return provider
+
+    pipeline = ContinuousPipeline(
+        config=config,
+        provider=old_provider,
+        source=QueueSource(),
+        provider_factory=provider_factory,
+        stage_executor=StageExecutor(config=config),
+    )
+    try:
+        pipeline.set_recipe(_recipe("generation-1", version="v2", checksum="two"))
+
+        assert pipeline._provider is replacements[0]
+        assert pipeline._config.model_metadata.model_version == "v2"
+        assert pipeline.active_recipe.checksum == "two"
+        assert old_provider._closed
+    finally:
+        pipeline.close()
+
+
+def test_invalid_stage_manifest_is_rejected_before_recipe_is_applied() -> None:
+    from crystal_runtime.pipeline.stages import StageExecutor
+
+    config = RuntimeConfig(
+        provider="mock",
+        model_metadata=ModelMetadata(input_width=64, input_height=64),
+    )
+    pipeline = ContinuousPipeline(
+        config=config,
+        provider=CountingProvider(config.model_metadata),
+        source=QueueSource(),
+        stage_executor=StageExecutor(config=config),
+    )
+    recipe = _recipe("generation-1")
+    recipe.stages = [{"provider": "unknown-provider", "options": {}}]
+    try:
+        with pytest.raises(InferenceError, match="manifest|invalid"):
+            pipeline.set_recipe(recipe)
+
+        assert pipeline.active_recipe is None
+        assert pipeline.health.applied_deployment_generation is None
     finally:
         pipeline.close()
 

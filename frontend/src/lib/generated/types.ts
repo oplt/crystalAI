@@ -212,6 +212,10 @@ export type ApiPaths = {
   "/api/v1/crystal/model-versions/{version_id}/archive": {
     post: {"operationId":"archive_model_version_api_v1_crystal_model_versions__version_id__archive_post","tags":["crystal"]};
   };
+  "/api/v1/crystal/model-versions/{version_id}/evaluation": {
+    get: {"operationId":"get_model_version_evaluation_api_v1_crystal_model_versions__version_id__evaluation_get","tags":["crystal"]};
+    post: {"operationId":"record_model_version_evaluation_endpoint_api_v1_crystal_model_versions__version_id__evaluation_post","tags":["crystal"]};
+  };
   "/api/v1/crystal/model-versions/{version_id}/validate": {
     post: {"operationId":"validate_model_version_api_v1_crystal_model_versions__version_id__validate_post","tags":["crystal"]};
   };
@@ -501,6 +505,13 @@ export type AdminUserResponse = {
 
 export type AdminUserStatusUpdate = {
     "is_active": boolean;
+  };
+
+export type AnomalyMetrics = {
+    "image_auroc"?: number | null;
+    "image_f1"?: number | null;
+    "pixel_dice"?: number | null;
+    "pixel_iou"?: number | null;
   };
 
 export type AnomalySignature = {
@@ -855,6 +866,9 @@ export type CrystalModelVersionResponse = {
     "checksum": string;
     "created_at": string;
     "created_by_id": string;
+    "evaluation_evidence_kind"?: string | null;
+    "evaluation_promotion_approved"?: boolean | null;
+    "evaluation_report_checksum"?: string | null;
     "format": string;
     "id": string;
     "metadata_json": Record<string, unknown>;
@@ -870,13 +884,14 @@ export type CrystalModelVersionResponse = {
 export type CrystalModuleResponse = {
     "available": boolean;
     "eligible_for_production"?: boolean;
-    "key": "stations" | "cameras" | "recipes" | "inspections" | "datasets" | "training" | "analytics";
+    "key": "stations" | "cameras" | "recipes" | "inspections" | "datasets" | "training" | "analytics" | "robotics";
     "reason"?: string | null;
     "state"?: "available" | "degraded" | "disabled" | "unvalidated";
   };
 
 export type CrystalOverviewResponse = {
     "modules": Array<CrystalModuleResponse>;
+    "role": "owner" | "editor" | "viewer";
   };
 
 export type CrystalStatusResponse = {
@@ -993,6 +1008,15 @@ export type DeploymentResponse = {
     "status": string;
   };
 
+export type DetectionMetrics = {
+    "ap50": number;
+    "fn": number;
+    "fp": number;
+    "precision": number;
+    "recall": number;
+    "tp": number;
+  };
+
 export type DevServiceList = {
     "services": Array<DevServiceStatus>;
   };
@@ -1019,6 +1043,41 @@ export type DiscoveredTool = {
     "input_schema": Record<string, unknown>;
     "name": string;
     "output_schema"?: Record<string, unknown> | null;
+  };
+
+export type EvaluationArtifactLink = {
+    "dataset_checksum": string;
+    "dataset_version_id": string;
+    "model_checksum": string;
+    "model_version_id": string;
+    "seed"?: number;
+    "split"?: string;
+    "task_type": "detection" | "anomaly" | "semantic_segmentation" | "instance_segmentation" | "mot_tracking";
+  };
+
+export type EvaluationJobRequest = {
+    "evidence_kind"?: "software_test_fixture" | "held_out_evaluation";
+    "inputs"?: Record<string, unknown>;
+    "link": EvaluationArtifactLink;
+    "policy"?: PromotionPolicy | null;
+  };
+
+export type EvaluationOutcomeResponse = {
+    "promotion"?: PromotionDecision | null;
+    "report": EvaluationReport;
+  };
+
+export type EvaluationReport = {
+    "anomaly"?: AnomalyMetrics | null;
+    "detection"?: DetectionMetrics | null;
+    "evidence_kind"?: "software_test_fixture" | "held_out_evaluation";
+    "link": EvaluationArtifactLink;
+    "manufacturing_accuracy_proof"?: boolean;
+    "metadata"?: Record<string, unknown>;
+    "operational": OperationalErrorRates;
+    "report_checksum": string;
+    "segmentation"?: SegmentationMetrics | null;
+    "tracking"?: TrackingMetrics | null;
   };
 
 export type ExecutionStatus = "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED";
@@ -1147,15 +1206,21 @@ export type IndustrialRuntimeConfigResponse = {
   };
 
 export type IndustrialRuntimeTriggerRequest = {
+    "acquisition_ended_at"?: string | null;
+    "acquisition_started_at"?: string | null;
     "batch_id"?: string | null;
+    "camera_id"?: string | null;
+    "captured_at"?: string | null;
     "content_type"?: string | null;
     "expires_at"?: string | null;
     "filename"?: string | null;
+    "frame_number"?: number | null;
     "image_base64"?: string | null;
     "issued_at"?: string | null;
     "product_id"?: string | null;
     "schema_version"?: string;
     "sequence_id": string;
+    "source_generation"?: number | null;
   };
 
 export type IndustrialTriggerResponse = {
@@ -1214,6 +1279,7 @@ export type InspectionEvidence = {
 
 export type InspectionHistoryResponse = {
     "items": Array<InspectionStatusResponse>;
+    "next_cursor"?: string | null;
     "total": number;
   };
 
@@ -1430,6 +1496,15 @@ export type OCRWordContract = {
     "text": string;
   };
 
+export type OperationalErrorRates = {
+    "false_accept_rate"?: number | null;
+    "false_accepts": number;
+    "false_reject_rate"?: number | null;
+    "false_rejects": number;
+    "true_accepts": number;
+    "true_rejects": number;
+  };
+
 export type OrganizationActiveUpdate = {
     "is_active": boolean;
   };
@@ -1514,6 +1589,25 @@ export type ProfileUpdate = {
     "bio"?: string | null;
     "location"?: string | null;
     "website"?: string | null;
+  };
+
+export type PromotionDecision = {
+    "approved": boolean;
+    "reasons"?: Array<string>;
+  };
+
+export type PromotionPolicy = {
+    "expected_dataset_checksum"?: string | null;
+    "expected_model_checksum"?: string | null;
+    "max_false_accept_rate"?: number | null;
+    "max_false_reject_rate"?: number | null;
+    "min_anomaly_image_auroc"?: number | null;
+    "min_anomaly_pixel_dice"?: number | null;
+    "min_detection_ap50"?: number | null;
+    "min_detection_recall"?: number | null;
+    "min_segmentation_iou"?: number | null;
+    "min_tracking_mota"?: number | null;
+    "require_held_out"?: boolean;
   };
 
 export type ReadToolPolicy = {
@@ -1922,6 +2016,12 @@ export type RuntimeTrackingEvent = {
     "zone_name"?: string;
   };
 
+export type SegmentationMetrics = {
+    "mean_dice": number;
+    "mean_iou": number;
+    "pixel_accuracy": number;
+  };
+
 export type SegmentationSignature = {
     "input_name": string;
     "input_shape": Array<unknown>;
@@ -2087,6 +2187,12 @@ export type StationUpdate = {
     "status"?: string | null;
   };
 
+export type StoredEvaluationResponse = {
+    "promotion"?: PromotionDecision | null;
+    "recorded_at": string;
+    "report": EvaluationReport;
+  };
+
 export type ToolConsent = {
     "tool_ids": Array<string>;
     "version": number;
@@ -2138,6 +2244,13 @@ export type TrackingEventItem = {
     "y": number;
     "zone_id": string;
     "zone_name": string;
+  };
+
+export type TrackingMetrics = {
+    "counting_error"?: number;
+    "id_switches": number;
+    "idf1"?: number | null;
+    "mota": number;
   };
 
 export type TrainingConfig = {

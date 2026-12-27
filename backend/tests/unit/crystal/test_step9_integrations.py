@@ -9,7 +9,9 @@ from backend.modules.crystal.integrations.models import (
     CrystalIndustrialDelivery,
     CrystalIndustrialTrigger,
 )
+from backend.modules.crystal.integrations.schemas import IndustrialRuntimeTriggerRequest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 
 def _integration(**overrides):
@@ -128,6 +130,93 @@ def test_mqtt_adapter_rejects_wildcard_topics_and_high_qos() -> None:
         certificate_pem=None,
     )
     assert not qos_zero.connected
+
+
+def test_runtime_trigger_capture_metadata_requires_a_valid_window() -> None:
+    started = datetime.now(UTC)
+    issued_at = (started - timedelta(milliseconds=1)).isoformat()
+    expires_at = (started + timedelta(seconds=1)).isoformat()
+    request = IndustrialRuntimeTriggerRequest.model_validate(
+        {
+            "sequence_id": "sequence-1",
+            "camera_id": "camera-1",
+            "captured_at": started.isoformat(),
+            "acquisition_started_at": started.isoformat(),
+            "acquisition_ended_at": (started + timedelta(milliseconds=10)).isoformat(),
+            "frame_number": 4,
+            "issued_at": issued_at,
+            "expires_at": expires_at,
+        }
+    )
+    assert request.camera_id == "camera-1"
+    assert request.frame_number == 4
+
+    with pytest.raises(ValidationError, match="complete set"):
+        IndustrialRuntimeTriggerRequest.model_validate(
+            {"sequence_id": "sequence-1", "camera_id": "camera-1"}
+        )
+    with pytest.raises(ValidationError, match="within the acquisition window"):
+        IndustrialRuntimeTriggerRequest.model_validate(
+            {
+                "sequence_id": "sequence-1",
+                "camera_id": "camera-1",
+                "captured_at": (started + timedelta(seconds=1)).isoformat(),
+                "acquisition_started_at": started.isoformat(),
+                "acquisition_ended_at": (started + timedelta(milliseconds=10)).isoformat(),
+                "frame_number": 4,
+                "issued_at": issued_at,
+                "expires_at": expires_at,
+            }
+        )
+
+
+@pytest.mark.asyncio
+async def test_runtime_trigger_binds_capture_to_authenticated_camera(monkeypatch) -> None:
+    integration = _integration()
+    monkeypatch.setattr(service, "_repo", lambda _db: object())
+    monkeypatch.setattr(service, "_station_integration", AsyncMock(return_value=integration))
+    forwarded: dict = {}
+    expected_trigger = SimpleNamespace(id="trigger")
+
+    async def create_trigger(_db, **kwargs):
+        forwarded.update(kwargs)
+        return expected_trigger, None
+
+    monkeypatch.setattr(service, "trigger_inspection", create_trigger)
+    captured_at = datetime.now(UTC)
+    payload = IndustrialRuntimeTriggerRequest(
+        sequence_id="sequence-1",
+        camera_id="camera-1",
+        captured_at=captured_at,
+        acquisition_started_at=captured_at - timedelta(milliseconds=5),
+        acquisition_ended_at=captured_at + timedelta(milliseconds=5),
+        frame_number=12,
+        source_generation=3,
+        issued_at=captured_at - timedelta(milliseconds=10),
+        expires_at=captured_at + timedelta(milliseconds=10),
+    )
+    result = await service.runtime_trigger(
+        SimpleNamespace(),
+        user_id="user",
+        station_id="station",
+        payload=payload,
+        camera_id="camera-1",
+    )
+    assert result is expected_trigger
+    assert forwarded["camera_id"] == "camera-1"
+    assert forwarded["frame_number"] == 12
+    assert forwarded["source_generation"] == 3
+    assert forwarded["captured_at"] == captured_at
+
+    with pytest.raises(HTTPException) as error:
+        await service.runtime_trigger(
+            SimpleNamespace(),
+            user_id="user",
+            station_id="station",
+            payload=payload,
+            camera_id="different-camera",
+        )
+    assert error.value.status_code == 409
 
 
 def test_mqtt_endpoint_allowlist_is_enforced(monkeypatch) -> None:

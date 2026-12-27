@@ -67,6 +67,14 @@ async def collect_outbox_metrics(db: Any, *, now: datetime | None = None) -> Non
         )
 
 
+async def collect_outbox_metrics_from_session() -> None:
+    """Collect outbox gauges with a request-scoped database session."""
+    from backend.core.db.session import SessionLocal  # noqa: PLC0415
+
+    async with SessionLocal() as db:
+        await collect_outbox_metrics(db)
+
+
 _RUNTIME_CAMERA_VALUES: dict[str, dict[str, Any]] = {}
 _RUNTIME_METRICS_LOCK = threading.Lock()
 _RUNTIME_COUNTER_FIELDS = {
@@ -138,4 +146,9 @@ def forget_runtime_health(camera_id: str) -> None:
         _refresh_runtime_gauges_locked()
 
 
-__all__ = ["collect_outbox_metrics", "forget_runtime_health", "observe_runtime_health"]
+__all__ = [
+    "collect_outbox_metrics",
+    "collect_outbox_metrics_from_session",
+    "forget_runtime_health",
+    "observe_runtime_health",
+]

@@ -152,3 +152,39 @@ def test_database_request_metrics_count_queries_and_connection_hold_time():
         )
         == 1
     )
+
+
+@pytest.mark.asyncio
+async def test_metrics_scrape_runs_registered_collectors_and_isolates_failures(monkeypatch):
+    monkeypatch.setattr(
+        metrics_module,
+        "load_config",
+        lambda: SimpleNamespace(
+            prometheus_metrics_enabled=True,
+            prometheus_metrics_path="/metrics",
+        ),
+    )
+    monkeypatch.setattr(metrics_module, "_METRIC_COLLECTORS", [], raising=False)
+    register = getattr(metrics_module, "register_metrics_collector", None)
+    assert callable(register), "scrape collector registry is missing"
+    calls = []
+
+    async def failing_collector():
+        calls.append("failing")
+        raise RuntimeError("collector unavailable")
+
+    async def successful_collector():
+        calls.append("successful")
+
+    register(failing_collector)
+    register(successful_collector)
+    app = FastAPI()
+    metrics_module.setup_metrics(app)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get("/metrics")
+
+    assert response.status_code == 200
+    assert calls == ["failing", "successful"]

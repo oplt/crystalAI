@@ -395,6 +395,47 @@ def _observe_camera_health(
         logger.warning("Camera metrics export failed error_type=%s", type(exc).__name__)
 
 
+def _observe_camera_execution_metrics(inspection: Any, event: RuntimeEventRequest) -> None:
+    """Export a committed runtime result without mixing inference and total latency."""
+    try:
+        from backend.modules.crystal.inspections.service import (  # noqa: PLC0415
+            _metric_latency_ms,
+            _observe_execution_metrics,
+        )
+
+        values = _result_values(event)
+        inference_ms = _metric_latency_ms(values["inference_latency_ms"])
+        reported_end_to_end_ms = _metric_latency_ms(values["end_to_end_latency_ms"])
+        decision = values["decision"]
+        decision_value = getattr(decision, "value", decision)
+        starts = [event.acquired_at]
+        starts.extend(
+            value
+            for value in (
+                getattr(inspection, "created_at", None),
+                getattr(inspection, "started_at", None),
+            )
+            if isinstance(value, datetime)
+        )
+        started_at = min(_as_utc(value) for value in starts)
+        elapsed_ms = max(0.0, (datetime.now(UTC) - started_at).total_seconds() * 1000.0)
+        end_to_end_ms = _metric_latency_ms(max(reported_end_to_end_ms or 0.0, elapsed_ms))
+        _observe_execution_metrics(
+            decision=decision_value,
+            execution_status=getattr(inspection, "execution_status", None)
+            or (
+                ExecutionStatus.FAILED.value
+                if decision_value == InspectionDecision.ERROR.value
+                else ExecutionStatus.COMPLETED.value
+            ),
+            inference_ms=inference_ms,
+            end_to_end_ms=end_to_end_ms,
+            provider=values["lineage_json"].get("provider"),
+        )
+    except Exception as exc:
+        logger.warning("Camera execution metrics export failed error_type=%s", type(exc).__name__)
+
+
 class CameraService:
     """Coordinate camera CRUD, runtime authentication, and event persistence."""
 
@@ -653,6 +694,12 @@ class CameraService:
             resource_id=entity.id,
         )
         await self.db.commit()
+        try:
+            from backend.modules.crystal import operational_metrics  # noqa: PLC0415
+
+            operational_metrics.forget_runtime_health(entity.id)
+        except Exception as exc:
+            logger.warning("Camera metrics cleanup failed error_type=%s", type(exc).__name__)
         await self._discard_unreferenced_preview(preview_key)
 
     async def authenticate_runtime(self, token: str) -> CrystalCamera:
@@ -674,6 +721,7 @@ class CameraService:
     async def heartbeat(
         self, camera: CrystalCamera, payload: RuntimeHeartbeatRequest
     ) -> CrystalCamera:
+        camera = await self._refresh_event_camera(camera.id, camera.token_hash, camera.station_id)
         previous_metrics = dict(camera.health_json or {})
         now = datetime.now(UTC)
         camera.last_heartbeat_at = now
@@ -962,6 +1010,7 @@ class CameraService:
         now: datetime,
     ) -> None:
         captured = _as_utc(event.acquired_at)
+        camera.health_json = event.health.model_dump(mode="json")
         fresh = camera.preview_updated_at is None or captured >= _as_utc(camera.preview_updated_at)
         if preview_key is not None and preview_content is not None and fresh:
             camera.preview_storage_key = preview_key
@@ -1255,6 +1304,8 @@ class CameraService:
             await self._persist_tracking_events(camera, event, event_entity)
             await self.db.flush()
             await self.db.commit()
+            if inspection is not None:
+                _observe_camera_execution_metrics(inspection, event)
             _observe_camera_health(camera, previous_metrics, event_status="accepted")
         except IntegrityError as exc:
             await self.db.rollback()

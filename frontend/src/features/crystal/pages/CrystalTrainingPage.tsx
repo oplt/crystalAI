@@ -7,6 +7,7 @@ import {
     type CrystalModule,
     type CrystalTrainingJob,
     type CrystalTrainingJobExport,
+    type CrystalTrainingJobImportInput,
 } from "@/api/crystal";
 import { SectionCard } from "@/components/Section";
 import { Badge } from "@/components/ui/badge";
@@ -33,8 +34,56 @@ const createJobSchema = z.object({
     idempotency_key: z.string().trim().min(1, "Idempotency key is required.").max(128),
 });
 
+const importSchema = z
+    .object({
+        file: z.instanceof(File).refine((file) => file.size > 0, "Choose a model artifact."),
+        datasetChecksum: z.string().regex(/^[0-9a-f]{64}$/, "Use the published dataset checksum."),
+        map50: z.coerce.number().min(0).max(1),
+        map50_95: z.coerce.number().min(0).max(1),
+        precision: z.coerce.number().min(0).max(1),
+        recall: z.coerce.number().min(0).max(1),
+        modelName: z.string().trim().max(128).optional(),
+        version: z.string().trim().max(64).optional(),
+    })
+    .transform(({ map50, map50_95, precision, recall, ...rest }) => ({
+        ...rest,
+        evaluation: { map50, map50_95, precision, recall },
+    }));
+
+function ExternalImportForm({ job }: { job: CrystalTrainingJob }) {
+    return (
+        <OperationForm
+            schema={importSchema}
+            mutationFn={(input: Omit<CrystalTrainingJobImportInput, "jobId">) =>
+                crystalApi.importTrainingJob({ ...input, jobId: job.id })
+            }
+            invalidate={[queryKeys.crystal.training]}
+            label={`Import model for ${job.name}`}
+        >
+            <TextField name="file" label="ONNX model artifact" type="file" required accept=".onnx" />
+            <TextField
+                name="datasetChecksum"
+                label="Dataset checksum"
+                required
+                defaultValue={job.dataset_checksum ?? ""}
+            />
+            <p className="text-xs text-muted-foreground">Held-out evaluation metrics, each from 0 to 1.</p>
+            <TextField name="map50" label="mAP50" type="number" step="any" min={0} max={1} required />
+            <TextField name="map50_95" label="mAP50–95" type="number" step="any" min={0} max={1} required />
+            <TextField name="precision" label="Precision" type="number" step="any" min={0} max={1} required />
+            <TextField name="recall" label="Recall" type="number" step="any" min={0} max={1} required />
+            <TextField name="modelName" label="Model name" maxLength={128} />
+            <TextField name="version" label="Model version" maxLength={64} />
+        </OperationForm>
+    );
+}
+
 function isJobActive(job: CrystalTrainingJob): boolean {
     return !TERMINAL_STATUSES.has(job.status.toLowerCase());
+}
+
+function shouldPollJob(job: CrystalTrainingJob): boolean {
+    return isJobActive(job) && job.status.toLowerCase() !== "waiting_import";
 }
 
 function statusVariant(status: string): "success" | "warning" | "destructive" | "outline" {
@@ -45,18 +94,25 @@ function statusVariant(status: string): "success" | "warning" | "destructive" | 
     return "outline";
 }
 
+function ExternalImportSection({ job, canWrite }: { job: CrystalTrainingJob; canWrite: boolean }) {
+    if (job.provider !== "external" || job.status !== "waiting_import" || !canWrite) return null;
+    return <ExternalImportForm job={job} />;
+}
+
 function TrainingJobRow({
     job,
     onCancel,
     cancelling,
     onExport,
     exportInfo,
+    canWrite,
 }: {
     job: CrystalTrainingJob;
     onCancel: (jobId: string) => void;
     cancelling: boolean;
     onExport: (jobId: string) => void;
     exportInfo: CrystalTrainingJobExport | undefined;
+    canWrite: boolean;
 }) {
     const active = isJobActive(job);
     return (
@@ -71,7 +127,7 @@ function TrainingJobRow({
                     <Button type="button" variant="outline" size="sm" onClick={() => onExport(job.id)}>
                         Export details
                     </Button>
-                    {active ? (
+                    {active && canWrite ? (
                         <Button
                             type="button"
                             variant="outline"
@@ -87,6 +143,10 @@ function TrainingJobRow({
             <p className="text-xs text-muted-foreground">
                 Dataset version: {job.dataset_version_id} · Epoch {job.current_epoch}/{job.total_epochs} · Seed{" "}
                 {job.seed}
+            </p>
+            <p className="text-xs text-muted-foreground">
+                Dataset checksum: {job.dataset_checksum ?? "pending"} · Model version:{" "}
+                {job.model_version_id ?? "pending"}
             </p>
             {job.error_message ? (
                 <p role="alert" className="text-xs text-destructive">
@@ -108,6 +168,7 @@ function TrainingJobRow({
                     ) : null}
                 </div>
             ) : null}
+            <ExternalImportSection job={job} canWrite={canWrite} />
         </div>
     );
 }
@@ -136,7 +197,13 @@ function CreateTrainingJobSection({ localEnabled }: { localEnabled: boolean }) {
                 <TextField name="epochs" label="Epochs" type="number" defaultValue="10" min={1} max={1000} />
                 <TextField name="batch_size" label="Batch size" type="number" defaultValue="16" min={1} max={1024} />
                 <TextField name="image_size" label="Image size" type="number" defaultValue="640" min={32} max={4096} />
-                <TextField name="learning_rate" label="Learning rate" type="number" step="0.0001" defaultValue="0.001" />
+                <TextField
+                    name="learning_rate"
+                    label="Learning rate"
+                    type="number"
+                    step="0.0001"
+                    defaultValue="0.001"
+                />
                 <TextField name="seed" label="Seed" type="number" defaultValue="42" min={0} />
                 <RecordSelect
                     name="base_model"
@@ -169,16 +236,17 @@ function CreateTrainingJobSection({ localEnabled }: { localEnabled: boolean }) {
     );
 }
 
-function TrainingJobsListSection() {
+function TrainingJobsListSection({ canWrite }: { canWrite: boolean }) {
     const queryClient = useQueryClient();
     const [exportsByJob, setExportsByJob] = useState<Record<string, CrystalTrainingJobExport>>({});
+    const [exportError, setExportError] = useState<string | null>(null);
     const jobsQuery = useQuery({
         queryKey: queryKeys.crystal.training,
         queryFn: ({ signal }) => crystalApi.listTrainingJobs(undefined, signal),
         refetchInterval: (query) => {
             if (query.state.status === "error") return false;
             const jobs = query.state.data ?? [];
-            return jobs.some(isJobActive) ? ACTIVE_POLL_MS : false;
+            return jobs.some(shouldPollJob) ? ACTIVE_POLL_MS : false;
         },
         refetchIntervalInBackground: false,
     });
@@ -189,8 +257,15 @@ function TrainingJobsListSection() {
         },
     });
     const handleExport = async (jobId: string) => {
-        const info = await crystalApi.exportTrainingJob(jobId);
-        setExportsByJob((prev) => ({ ...prev, [jobId]: info }));
+        setExportError(null);
+        try {
+            const info = await crystalApi.exportTrainingJob(jobId);
+            setExportsByJob((prev) => ({ ...prev, [jobId]: info }));
+        } catch (error) {
+            setExportError(
+                crystalErrorPresentation(error, "Export failed", "Could not export training job.").description,
+            );
+        }
     };
     const cancelError = cancelMutation.error
         ? crystalErrorPresentation(cancelMutation.error, "Cancel failed", "Could not cancel training job.")
@@ -204,6 +279,11 @@ function TrainingJobsListSection() {
                         {cancelError.description}
                     </p>
                 ) : null}
+                {exportError ? (
+                    <p role="alert" className="mb-3 text-sm text-destructive">
+                        {exportError}
+                    </p>
+                ) : null}
                 <ResourceList
                     items={jobsQuery.data ?? []}
                     empty="No training jobs submitted yet."
@@ -214,6 +294,7 @@ function TrainingJobsListSection() {
                             cancelling={cancelMutation.isPending}
                             onExport={(id) => void handleExport(id)}
                             exportInfo={exportsByJob[job.id]}
+                            canWrite={canWrite}
                         />
                     )}
                 />
@@ -247,6 +328,36 @@ function TrainingCapabilityCard({
     );
 }
 
+function TrainingPageBody({
+    trainingModule,
+    enabled,
+    localEnabled,
+    canWrite,
+}: {
+    trainingModule: CrystalModule | undefined;
+    enabled: boolean;
+    localEnabled: boolean;
+    canWrite: boolean;
+}) {
+    if (!enabled)
+        return (
+            <UnavailableOperation
+                title="Training disabled"
+                label="Start training"
+                explanation={trainingModule?.reason ?? "Training is disabled in this installation."}
+            />
+        );
+    return (
+        <>
+            {trainingModule ? (
+                <TrainingCapabilityCard trainingModule={trainingModule} localEnabled={localEnabled} />
+            ) : null}
+            {canWrite ? <CreateTrainingJobSection localEnabled={localEnabled} /> : null}
+            <TrainingJobsListSection canWrite={canWrite} />
+        </>
+    );
+}
+
 export default function CrystalTrainingPage() {
     const overviewQuery = useQuery({
         queryKey: queryKeys.crystal.overview(),
@@ -255,6 +366,7 @@ export default function CrystalTrainingPage() {
     const trainingModule = findTrainingModule(overviewQuery.data?.modules);
     const enabled = Boolean(trainingModule && trainingModule.available && trainingModule.state !== "disabled");
     const localEnabled = Boolean(enabled && trainingModule?.state === "available");
+    const canWrite = overviewQuery.data?.role === "owner" || overviewQuery.data?.role === "editor";
 
     return (
         <ResourcePage
@@ -263,24 +375,12 @@ export default function CrystalTrainingPage() {
             icon={GraduationCap}
         >
             <ResourceBoundary query={overviewQuery}>
-                {!enabled ? (
-                    <UnavailableOperation
-                        title="Training disabled"
-                        label="Start training"
-                        explanation={
-                            trainingModule?.reason ??
-                            "Training is disabled in this installation. Enable the training capability before submitting jobs."
-                        }
-                    />
-                ) : (
-                    <>
-                        {trainingModule ? (
-                            <TrainingCapabilityCard trainingModule={trainingModule} localEnabled={localEnabled} />
-                        ) : null}
-                        <CreateTrainingJobSection localEnabled={localEnabled} />
-                        <TrainingJobsListSection />
-                    </>
-                )}
+                <TrainingPageBody
+                    trainingModule={trainingModule}
+                    enabled={enabled}
+                    localEnabled={localEnabled}
+                    canWrite={canWrite}
+                />
             </ResourceBoundary>
         </ResourcePage>
     );

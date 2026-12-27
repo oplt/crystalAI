@@ -22,13 +22,6 @@ function integrationState(item: CrystalIndustrialIntegration): {
     detail: string;
 } {
     if (item.protocol !== "webhook") {
-        if (item.status === "acknowledged") {
-            return {
-                label: "Application acknowledged",
-                variant: "success",
-                detail: "Handshake acknowledged by the runtime simulator or edge adapter (not certified safety control).",
-            };
-        }
         if (item.status === "config_valid" || item.status === "CONFIG_VALID") {
             return {
                 label: "CONFIG_VALID",
@@ -38,9 +31,9 @@ function integrationState(item: CrystalIndustrialIntegration): {
         }
         if (item.status === "connected") {
             return {
-                label: "Connected (unacknowledged)",
+                label: "Connected",
                 variant: "warning",
-                detail: "Session reports connected; application ACK has not been verified.",
+                detail: "Session reports connected. Application ACK is recorded per delivery below.",
             };
         }
         return {
@@ -80,7 +73,64 @@ function observedCapabilityDetail(item: CrystalIndustrialIntegration): string | 
     return details.length > 0 ? details.join(" - ") : null;
 }
 
+function DeliveryAckStatus({ integrationId }: { integrationId: string }) {
+    const deliveries = useQuery({
+        queryKey: queryKeys.crystal.industrialDeliveries(integrationId),
+        queryFn: ({ signal }) => crystalApi.listIndustrialDeliveries(integrationId, signal),
+    });
+    if (deliveries.isPending) {
+        return <p role="status" className="text-xs text-muted-foreground">Checking recent delivery ACKs…</p>;
+    }
+    if (deliveries.isError) {
+        return <p role="alert" className="text-xs text-destructive">Delivery ACK evidence unavailable.</p>;
+    }
+    const acknowledged = deliveries.data?.find(
+        (delivery) => delivery.status === "acknowledged" && delivery.acknowledged_at !== null,
+    );
+    return acknowledged?.acknowledged_at ? (
+        <p className="text-xs text-success-deep">
+            Application ACK observed for delivery {acknowledged.id} at {new Date(acknowledged.acknowledged_at).toLocaleString()}.
+        </p>
+    ) : (
+        <p className="text-xs text-muted-foreground">No application ACK in the recent delivery window.</p>
+    );
+}
+
+function IntegrationRow({ item, canWrite }: { item: CrystalIndustrialIntegration; canWrite: boolean }) {
+    const state = integrationState(item);
+    const capabilityDetail = observedCapabilityDetail(item);
+    return (
+        <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{item.name}</span>
+                <Badge variant="outline">{item.protocol}</Badge>
+                <Badge variant={state.variant}>{state.label}</Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">{state.detail}</p>
+            {item.protocol !== "webhook" && item.status === "connected" ? (
+                <DeliveryAckStatus integrationId={item.id} />
+            ) : null}
+            {capabilityDetail ? (
+                <p className="text-xs text-muted-foreground">Observed connector: {capabilityDetail}</p>
+            ) : null}
+            {item.last_error ? <p className="text-sm text-destructive">{item.last_error}</p> : null}
+            {item.protocol === "webhook" && canWrite ? (
+                <OperationForm schema={z.object({})}
+                    mutationFn={() => crystalApi.testIndustrialIntegration(item.id)}
+                    invalidate={[queryKeys.crystal.industrial]} label={`Test webhook ${item.name}`}>
+                    <p className="text-sm text-muted-foreground">Send a connection test to {item.endpoint}.</p>
+                </OperationForm>
+            ) : null}
+        </div>
+    );
+}
+
 export default function CrystalIndustrialIntegrationsPage() {
+    const overview = useQuery({
+        queryKey: queryKeys.crystal.overview(),
+        queryFn: ({ signal }) => crystalApi.overview(undefined, signal),
+    });
+    const canWrite = overview.data?.role === "owner" || overview.data?.role === "editor";
     const integrations = useQuery({
         queryKey: queryKeys.crystal.industrial,
         queryFn: ({ signal }) => crystalApi.listIndustrialIntegrations(undefined, signal),
@@ -97,58 +147,27 @@ export default function CrystalIndustrialIntegrationsPage() {
                 explanation="CONFIG_VALID, connected, and application-acknowledged states are tracked separately. Simulated or advisory feedback is not certified machine safety control."
             />
             <ResourceBoundary query={integrations}>
-                <SectionCard title="Create HTTPS webhook">
-                    <OperationForm
-                        schema={webhookSchema}
-                        mutationFn={crystalApi.createIndustrialIntegration}
-                        invalidate={[queryKeys.crystal.industrial]}
-                        label="Create webhook"
-                    >
-                        <TextField name="name" label="Name" required maxLength={128} />
-                        <TextField name="endpoint" label="HTTPS endpoint" type="url" required />
-                        <p className="text-sm text-muted-foreground">
-                            Webhook testing sends an HTTPS probe. Endpoint allowlists and server network policies still
-                            apply.
-                        </p>
-                    </OperationForm>
-                </SectionCard>
+                {canWrite ? (
+                    <SectionCard title="Create HTTPS webhook">
+                        <OperationForm
+                            schema={webhookSchema}
+                            mutationFn={crystalApi.createIndustrialIntegration}
+                            invalidate={[queryKeys.crystal.industrial]}
+                            label="Create webhook"
+                        >
+                            <TextField name="name" label="Name" required maxLength={128} />
+                            <TextField name="endpoint" label="HTTPS endpoint" type="url" required />
+                            <p className="text-sm text-muted-foreground">
+                                Webhook testing sends an HTTPS probe. Endpoint allowlists and server network policies
+                                still apply.
+                            </p>
+                        </OperationForm>
+                    </SectionCard>
+                ) : null}
                 <SectionCard title="Configured integrations">
                     <ResourceList
                         items={integrations.data ?? []}
-                        render={(item) => {
-                            const state = integrationState(item);
-                            const capabilityDetail = observedCapabilityDetail(item);
-                            return (
-                                <div className="space-y-2">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <span className="font-medium">{item.name}</span>
-                                        <Badge variant="outline">{item.protocol}</Badge>
-                                        <Badge variant={state.variant}>{state.label}</Badge>
-                                    </div>
-                                    <p className="text-xs text-muted-foreground">{state.detail}</p>
-                                    {capabilityDetail ? (
-                                        <p className="text-xs text-muted-foreground">
-                                            Observed connector: {capabilityDetail}
-                                        </p>
-                                    ) : null}
-                                    {item.last_error ? (
-                                        <p className="text-sm text-destructive">{item.last_error}</p>
-                                    ) : null}
-                                    {item.protocol === "webhook" ? (
-                                        <OperationForm
-                                            schema={z.object({})}
-                                            mutationFn={() => crystalApi.testIndustrialIntegration(item.id)}
-                                            invalidate={[queryKeys.crystal.industrial]}
-                                            label={`Test webhook ${item.name}`}
-                                        >
-                                            <p className="text-sm text-muted-foreground">
-                                                Send a connection test to {item.endpoint}.
-                                            </p>
-                                        </OperationForm>
-                                    ) : null}
-                                </div>
-                            );
-                        }}
+                        render={(item) => <IntegrationRow item={item} canWrite={canWrite} />}
                     />
                 </SectionCard>
             </ResourceBoundary>

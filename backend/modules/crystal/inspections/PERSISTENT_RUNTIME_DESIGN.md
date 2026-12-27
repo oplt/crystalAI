@@ -1,14 +1,14 @@
 # Persistent inspection runtime: measurement and design
 
-Status: proposal only. No persistent runtime, benchmark results, or performance claims are established by this document. Keep `SubprocessRuntimeClient` as the existing fallback.
+Status: local persistent IPC and strict CPU/GPU provider profiles are implemented behind an off-by-default backend setting. The one-shot CLI remains the rollback path and executes staged recipes. Local CPU fixture reports at 3 and 10 offered requests/s are in `services/crystal-runtime/benchmarks/results/`; they are not production performance claims. Deployment supervision, representative workload validation and real GPU release gates remain open.
 
 ## Current execution and measurement gap
 
 `InspectionService.execute_inspection` claims a durable inspection, reads image and model bytes from object storage, checks their recorded checksums and calls the `RuntimeClient` port. `SubprocessRuntimeClient` writes both files into a temporary directory, starts the CLI for each request and validates the response identity. The CLI loads a new ONNX session. The runtime pipeline records acquisition, preprocessing, inference and postprocessing, but its total excludes process startup and session construction. The current provider already configures intra- and inter-op thread counts, both defaulting to one; that is not evidence that these values are optimal.
 
-There is no representative hardware, production model, image distribution, arrival pattern or concurrency target specified for this proposal. Consequently p50/p95/p99 and throughput are **not measured**. The host visible during review is an Intel i9-11900K with 8 physical cores and 16 logical CPUs; its relevance to deployment is unknown. Do not treat synthetic fixtures or this host as a production baseline.
+There is no approved production model, representative image distribution, arrival pattern or concurrency target specified. A checked in synthetic ONNX fixture has local cold/warm p50/p95/p99 and throughput measurements on an Intel i9-11900K, recorded with the offered load and runtime version in the benchmark report. Its relevance to deployment is unknown. Do not treat this fixture or host as a production baseline.
 
-The requested deployment starts with Intel CPU and may use a remote GPU in Google Colab or Kaggle. Confirm whether the visible host is the target machine. The existing ONNX provider explicitly selects `CPUExecutionProvider`; GPU selection and a persistent remote worker are proposals, not existing capabilities. Notebook GPU availability, session duration, networking and package compatibility must be verified for the particular account and session before benchmarking. No representative workload or remote GPU is connected yet.
+The requested deployment starts with Intel CPU and may use a remote GPU in Google Colab or Kaggle. Confirm whether the visible host is the target machine. The local runtime now has explicit CPU and CUDA profiles; remote notebook execution remains a proposal. Notebook GPU availability, session duration, networking and package compatibility must be verified for the particular account and session before benchmarking. No representative workload or remote GPU is connected yet.
 
 ## Baseline before implementation
 

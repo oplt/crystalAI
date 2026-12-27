@@ -8,6 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.config import settings
 from backend.core.db.dependencies import get_db
 from backend.modules.crystal.dependencies import get_crystal_principal as get_current_principal
+from backend.modules.crystal.evaluation import service as evaluation_service
+from backend.modules.crystal.evaluation.schemas import (
+    EvaluationJobRequest,
+    EvaluationOutcomeResponse,
+    StoredEvaluationResponse,
+)
 from backend.modules.crystal.model_registry import service
 from backend.modules.crystal.model_registry.schemas import (
     CrystalModelCreate,
@@ -20,6 +26,13 @@ from backend.modules.crystal.uploads import read_bounded_upload
 from backend.modules.identity.public import Principal
 
 router = APIRouter()
+
+
+def _version_response(entity) -> CrystalModelVersionResponse:
+    response = CrystalModelVersionResponse.model_validate(entity)
+    for field, value in evaluation_service.evaluation_summary(entity).items():
+        setattr(response, field, value)
+    return response
 
 
 @router.get("/models", response_model=list[CrystalModelResponse])
@@ -55,7 +68,9 @@ async def get_model(
     current_user: Principal = Depends(get_current_principal),
 ) -> CrystalModelDetailResponse:
     model = await service.get_model(db, user_id=current_user.id, model_id=model_id)
-    return CrystalModelDetailResponse.model_validate(model)
+    detail = CrystalModelDetailResponse.model_validate(model)
+    detail.versions = [_version_response(version) for version in model.versions]
+    return detail
 
 
 @router.post(
@@ -96,7 +111,7 @@ async def upload_model_version(  # noqa: PLR0913, PLR0917 - multipart form bound
         content=content,
         metadata_json=metadata_json,
     )
-    return CrystalModelVersionResponse.model_validate(entity)
+    return _version_response(entity)
 
 
 @router.get("/models/{model_id}/versions", response_model=list[CrystalModelVersionResponse])
@@ -106,7 +121,7 @@ async def list_model_versions(
     current_user: Principal = Depends(get_current_principal),
 ) -> list[CrystalModelVersionResponse]:
     versions = await service.list_model_versions(db, user_id=current_user.id, model_id=model_id)
-    return [CrystalModelVersionResponse.model_validate(v) for v in versions]
+    return [_version_response(v) for v in versions]
 
 
 @router.post("/model-versions/{version_id}/validate", response_model=CrystalModelVersionResponse)
@@ -118,7 +133,7 @@ async def validate_model_version(
     entity = await service.validate_model_version(
         db, user_id=current_user.id, version_id=version_id
     )
-    return CrystalModelVersionResponse.model_validate(entity)
+    return _version_response(entity)
 
 
 @router.post("/model-versions/{version_id}/approve", response_model=CrystalModelVersionResponse)
@@ -128,7 +143,7 @@ async def approve_model_version(
     current_user: Principal = Depends(get_current_principal),
 ) -> CrystalModelVersionResponse:
     entity = await service.approve_model_version(db, user_id=current_user.id, version_id=version_id)
-    return CrystalModelVersionResponse.model_validate(entity)
+    return _version_response(entity)
 
 
 @router.post("/model-versions/{version_id}/archive", response_model=CrystalModelVersionResponse)
@@ -138,4 +153,68 @@ async def archive_model_version(
     current_user: Principal = Depends(get_current_principal),
 ) -> CrystalModelVersionResponse:
     entity = await service.archive_model_version(db, user_id=current_user.id, version_id=version_id)
-    return CrystalModelVersionResponse.model_validate(entity)
+    return _version_response(entity)
+
+
+@router.post(
+    "/model-versions/{version_id}/evaluation",
+    response_model=EvaluationOutcomeResponse,
+)
+async def record_model_version_evaluation_endpoint(
+    version_id: str,
+    payload: EvaluationJobRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+) -> EvaluationOutcomeResponse:
+    """Execute a bounded evaluation job and persist its evidence on the version."""
+    if payload.link.model_version_id != version_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Evaluation link must reference the addressed model version.",
+        )
+    report = evaluation_service.run_evaluation(
+        link=payload.link,
+        inputs=payload.inputs,
+        evidence_kind=payload.evidence_kind,
+    )
+    promotion = (
+        evaluation_service.evaluate_promotion_policy(report, payload.policy)
+        if payload.policy
+        else None
+    )
+    await evaluation_service.record_model_version_evaluation(
+        db,
+        model_version_id=version_id,
+        report=report,
+        promotion=promotion,
+        user_id=current_user.id,
+    )
+    return EvaluationOutcomeResponse(report=report, promotion=promotion)
+
+
+@router.get(
+    "/model-versions/{version_id}/evaluation",
+    response_model=StoredEvaluationResponse,
+)
+async def get_model_version_evaluation(
+    version_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+) -> StoredEvaluationResponse:
+    entity = await service.get_model_version_evaluation_entity(
+        db, user_id=current_user.id, version_id=version_id
+    )
+    stored = evaluation_service.stored_evaluation(entity)
+    if stored is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No evaluation evidence is recorded for this model version.",
+        )
+    report, promotion = stored
+    provenance = entity.provenance_json or {}
+    recorded_at = provenance.get("evaluation", {}).get("recorded_at")
+    return StoredEvaluationResponse(
+        report=report,
+        promotion=promotion,
+        recorded_at=recorded_at or entity.updated_at,
+    )

@@ -58,21 +58,32 @@ jobs:
       - name: Smoke test backend inference worker runtime command
         run: |
           set -euo pipefail
-          docker run --rm --network none --entrypoint /bin/sh crystalai-backend-runtime:ci -c '
+          docker run --rm --network none \
+            -v "$PWD/tests/fixtures/crystal/onnx_v1:/fixtures:ro" \
+            --entrypoint /bin/sh crystalai-backend-runtime:ci -c '
             set -eu
             test "$(id -u)" = "10001"
-            command -v crystal-runtime
+            runtime_command="${CRYSTAL_RUNTIME_COMMAND:-crystal-runtime}"
+            command -v "$runtime_command"
             test -w "$CRYSTAL_RUNTIME_EVENT_BUFFER_DIR"
             test -w "$CRYSTAL_RUNTIME_CACHE_DIR"
             tesseract --list-langs 2>&1 | grep -qw eng
-            crystal-runtime --capabilities > /tmp/capabilities.json
+            "$runtime_command" --capabilities > /tmp/capabilities.json
+            "$runtime_command" --image /fixtures/input.png \
+              --provider onnx --model /fixtures/yolo_v8_chw.onnx \
+              --output-format yolo_v8 --output-layout chw \
+              --class-names dent,scratch > /tmp/backend-onnx.json
             python - <<'"'"'PY'"'"'
           import json
           payload = json.load(open("/tmp/capabilities.json"))
           assert payload["engines"]["onnx"]["available"] is True, payload
           assert payload["engines"]["ocr"]["available"] is True, payload
+          assert payload["engines"]["ffmpeg"]["available"] is True, payload
           assert payload["storage"]["spool"]["available"] is True, payload
           assert payload["storage"]["cache"]["available"] is True, payload
+          onnx_payload = json.load(open("/tmp/backend-onnx.json"))
+          assert len(onnx_payload["detections"]) == 2, onnx_payload
+          assert onnx_payload["detections"][0]["class_name"] == "dent", onnx_payload
           PY
           '
       - name: Build Crystal runtime edge image
@@ -86,6 +97,7 @@ jobs:
           payload = json.load(open("/tmp/runtime-caps.json"))
           assert payload["engines"]["onnx"]["available"] is True, payload
           assert payload["engines"]["ocr"]["available"] is True, payload
+          assert payload["engines"]["ffmpeg"]["available"] is True, payload
           assert payload["storage"]["spool"]["available"] is True, payload
           assert payload["storage"]["cache"]["available"] is True, payload
           PY
@@ -103,10 +115,11 @@ jobs:
           python3 - <<'PY'
           import json
           payload = json.load(open("/tmp/runtime-missing-ocr.json"))
-          ocr = payload["engines"]["ocr"]
-          assert ocr["available"] is False, payload
-          assert "unavailable" in (ocr["reason"] or "").lower(), ocr
-          assert "was not found" in (ocr["reason"] or ""), ocr
+          for name in ("ocr", "ffmpeg"):
+            engine = payload["engines"][name]
+            assert engine["available"] is False, payload
+            assert "unavailable" in (engine["reason"] or "").lower(), engine
+            assert "was not found" in (engine["reason"] or ""), engine
           PY
       - name: Smoke test Crystal runtime edge image with real ONNX and OCR fixtures
         run: |

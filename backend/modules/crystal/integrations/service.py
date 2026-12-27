@@ -72,6 +72,12 @@ class _TriggerRequest:
     content_type: str
     issued_at: datetime | None = None
     expires_at: datetime | None = None
+    camera_id: str | None = None
+    captured_at: datetime | None = None
+    acquisition_started_at: datetime | None = None
+    acquisition_ended_at: datetime | None = None
+    frame_number: int | None = None
+    source_generation: int | None = None
 
 
 @dataclass(frozen=True)
@@ -94,6 +100,16 @@ def _trigger_request_fingerprint(request: _TriggerRequest) -> str:
         "filename": request.filename,
         "content_type": request.content_type.split(";", 1)[0].strip().lower(),
         "content_sha256": hashlib.sha256(request.content).hexdigest(),
+        "camera_id": request.camera_id,
+        "captured_at": request.captured_at.isoformat() if request.captured_at else None,
+        "acquisition_started_at": (
+            request.acquisition_started_at.isoformat() if request.acquisition_started_at else None
+        ),
+        "acquisition_ended_at": (
+            request.acquisition_ended_at.isoformat() if request.acquisition_ended_at else None
+        ),
+        "frame_number": request.frame_number,
+        "source_generation": request.source_generation,
     }
     encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
@@ -108,6 +124,29 @@ async def _ensure_trigger_delivery(
 ) -> CrystalIndustrialDelivery:
     payload = delivery_state.build_delivery_payload(trigger, inspection)
     return await repo.ensure_delivery(trigger, payload, reset_pending=reset_pending)
+
+
+def _capture_payload_json(request: _TriggerRequest) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "filename": request.filename,
+        "content_type": request.content_type,
+    }
+    if request.camera_id is not None:
+        payload["capture"] = {
+            "camera_id": request.camera_id,
+            "captured_at": request.captured_at.isoformat() if request.captured_at else None,
+            "acquisition_started_at": (
+                request.acquisition_started_at.isoformat()
+                if request.acquisition_started_at
+                else None
+            ),
+            "acquisition_ended_at": (
+                request.acquisition_ended_at.isoformat() if request.acquisition_ended_at else None
+            ),
+            "frame_number": request.frame_number,
+            "source_generation": request.source_generation,
+        }
+    return payload
 
 
 async def _resolve_trigger_duplicate(
@@ -153,7 +192,7 @@ async def _persist_unconfigured_trigger(
             request_fingerprint=fingerprint,
             issued_at=request.issued_at,
             expires_at=request.expires_at,
-            payload_json={"filename": request.filename, "content_type": request.content_type},
+            payload_json=_capture_payload_json(request),
             status="error",
             error_message="No active deployment is configured for the integration station.",
         )
@@ -198,7 +237,7 @@ async def _persist_trigger_inspection(
             request_fingerprint=fingerprint,
             issued_at=request.issued_at,
             expires_at=request.expires_at,
-            payload_json={"filename": request.filename, "content_type": request.content_type},
+            payload_json=_capture_payload_json(request),
             status="received",
         )
         inspection, evidence_key = await inspection_service.create_inspection_in_transaction(
@@ -291,7 +330,7 @@ def _deployment_statement(station_id: str):
 
 
 async def _station_integration(
-    db: AsyncSession, repo: IndustrialRepository, *, station_id: str | None, protocol: str
+    _db: AsyncSession, repo: IndustrialRepository, *, station_id: str | None, protocol: str
 ) -> CrystalIndustrialIntegration:
     integration = await repo.find_station_integration(station_id=station_id, protocol=protocol)
     if integration is None:
@@ -568,6 +607,12 @@ async def trigger_inspection(  # noqa: PLR0913
     content_type: str,
     issued_at: datetime | None = None,
     expires_at: datetime | None = None,
+    camera_id: str | None = None,
+    captured_at: datetime | None = None,
+    acquisition_started_at: datetime | None = None,
+    acquisition_ended_at: datetime | None = None,
+    frame_number: int | None = None,
+    source_generation: int | None = None,
 ) -> tuple[CrystalIndustrialTrigger, object]:
     await authorize_crystal_operator(db, user_id, editor=True)
     integration = await get_integration(db, user_id=user_id, integration_id=integration_id)
@@ -576,6 +621,36 @@ async def trigger_inspection(  # noqa: PLR0913
         issued_at=issued_at or datetime.now(UTC),
         expires_at=expires_at,
     )
+    capture_values = (
+        captured_at,
+        acquisition_started_at,
+        acquisition_ended_at,
+        frame_number,
+    )
+    if camera_id is not None and any(value is not None for value in capture_values):
+        if (
+            captured_at is None
+            or acquisition_started_at is None
+            or acquisition_ended_at is None
+            or frame_number is None
+            or resolved_issued is None
+            or resolved_expires is None
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Camera acquisition must fall within the industrial trigger window.",
+            )
+        if (
+            acquisition_started_at < resolved_issued
+            or acquisition_ended_at > resolved_expires
+            or acquisition_started_at > acquisition_ended_at
+            or captured_at < acquisition_started_at
+            or captured_at > acquisition_ended_at
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Camera acquisition must fall within the industrial trigger window.",
+            )
     request = _TriggerRequest(
         integration_id=integration_id,
         sequence_id=sequence_id,
@@ -586,6 +661,12 @@ async def trigger_inspection(  # noqa: PLR0913
         content_type=content_type,
         issued_at=resolved_issued,
         expires_at=resolved_expires,
+        camera_id=camera_id,
+        captured_at=captured_at,
+        acquisition_started_at=acquisition_started_at,
+        acquisition_ended_at=acquisition_ended_at,
+        frame_number=frame_number,
+        source_generation=source_generation,
     )
     repo = _repo(db)
     fingerprint = _trigger_request_fingerprint(request)
@@ -800,6 +881,7 @@ async def runtime_report_connection(
     user_id: str,
     station_id: str | None,
     payload: IndustrialConnectionReportRequest,
+    camera_id: str | None = None,
 ) -> CrystalIndustrialIntegration:
     await authorize_crystal_operator(db, user_id, editor=True)
     repo = _repo(db)
@@ -820,7 +902,11 @@ async def runtime_report_connection(
         user_id=user_id,
         resource_type="crystal_industrial_integration",
         resource_id=integration.id,
-        metadata={"connected": payload.connected, "heartbeat": payload.heartbeat},
+        metadata={
+            "connected": payload.connected,
+            "heartbeat": payload.heartbeat,
+            **({"camera_id": camera_id} if camera_id is not None else {}),
+        },
     )
     await db.commit()
     await db.refresh(integration)
@@ -964,6 +1050,7 @@ async def runtime_trigger(
     user_id: str,
     station_id: str | None,
     payload: IndustrialRuntimeTriggerRequest,
+    camera_id: str | None = None,
 ) -> CrystalIndustrialTrigger:
     repo = _repo(db)
     integration = await _station_integration(db, repo, station_id=station_id, protocol="mqtt")
@@ -977,6 +1064,10 @@ async def runtime_trigger(
             ) from exc
     if len(content) > settings.STORAGE_MAX_OBJECT_BYTES:
         raise HTTPException(status_code=413, detail="Trigger image exceeds the size limit.")
+    if payload.camera_id is not None and camera_id is not None and payload.camera_id != camera_id:
+        raise HTTPException(
+            status_code=409, detail="Trigger camera identity does not match runtime."
+        )
     trigger, _inspection = await trigger_inspection(
         db,
         user_id=user_id,
@@ -989,5 +1080,11 @@ async def runtime_trigger(
         content_type=payload.effective_content_type,
         issued_at=payload.issued_at,
         expires_at=payload.expires_at,
+        camera_id=camera_id or payload.camera_id,
+        captured_at=payload.captured_at,
+        acquisition_started_at=payload.acquisition_started_at,
+        acquisition_ended_at=payload.acquisition_ended_at,
+        frame_number=payload.frame_number,
+        source_generation=payload.source_generation,
     )
     return trigger

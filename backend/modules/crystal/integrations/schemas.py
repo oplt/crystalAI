@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MAX_IMAGE_BASE64_LENGTH = 4 * ((100 * 1024 * 1024 + 2) // 3) + 16
 
@@ -169,8 +169,58 @@ class IndustrialRuntimeTriggerRequest(BaseModel):
     filename: str | None = Field(default=None, min_length=1, max_length=256)
     content_type: str | None = Field(default=None, min_length=1, max_length=128)
     image_base64: str | None = Field(default=None, min_length=1, max_length=MAX_IMAGE_BASE64_LENGTH)
+    camera_id: str | None = Field(default=None, min_length=1, max_length=128)
+    captured_at: datetime | None = None
+    acquisition_started_at: datetime | None = None
+    acquisition_ended_at: datetime | None = None
+    frame_number: int | None = Field(default=None, ge=0)
+    source_generation: int | None = Field(default=None, ge=0)
     issued_at: datetime | None = None
     expires_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def validate_capture_metadata(self) -> "IndustrialRuntimeTriggerRequest":
+        capture_values = (
+            self.camera_id,
+            self.captured_at,
+            self.acquisition_started_at,
+            self.acquisition_ended_at,
+            self.frame_number,
+        )
+        if any(value is not None for value in capture_values):
+            if not all(value is not None for value in capture_values):
+                raise ValueError("Camera capture metadata must be supplied as a complete set.")
+            if self.issued_at is None or self.expires_at is None:
+                raise ValueError("Camera capture metadata requires trigger issue and expiry times.")
+        if (
+            self.acquisition_started_at is not None
+            and self.acquisition_ended_at is not None
+            and self.captured_at is not None
+            and not (self.acquisition_started_at <= self.captured_at <= self.acquisition_ended_at)
+        ):
+            raise ValueError("captured_at must be within the acquisition window.")
+        for value in (
+            self.captured_at,
+            self.acquisition_started_at,
+            self.acquisition_ended_at,
+            self.issued_at,
+            self.expires_at,
+        ):
+            if value is not None and value.utcoffset() is None:
+                raise ValueError("Trigger and camera timestamps must include a timezone.")
+        if (
+            self.acquisition_started_at is not None
+            and self.issued_at is not None
+            and self.acquisition_started_at < self.issued_at
+        ):
+            raise ValueError("Camera acquisition must start after the trigger is issued.")
+        if (
+            self.acquisition_ended_at is not None
+            and self.expires_at is not None
+            and self.acquisition_ended_at > self.expires_at
+        ):
+            raise ValueError("Camera acquisition must finish before the trigger expires.")
+        return self
 
     @property
     def effective_content_type(self) -> str:

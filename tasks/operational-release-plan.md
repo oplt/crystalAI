@@ -1,6 +1,6 @@
 # Implementation Plan: Operational Release Gate — V1
 
-Status: proposed for approval
+Status: approved simulator/fixture baseline; local execution and evidence updated, with the production release gate still blocked by the open V1/D1/V2 items.
 
 ## Intent and constraints
 

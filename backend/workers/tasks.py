@@ -27,6 +27,29 @@ def run_crystal_training_task(
     run_async_in_sync_context(execute())
 
 
+@celery_app.task(name="backend.workers.tasks.run_crystal_evaluation_task")
+def run_crystal_evaluation_task(
+    *,
+    model_version_id: str,
+    link_payload: dict,
+    inputs: dict,
+    policy_payload: dict | None = None,
+    evidence_kind: str = "held_out_evaluation",
+) -> dict:
+    """Run one artifact-linked evaluation and persist its promotion evidence."""
+    from backend.workers.crystal.evaluation import (  # noqa: PLC0415
+        execute_and_persist_evaluation_job,
+    )
+
+    return execute_and_persist_evaluation_job(
+        model_version_id=model_version_id,
+        link_payload=link_payload,
+        inputs=inputs,
+        policy_payload=policy_payload,
+        evidence_kind=evidence_kind,
+    )
+
+
 @celery_app.task(name="backend.workers.tasks.recover_crystal_inspections_task")
 def recover_crystal_inspections_task(*, limit: int = 100) -> int:
     from backend.workers.crystal.batch_inference import recover_inspections_sync  # noqa: PLC0415

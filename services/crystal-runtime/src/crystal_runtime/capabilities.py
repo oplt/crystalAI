@@ -84,6 +84,39 @@ def probe_onnx() -> EngineCapability:
     )
 
 
+def probe_ffmpeg(executable: str = "ffmpeg") -> EngineCapability:
+    """Probe the bounded decoder used by confined RTSP acquisition."""
+    resolved = _resolve_executable(executable)
+    if resolved is None:
+        return EngineCapability(
+            name="ffmpeg",
+            available=False,
+            reason=(f"RTSP decoder unavailable: FFmpeg executable '{executable}' was not found."),
+        )
+    try:
+        version_run = _run_probe([resolved, "-hide_banner", "-version"], 5.0)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return EngineCapability(
+            name="ffmpeg",
+            available=False,
+            reason=f"RTSP decoder unavailable: could not execute FFmpeg '{executable}': {exc}",
+        )
+    if version_run.returncode != 0:
+        detail = (version_run.stderr or "").strip()[:200]
+        reason = "RTSP decoder unavailable: FFmpeg version query failed."
+        if detail:
+            reason = f"{reason} {detail}"
+        return EngineCapability(name="ffmpeg", available=False, reason=reason)
+    lines = (version_run.stdout or "").strip().splitlines()
+    if not lines or not lines[0].strip():
+        return EngineCapability(
+            name="ffmpeg",
+            available=False,
+            reason="RTSP decoder unavailable: FFmpeg returned no decoder version.",
+        )
+    return EngineCapability(name="ffmpeg", available=True, version=lines[0].strip()[:256])
+
+
 def _run_probe(command: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         command,
@@ -231,6 +264,7 @@ def probe_runtime(
     engines = {
         "onnx": probe_onnx(),
         "ocr": probe_ocr(ocr_settings),
+        "ffmpeg": probe_ffmpeg(selected.rtsp_decoder_path),
     }
     storage = probe_storage(selected) if include_storage else {}
     unavailable = [
@@ -255,6 +289,7 @@ __all__ = [
     "RuntimeCapabilities",
     "StorageCapability",
     "prepare_runtime_directories",
+    "probe_ffmpeg",
     "probe_ocr",
     "probe_onnx",
     "probe_runtime",
