@@ -221,6 +221,33 @@ class IndustrialRepository:
         )
         return list((await self.db.execute(stmt)).scalars().all())
 
+    async def list_pending_deliveries_with_triggers(
+        self, integration_id: str, *, limit: int = PENDING_DELIVERY_LIMIT
+    ) -> list[tuple[CrystalIndustrialDelivery, CrystalIndustrialTrigger]]:
+        stmt = (
+            workspace_select(CrystalIndustrialDelivery)
+            .add_columns(CrystalIndustrialTrigger)
+            .join(
+                CrystalIndustrialTrigger,
+                CrystalIndustrialTrigger.id == CrystalIndustrialDelivery.trigger_id,
+            )
+            .where(
+                CrystalIndustrialTrigger.workspace_id == CrystalIndustrialDelivery.workspace_id,
+                CrystalIndustrialTrigger.integration_id == integration_id,
+                CrystalIndustrialDelivery.status == IndustrialDeliveryStatus.PENDING.value,
+                CrystalIndustrialDelivery.payload_json["status"]
+                .as_string()
+                .in_(("completed", "failed")),
+                or_(
+                    CrystalIndustrialDelivery.next_attempt_at.is_(None),
+                    CrystalIndustrialDelivery.next_attempt_at <= datetime.now(UTC),
+                ),
+            )
+            .order_by(CrystalIndustrialDelivery.created_at.asc())
+            .limit(max(1, min(limit, PENDING_DELIVERY_LIMIT)))
+        )
+        return [(delivery, trigger) for delivery, trigger in (await self.db.execute(stmt)).all()]
+
     async def claim_replay_deliveries(
         self, integration_id: str, *, limit: int = PENDING_DELIVERY_LIMIT
     ) -> list[CrystalIndustrialDelivery]:

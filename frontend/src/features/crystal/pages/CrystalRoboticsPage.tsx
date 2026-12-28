@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, Play, XCircle } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { crystalApi, type CrystalRoboticsJob } from "@/api/crystal";
 import { LoadingState } from "@/components/Feedback";
 import { PageHeader, PageShell, Stack } from "@/components/PageLayout";
@@ -86,6 +86,7 @@ function RoboticsJobCard({
     );
 }
 
+// eslint-disable-next-line complexity -- this page composes independent form, query, and job states
 export default function CrystalRoboticsPage() {
     const queryClient = useQueryClient();
     const [configurationId, setConfigurationId] = useState("");
@@ -95,23 +96,17 @@ export default function CrystalRoboticsPage() {
         queryKey: ["crystal", "robotics", "configurations"],
         queryFn: ({ signal }) => crystalApi.listRoboticsConfigurations(signal),
     });
+    const selectedConfigurationId = configurationId || configurations.data?.[0]?.id || "";
     const jobs = useQuery({
         queryKey: ["crystal", "robotics", "jobs"],
         queryFn: ({ signal }) => crystalApi.listRoboticsJobs(signal),
-        refetchInterval: (query) =>
-            query.state.data?.some(isActive) ? 2000 : false,
+        refetchInterval: (query) => (query.state.data?.some(isActive) ? 2000 : false),
     });
-    useEffect(() => {
-        if (!configurationId && configurations.data?.[0]) {
-            setConfigurationId(configurations.data[0].id);
-        }
-    }, [configurationId, configurations.data]);
-    const invalidateJobs = async () =>
-        queryClient.invalidateQueries({ queryKey: ["crystal", "robotics", "jobs"] });
+    const invalidateJobs = async () => queryClient.invalidateQueries({ queryKey: ["crystal", "robotics", "jobs"] });
     const createJob = useMutation({
         mutationFn: () =>
             crystalApi.createRoboticsJob({
-                configuration_id: configurationId,
+                configuration_id: selectedConfigurationId,
                 task: "simulation_pick",
                 simulation_frame_id: `pick-${crypto.randomUUID()}`,
                 object_label: TARGET_LABEL,
@@ -141,10 +136,10 @@ export default function CrystalRoboticsPage() {
                     icon={<Bot aria-hidden="true" />}
                 />
                 <Alert variant="warning" role="note" className="rounded-lg p-4">
-                    Simulation-only workflow. This software is not a certified safety controller and does not
-                    authorize physical robot commands. A compatible Panda MoveIt/ros2_control stack, Gazebo
-                    Harmonic scene, calibrated camera, and target-keypoint detector must already be running
-                    under the isolated <code>/simulation/</code> namespace.
+                    Simulation-only workflow. This software is not a certified safety controller and does not authorize
+                    physical robot commands. A compatible Panda MoveIt/ros2_control stack, Gazebo Harmonic scene,
+                    calibrated camera, and target-keypoint detector must already be running under the isolated{" "}
+                    <code>/simulation/</code> namespace.
                 </Alert>
                 <QueryBoundary
                     isLoading={configurations.isLoading || jobs.isLoading}
@@ -167,7 +162,7 @@ export default function CrystalRoboticsPage() {
                                     <Label htmlFor="robotics-configuration">Approved calibration configuration</Label>
                                     <NativeSelect
                                         id="robotics-configuration"
-                                        value={configurationId}
+                                        value={selectedConfigurationId}
                                         onChange={(event) => setConfigurationId(event.target.value)}
                                         required
                                     >
@@ -207,7 +202,7 @@ export default function CrystalRoboticsPage() {
                                         type="submit"
                                         disabled={
                                             createJob.isPending ||
-                                            !configurationId ||
+                                            !selectedConfigurationId ||
                                             !Number.isInteger(Number(seed)) ||
                                             Number(seed) < 0 ||
                                             Number(seed) > 4_294_967_295 ||
@@ -223,8 +218,8 @@ export default function CrystalRoboticsPage() {
                             </form>
                         ) : (
                             <p className="text-sm text-muted-foreground">
-                                No approved robotics calibration configuration is available. Create one from an
-                                approved camera calibration before submitting simulation jobs.
+                                No approved robotics calibration configuration is available. Create one from an approved
+                                camera calibration before submitting simulation jobs.
                             </p>
                         )}
                         {createJob.isError && (

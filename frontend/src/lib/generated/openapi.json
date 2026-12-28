@@ -3779,6 +3779,32 @@
       },
       "IndustrialDeliveryResponse": {
         "properties": {
+          "ack_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ack Reason"
+          },
+          "ack_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manual",
+                  "downstream"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ack Source"
+          },
           "acknowledged_at": {
             "anyOf": [
               {
@@ -3790,6 +3816,17 @@
               }
             ],
             "title": "Acknowledged At"
+          },
+          "acknowledged_by_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledged By Id"
           },
           "attempt_count": {
             "title": "Attempt Count",
@@ -4246,6 +4283,21 @@
           }
         },
         "title": "IndustrialIntegrationUpdate",
+        "type": "object"
+      },
+      "IndustrialManualAckRequest": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "IndustrialManualAckRequest",
         "type": "object"
       },
       "IndustrialPendingDelivery": {
@@ -16358,6 +16410,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/IndustrialManualAckRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

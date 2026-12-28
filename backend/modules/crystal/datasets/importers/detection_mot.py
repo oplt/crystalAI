@@ -15,6 +15,9 @@ from backend.modules.crystal.datasets.importers.contracts import (
 )
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
+MOT_MIN_FIELDS = 6
+MOT_CLASS_ID_INDEX = 7
+MOT_VISIBILITY_INDEX = 8
 
 
 def _read_seq_dimensions(seq_dir: Path) -> tuple[int, int]:
@@ -42,15 +45,23 @@ def _parse_mot_gt(
         if not line:
             continue
         parts = [p.strip() for p in line.split(",")]
-        if len(parts) < 6:
+        if len(parts) < MOT_MIN_FIELDS:
             warnings.append(f"Skipping malformed MOT line {line_no} in {gt_path.name}")
             continue
         frame_idx = int(parts[0])
         track_id = int(parts[1])
         left, top, box_w, box_h = (float(parts[i]) for i in range(2, 6))
-        class_id = int(parts[7]) - 1 if len(parts) > 7 and parts[7] else 0
+        class_id = (
+            int(parts[MOT_CLASS_ID_INDEX]) - 1
+            if len(parts) > MOT_CLASS_ID_INDEX and parts[MOT_CLASS_ID_INDEX]
+            else 0
+        )
         class_id = max(0, class_id)
-        visibility = float(parts[8]) if len(parts) > 8 and parts[8] else 1.0
+        visibility = (
+            float(parts[MOT_VISIBILITY_INDEX])
+            if len(parts) > MOT_VISIBILITY_INDEX and parts[MOT_VISIBILITY_INDEX]
+            else 1.0
+        )
         if box_w <= 0 or box_h <= 0:
             raise ValueError(f"Non-positive MOT box dimensions at line {line_no} in {gt_path}.")
         cx = (left + box_w / 2.0) / width
@@ -131,7 +142,9 @@ def import_detection_mot_dataset(  # noqa: PLR0913
                     annotation_format="mot",
                     sequence_key=seq_name,
                     split="test" if is_holdout else "train",
-                    split_provenance="source_test_holdout" if is_holdout else "sequence_group_split",
+                    split_provenance="source_test_holdout"
+                    if is_holdout
+                    else "sequence_group_split",
                     annotations=annotations,
                     metadata={"frame_index": frame_idx, "width": width, "height": height},
                     held_out_benchmark=is_holdout,

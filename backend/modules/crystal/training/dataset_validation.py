@@ -36,7 +36,9 @@ def _validate_classes(classes: list) -> set[int]:
     return set(ids)
 
 
-def _validate_items(items: list, class_ids: set[int], *, expected_format: str = "yolo") -> None:
+def _validate_items(  # noqa: C901 - cross-partition invariants are checked in one pass
+    items: list, class_ids: set[int], *, expected_format: str = "yolo"
+) -> None:
     groups: dict[str, str] = {}
     checksums: dict[str, str] = {}
     counts = dict.fromkeys(("train", "validation", "test"), 0)
@@ -99,7 +101,9 @@ def _validate_box_annotation(
     class_id = annotation.get("class_id")
     if type(class_id) is not int or class_id not in class_ids:
         raise ValueError("Dataset annotation references an unknown class.")
-    if require_track and (type(annotation.get("track_id")) is not int or annotation["track_id"] < 0):
+    if require_track and (
+        type(annotation.get("track_id")) is not int or annotation["track_id"] < 0
+    ):
         raise ValueError("MOT annotation requires a non-negative integer track_id.")
     values = [annotation.get(key) for key in ("x", "y", "width", "height")]
     if any(type(value) not in (int, float) or not math.isfinite(value) for value in values):

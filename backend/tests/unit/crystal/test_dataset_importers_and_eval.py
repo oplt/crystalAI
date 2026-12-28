@@ -180,9 +180,7 @@ def test_validation_rejects_cross_split_leakage_and_held_out_test_in_train() -> 
 def test_per_task_evaluation_metrics_and_operational_rates() -> None:
     det = compute_detection_metrics(
         gt_boxes=[{"class_id": 0, "x": 0.5, "y": 0.5, "width": 0.2, "height": 0.2}],
-        pred_boxes=[
-            {"class_id": 0, "x": 0.5, "y": 0.5, "width": 0.2, "height": 0.2, "score": 0.9}
-        ],
+        pred_boxes=[{"class_id": 0, "x": 0.5, "y": 0.5, "width": 0.2, "height": 0.2, "score": 0.9}],
     )
     assert det.ap50 == pytest.approx(1.0)
     assert det.recall == pytest.approx(1.0)
@@ -259,9 +257,7 @@ def test_reproducible_evaluation_and_promotion_policy() -> None:
     assert evaluate_promotion_policy(None, policy).approved is False
     assert evaluate_promotion_policy(first, policy).approved is True
 
-    fixture_report = run_evaluation(
-        link=link, inputs=inputs, evidence_kind="software_test_fixture"
-    )
+    fixture_report = run_evaluation(link=link, inputs=inputs, evidence_kind="software_test_fixture")
     assert evaluate_promotion_policy(fixture_report, policy).approved is False
 
     worker_out = execute_evaluation_job(

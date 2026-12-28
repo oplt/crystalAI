@@ -79,6 +79,71 @@ The benchmark checks decisions, detections and provider lineage before reporting
 cold and warm p50/p95/p99, queueing and throughput at equal offered load. Use a
 representative model, images and target hardware before making deployment claims.
 
+For mixed models and image sizes, pass a workload manifest instead of the legacy
+single-artifact flags. Paths are resolved relative to the manifest; `metadata`
+may be an inline object or a JSON file, and optional `sha256` values are verified:
+
+```json
+{
+  "models": [
+    {
+      "path": "models/a.onnx",
+      "metadata": "models/a.json",
+      "model_id": "a",
+      "model_version": "v1",
+      "model_version_id": "a-v1"
+    }
+  ],
+  "images": [{"path": "images/small.png"}, {"path": "images/large.png"}],
+  "rules": []
+}
+```
+
+Repeat image entries to express their intended distribution. Run independent
+fixed-rate repetitions and optional model churn with:
+
+```bash
+services/crystal-runtime/.venv/bin/python services/crystal-runtime/benchmarks/compare_cpu.py \
+  --workload /path/to/workload.json \
+  --cold-count 20 --count 100 --repetitions 3 --churn-every 5 \
+  --rate 10 --concurrency 2 --timeout 30 --output /tmp/crystal-rollout.json
+```
+
+Each entry in `runs` contains latency p50/p95/p99, throughput, client queue
+depth, successful/error/timeout counts and rates, per-run RSS/CPU samples,
+model-churn identity counts, and parity results. Deadlines include client
+queueing and all IPC operations. Parity requires complete model/runtime lineage,
+decisions, individual rule outcomes, and detections; matching failures do not
+count as parity. Latency percentiles include unsuccessful terminal outcomes;
+inference-only percentiles use successful responses only. RSS peak values are
+sampled within each repetition rather than inherited from lifetime `rusage`
+high-water marks. The latency boundary is client admission to the runtime call's
+terminal response. It does **not** include backend object storage, durable queue
+wait, or persisted terminal result, and small fixture runs are not deployment
+acceptance evidence. The report never enables persistent mode or promotes a
+deployment.
+
+The persistent fault/parity cohort covers process death, overload, deadlines,
+late/stale attempts, and CLI parity:
+
+```bash
+services/crystal-runtime/.venv/bin/python -m pytest -q \
+  services/crystal-runtime/tests/test_persistent_server.py \
+  services/crystal-runtime/tests/test_persistent_parity.py
+```
+
+Run the benchmark regression cohort with:
+
+```bash
+services/crystal-runtime/.venv/bin/python -m pytest -q \
+  services/crystal-runtime/tests/test_compare_cpu.py \
+  services/crystal-runtime/tests/test_compare_cpu_workload.py \
+  services/crystal-runtime/tests/test_compare_cpu_review.py
+```
+
+Real workload and isolated staging validation remain separate release gates; see
+`backend/modules/crystal/inspections/PERSISTENT_RUNTIME_DESIGN.md`.
+
 Run a supported ONNX detector on CPU (the default execution profile):
 
 ```bash

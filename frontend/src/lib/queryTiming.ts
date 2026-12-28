@@ -12,6 +12,7 @@ export const QUERY_STALE_TIMES = {
     /** Projects list/detail — moderate freshness */
     projects: 30_000,
     crystalOverview: 30_000,
+    crystalEvidence: 60_000,
     calendar: 60_000,
     agentRuns: 30_000,
     aiOverview: 60_000,
@@ -25,6 +26,7 @@ export const QUERY_STALE_TIMES = {
 
 export const NOTIFICATIONS_REFETCH_INTERVAL_MS = 60_000;
 export const QUERY_GC_TIME_MS = 10 * 60_000;
+export const CRYSTAL_EVIDENCE_GC_TIME_MS = 2 * 60_000;
 
 export function jobPollInterval(elapsedMs: number): number {
     if (elapsedMs < 10_000) return 2_000;

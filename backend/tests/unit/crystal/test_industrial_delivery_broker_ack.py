@@ -12,6 +12,7 @@ from backend.modules.crystal.integrations.models import (
     CrystalIndustrialIntegration,
     CrystalIndustrialTrigger,
 )
+from backend.modules.crystal.integrations.repository import IndustrialRepository
 from fastapi import HTTPException
 
 
@@ -84,13 +85,14 @@ class _FakeRepo:
         assert station_id == "station" and protocol == "mqtt"
         return self.integration
 
-    async def get_delivery(self, delivery_id, *, for_update=False):
+    async def get_delivery(self, delivery_id, *, for_update=False):  # noqa: ARG002
         return self.delivery if delivery_id == self.delivery.id else None
 
     async def get_trigger(self, trigger_id):
         return self.trigger if trigger_id == self.trigger.id else None
 
     async def find_delivery_by_key(self, *, integration_id, sequence_id, for_update=False):
+        assert for_update is True
         if integration_id != self.integration.id:
             return None
         payload_sequence = (self.delivery.payload_json or {}).get("sequence_id")
@@ -100,12 +102,16 @@ class _FakeRepo:
             return self.delivery
         return None
 
-    async def find_sequence_trigger(self, *, integration_id, sequence_id):
+    async def find_sequence_trigger(self, *, integration_id, sequence_id):  # noqa: ARG002
         return self.trigger if sequence_id == self.trigger.sequence_id else None
 
     async def list_pending_deliveries(self, integration_id, *, limit=100):
         self.pending_calls.append((integration_id, limit))
         return [self.delivery]
+
+    async def list_pending_deliveries_with_triggers(self, integration_id, *, limit=100):
+        self.pending_calls.append((integration_id, limit))
+        return [(self.delivery, self.trigger)]
 
 
 def _db():
@@ -204,6 +210,88 @@ async def test_downstream_ack_requires_matching_delivered_sequence(monkeypatch):
     )
     assert acknowledged.status == "acknowledged"
     assert acknowledged.acknowledged_at is not None
+    assert acknowledged.ack_source == "downstream"
+    assert acknowledged.acknowledged_by_id is None
+    assert acknowledged.ack_reason is None
+
+
+@pytest.mark.asyncio
+async def test_manual_ack_records_actor_reason_source_and_audit_event(monkeypatch):
+    integration = _integration()
+    trigger = _trigger()
+    delivery = _delivery(
+        status="delivered",
+        delivered_at=datetime.now(UTC),
+        broker_acked_at=datetime.now(UTC),
+    )
+    repo = _FakeRepo(integration=integration, trigger=trigger, delivery=delivery)
+    repo.get_integration = AsyncMock(return_value=integration)
+    audit_log = AsyncMock()
+    monkeypatch.setattr(service, "IndustrialRepository", lambda _db: repo)
+    monkeypatch.setattr(service, "authorize_crystal_operator", AsyncMock())
+    monkeypatch.setattr(service, "AuditRepository", lambda _db: SimpleNamespace(log=audit_log))
+    db = _db()
+
+    with pytest.raises(HTTPException) as blank_error:
+        await service.acknowledge_delivery(
+            db, user_id="operator-1", delivery_id="delivery", reason="   "
+        )
+    assert blank_error.value.status_code == 422
+    assert delivery.status == "delivered"
+
+    acknowledged = await service.acknowledge_delivery(
+        db,
+        user_id="operator-1",
+        delivery_id="delivery",
+        reason="PLC confirmed receipt on HMI",
+    )
+    assert acknowledged.status == "acknowledged"
+    assert acknowledged.ack_source == "manual"
+    assert acknowledged.acknowledged_by_id == "operator-1"
+    assert acknowledged.ack_reason == "PLC confirmed receipt on HMI"
+    audit_log.assert_awaited_once_with(
+        "crystal.delivery.manually_acknowledged",
+        user_id="operator-1",
+        resource_type="crystal_industrial_delivery",
+        resource_id="delivery",
+        metadata={"reason": "PLC confirmed receipt on HMI", "integration_id": "integration"},
+    )
+
+    repeat = await service.acknowledge_delivery(
+        db,
+        user_id="operator-2",
+        delivery_id="delivery",
+        reason="Different reason",
+    )
+    assert repeat.ack_source == "manual"
+    assert repeat.acknowledged_by_id == "operator-1"
+    assert repeat.ack_reason == "PLC confirmed receipt on HMI"
+
+
+@pytest.mark.asyncio
+async def test_manual_ack_legacy_omitted_reason_still_marks_manual(monkeypatch):
+    integration = _integration()
+    trigger = _trigger()
+    delivery = _delivery(
+        status="delivered",
+        delivered_at=datetime.now(UTC),
+        broker_acked_at=datetime.now(UTC),
+    )
+    repo = _FakeRepo(integration=integration, trigger=trigger, delivery=delivery)
+    repo.get_integration = AsyncMock(return_value=integration)
+    audit_log = AsyncMock()
+    monkeypatch.setattr(service, "IndustrialRepository", lambda _db: repo)
+    monkeypatch.setattr(service, "authorize_crystal_operator", AsyncMock())
+    monkeypatch.setattr(service, "AuditRepository", lambda _db: SimpleNamespace(log=audit_log))
+    db = _db()
+
+    acknowledged = await service.acknowledge_delivery(
+        db, user_id="operator-1", delivery_id="delivery", reason=None
+    )
+    assert acknowledged.ack_source == "manual"
+    assert acknowledged.acknowledged_by_id == "operator-1"
+    assert acknowledged.ack_reason == "Legacy client did not supply a reason."
+    audit_log.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -223,6 +311,46 @@ async def test_pending_deliveries_expose_durable_payload_and_topic(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("count", [0, 1, 100])
+async def test_runtime_pending_deliveries_avoids_per_delivery_trigger_queries(monkeypatch, count):
+    integration = _integration()
+    rows = [
+        (
+            _delivery(id=f"d-{i}", trigger_id=f"t-{i}", delivery_key=f"k-{i}"),
+            _trigger(id=f"t-{i}", sequence_id=f"seq-{i}"),
+        )
+        for i in range(count)
+    ]
+    executed_statements = []
+
+    class _FakeResult:
+        def all(self):
+            return rows
+
+    class _FakeDb:
+        async def execute(self, stmt):
+            executed_statements.append(stmt)
+            return _FakeResult()
+
+    repo = IndustrialRepository(_FakeDb())
+    repo.find_station_integration = AsyncMock(return_value=integration)
+    repo.get_trigger = AsyncMock(side_effect=AssertionError("per-delivery query must not run"))
+    monkeypatch.setattr(service, "IndustrialRepository", lambda _db: repo)
+
+    items = await service.runtime_pending_deliveries(_db(), station_id="station", limit=100)
+    assert len(items) == count
+    assert len(executed_statements) == 1
+    repo.get_trigger.assert_not_called()
+    compiled_sql = str(executed_statements[0]).lower()
+    assert "join crystal_industrial_triggers" in compiled_sql
+    assert (
+        "crystal_industrial_triggers.workspace_id = crystal_industrial_deliveries.workspace_id"
+        in compiled_sql
+    )
+    assert "order by crystal_industrial_deliveries.created_at asc" in compiled_sql
+
+
+@pytest.mark.asyncio
 async def test_publish_pending_results_separates_broker_and_downstream_ack():
     integration = _integration()
     trigger = _trigger()
@@ -231,7 +359,7 @@ async def test_publish_pending_results_separates_broker_and_downstream_ack():
     db = _db()
 
     class FailingPublisher:
-        def publish_result(self, *, topic, qos, payload):
+        def publish_result(self, *, topic, qos, payload):  # noqa: ARG002
             raise TimeoutError("broker unavailable before publish")
 
     published = await delivery_state.publish_pending_results(

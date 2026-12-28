@@ -1,6 +1,6 @@
 # Persistent inspection runtime: measurement and design
 
-Status: local persistent IPC and strict CPU/GPU provider profiles are implemented behind an off-by-default backend setting. The one-shot CLI remains the rollback path and executes staged recipes. Local CPU fixture reports at 3 and 10 offered requests/s are in `services/crystal-runtime/benchmarks/results/`; they are not production performance claims. Deployment supervision, representative workload validation and real GPU release gates remain open.
+Status: local persistent IPC and strict CPU/GPU provider profiles are implemented behind an off-by-default backend setting. The one-shot CLI remains the rollback path and executes staged recipes. Local CPU fixture reports at 3 and 10 offered requests/s are in `services/crystal-runtime/benchmarks/results/`; they are not production performance claims. The benchmark now supports manifest-driven mixed workloads, independent repetitions, model churn, failure accounting and RSS/CPU sampling. Deployment supervision, representative workload validation, backend terminal-latency measurement and real GPU release gates remain open.
 
 ## Current execution and measurement gap
 
@@ -9,6 +9,25 @@ Status: local persistent IPC and strict CPU/GPU provider profiles are implemente
 There is no approved production model, representative image distribution, arrival pattern or concurrency target specified. A checked in synthetic ONNX fixture has local cold/warm p50/p95/p99 and throughput measurements on an Intel i9-11900K, recorded with the offered load and runtime version in the benchmark report. Its relevance to deployment is unknown. Do not treat this fixture or host as a production baseline.
 
 The requested deployment starts with Intel CPU and may use a remote GPU in Google Colab or Kaggle. Confirm whether the visible host is the target machine. The local runtime now has explicit CPU and CUDA profiles; remote notebook execution remains a proposal. Notebook GPU availability, session duration, networking and package compatibility must be verified for the particular account and session before benchmarking. No representative workload or remote GPU is connected yet.
+
+## Local validation harness
+
+`services/crystal-runtime/benchmarks/compare_cpu.py` accepts either the original
+single-model flags or a JSON workload manifest containing multiple models and
+images. It uses the same deterministic request schedule for CLI and IPC, verifies
+artifact checksums, supports independent repetitions and explicit model churn,
+and records successful/error/timeout outcomes, client queue depth, throughput,
+parity mismatches, and process RSS/CPU samples. Failed requests remain in the
+terminal-latency distributions; matching failures do not count as output parity.
+
+This is a runtime-call benchmark only. Its latency starts at client admission and
+ends at the runtime response, so it does not satisfy the required
+request-acceptance-to-persisted-terminal measurement. It also does not exercise
+normal backend workers, object storage, durable result commits, supervision, or
+staged recipes. Those remain blocked release evidence, not inferred pass results.
+The benchmark never changes `CRYSTAL_PERSISTENT_RUNTIME_ENABLED` or performs a
+rollout. Staged recipes continue through the one-shot CLI until a separate IPC
+stage contract and validation pass exist.
 
 ## Baseline before implementation
 

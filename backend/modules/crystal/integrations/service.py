@@ -427,6 +427,17 @@ async def update_integration(
     await authorize_crystal_operator(db, user_id, editor=True)
     entity = await get_integration(db, user_id=user_id, integration_id=integration_id)
     await require_station(db, changes.get("station_id"))
+    connection_fields = {
+        "station_id",
+        "endpoint",
+        "node_mappings",
+        "handshake",
+        "credentials",
+        "certificate_pem",
+    }
+    connection_changed = any(
+        key in connection_fields and value is not None for key, value in changes.items()
+    )
     cipher = IntegrationSecretCipher()
     for key, value in changes.items():
         if value is None:
@@ -455,6 +466,24 @@ async def update_integration(
         )
         if not result.configuration_valid:
             raise HTTPException(status_code=422, detail=result.message)
+        if connection_changed:
+            capability = dict(entity.capability_json or {})
+            capability.update(
+                {
+                    "protocol": "mqtt",
+                    "live_connection_supported": True,
+                    "connected": False,
+                    "heartbeat": False,
+                    "reported_by": "configuration_test",
+                    "detail": result.message,
+                    "failure_detail": None,
+                }
+            )
+            entity.capability_json = capability
+            entity.status = IndustrialConnectionStatus.CONFIG_VALID.value
+            entity.last_heartbeat_at = None
+            entity.last_report_at = None
+            entity.last_error = None
     await db.flush()
     await AuditRepository(db).log(
         "crystal.integration.updated",
@@ -494,9 +523,7 @@ async def test_integration(
             credentials=credentials,
             certificate_pem=entity.certificate_pem,
         )
-    observed = delivery_state.capability_is_recent(entity) and (
-        bool((entity.capability_json or {}).get("connected"))
-    )
+    observed = result.configuration_valid and delivery_state.has_recent_connector_report(entity)
     entity.last_tested_at = datetime.now(UTC)
     if entity.protocol == "mqtt":
         capability = dict(entity.capability_json or {})
@@ -505,8 +532,10 @@ async def test_integration(
                 "protocol": "mqtt",
                 "live_connection_supported": True,
                 "connected": observed,
-                "reported_by": "configuration_test",
+                "heartbeat": bool(capability.get("heartbeat")) if observed else False,
+                "reported_by": "runtime_connector" if observed else "configuration_test",
                 "detail": result.message,
+                "failure_detail": None if result.configuration_valid else result.message,
             }
         )
         entity.capability_json = capability
@@ -520,7 +549,9 @@ async def test_integration(
         entity.last_heartbeat_at = entity.last_heartbeat_at if observed else None
         entity.last_error = (
             None
-            if observed or not result.configuration_valid
+            if observed
+            else result.message
+            if not result.configuration_valid
             else capability.get("failure_detail") or entity.last_error
         )
     else:
@@ -575,23 +606,15 @@ async def heartbeat(
         )
     if entity.protocol == "mqtt":
         if not (
-            delivery_state.capability_is_recent(entity)
-            and bool((entity.capability_json or {}).get("connected"))
+            delivery_state.has_recent_connector_report(entity)
+            and (entity.capability_json or {}).get("heartbeat") is True
         ):
             raise HTTPException(
                 status_code=409,
                 detail="MQTT heartbeat has not been observed by the runtime connector.",
             )
-        entity.last_heartbeat_at = datetime.now(UTC)
-        await db.commit()
-        await db.refresh(entity)
         return entity
-    if entity.status != IndustrialConnectionStatus.ERROR.value:
-        entity.status = IndustrialConnectionStatus.CONNECTED.value
-    entity.last_heartbeat_at = datetime.now(UTC)
-    await db.commit()
-    await db.refresh(entity)
-    return entity
+    return await test_integration(db, user_id=user_id, integration_id=integration_id)
 
 
 async def trigger_inspection(  # noqa: PLR0913
@@ -698,7 +721,7 @@ async def trigger_inspection(  # noqa: PLR0913
 
 
 async def acknowledge_delivery(
-    db: AsyncSession, *, user_id: str, delivery_id: str
+    db: AsyncSession, *, user_id: str, delivery_id: str, reason: str | None = None
 ) -> CrystalIndustrialDelivery:
     await authorize_crystal_operator(db, user_id, editor=True)
     repo = _repo(db)
@@ -715,11 +738,26 @@ async def acknowledge_delivery(
         return delivery
     if delivery.status != IndustrialDeliveryStatus.DELIVERED.value:
         raise HTTPException(status_code=409, detail="Delivery has not been sent.")
+    resolved_reason = (
+        (reason or "").strip() if reason is not None else "Legacy client did not supply a reason."
+    )
+    if not resolved_reason:
+        raise HTTPException(status_code=422, detail="A manual acknowledgement reason is required.")
     moment = datetime.now(UTC)
     delivery.status = IndustrialDeliveryStatus.ACKNOWLEDGED.value
     delivery.acknowledged_at = moment
+    delivery.ack_source = "manual"
+    delivery.acknowledged_by_id = user_id
+    delivery.ack_reason = resolved_reason
     delivery_state.observe_durable_ack(
-        delivery, ack_type="downstream", protocol=integration.protocol, moment=moment
+        delivery, ack_type="manual", protocol=integration.protocol, moment=moment
+    )
+    await AuditRepository(db).log(
+        "crystal.delivery.manually_acknowledged",
+        user_id=user_id,
+        resource_type="crystal_industrial_delivery",
+        resource_id=delivery.id,
+        metadata={"reason": resolved_reason, "integration_id": integration.id},
     )
     await db.commit()
     await db.refresh(delivery)
@@ -806,6 +844,9 @@ async def record_inspection_result(
     delivery.broker_acked_at = None
     delivery.broker_message_id = None
     delivery.acknowledged_at = None
+    delivery.ack_source = None
+    delivery.acknowledged_by_id = None
+    delivery.ack_reason = None
     await db.flush()
 
 
@@ -918,16 +959,13 @@ async def runtime_pending_deliveries(
 ) -> list[IndustrialPendingDelivery]:
     repo = _repo(db)
     integration = await _station_integration(db, repo, station_id=station_id, protocol="mqtt")
-    deliveries = await repo.list_pending_deliveries(
+    rows = await repo.list_pending_deliveries_with_triggers(
         integration.id, limit=max(1, min(limit, RUNTIME_DELIVERY_LIMIT))
     )
     mappings = dict(integration.node_mappings_json or {})
     result_topic = mappings.get("result_topic", "")
     items: list[IndustrialPendingDelivery] = []
-    for delivery in deliveries:
-        trigger = await repo.get_trigger(delivery.trigger_id)
-        if trigger is None:
-            continue
+    for delivery, trigger in rows:
         payload = dict(delivery.payload_json or {})
         if payload.get("status") not in {"completed", "failed"}:
             continue
@@ -1033,7 +1071,6 @@ async def runtime_acknowledge(
     repo = _repo(db)
     integration = await _station_integration(db, repo, station_id=station_id, protocol="mqtt")
     delivery = await delivery_state.acknowledge_downstream(
-        db,
         repo,
         integration,
         sequence_id=payload.sequence_id,

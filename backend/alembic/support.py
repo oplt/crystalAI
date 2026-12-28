@@ -13,6 +13,8 @@ SUPPORTED_REVISIONS = frozenset(
         "b4e1c7a93f20",
         "c8f2a4d6b901",
         "d1c7f9a3b602",
+        "e3b7c9a1d502",
+        "f4a8d1c2e603",
     }
 )
 UNSUPPORTED_REVISIONS = frozenset(

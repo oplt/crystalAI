@@ -64,13 +64,34 @@ describe("CrystalRoboticsPage", () => {
 
         expect(await screen.findByText("Simulation robotics")).toBeInTheDocument();
         await waitFor(() => expect(api.listRoboticsJobs).toHaveBeenCalled());
-        expect(
-            await screen.findByText(/Target followed the gripper after lift/),
-        ).toBeInTheDocument();
+        expect(await screen.findByText(/Target followed the gripper after lift/)).toBeInTheDocument();
         expect(screen.getByText("23")).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
         await waitFor(() => expect(api.cancelRoboticsJob).toHaveBeenCalledWith("pick-job-1"));
+        queryClient.clear();
+    });
+
+    it("uses the first loaded calibration when no selection was made", async () => {
+        api.listRoboticsConfigurations.mockResolvedValue([
+            { id: "config-1", name: "Approved camera", camera_id: "camera-1" },
+        ]);
+        api.createRoboticsJob.mockResolvedValue(activeJob);
+        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(
+            <QueryClientProvider client={queryClient}>
+                <MemoryRouter initialEntries={["/crystal/robotics"]}>
+                    <CrystalRoboticsPage />
+                </MemoryRouter>
+            </QueryClientProvider>,
+        );
+
+        fireEvent.click(await screen.findByRole("button", { name: "Queue simulation pick" }));
+        await waitFor(() =>
+            expect(api.createRoboticsJob).toHaveBeenCalledWith(
+                expect.objectContaining({ configuration_id: "config-1" }),
+            ),
+        );
         queryClient.clear();
     });
 });

@@ -40,56 +40,50 @@ function RuleCountFields({ draft, index, disabled, onUpdate }: Omit<RuleRowProps
     const id = `crystal-rule-${index}`;
     return (
         <>
-        {draft.rule_type === "object_count" ? (
-            <Field data-invalid={draft.expected_count === "" || undefined}>
-                <FieldLabel htmlFor={`${id}-expected`}>Expected count</FieldLabel>
-                <Input
-                    id={`${id}-expected`}
-                    type="number"
-                    min="0"
-                    step="1"
-                    required
-                    value={draft.expected_count}
-                    disabled={disabled}
-                    onChange={(event) =>
-                        onUpdate(index, { expected_count: event.target.value })
-                    }
-                />
-            </Field>
-        ) : null}
-        {draft.rule_type === "max_defects" ? (
-            <Field data-invalid={draft.max_count === "" || undefined}>
-                <FieldLabel htmlFor={`${id}-maximum`}>Maximum count</FieldLabel>
-                <Input
-                    id={`${id}-maximum`}
-                    type="number"
-                    min="0"
-                    step="1"
-                    required
-                    value={draft.max_count}
-                    disabled={disabled}
-                    onChange={(event) =>
-                        onUpdate(index, { max_count: event.target.value })
-                    }
-                />
-            </Field>
-        ) : null}
-        {draft.rule_type === "anomaly_threshold" ? (
-            <Field>
-                <FieldLabel htmlFor={`${id}-anomaly`}>Maximum anomaly score</FieldLabel>
-                <Input
-                    id={`${id}-anomaly`}
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={draft.max_anomaly_score ?? ""}
-                    disabled={disabled}
-                    onChange={(event) =>
-                        onUpdate(index, { max_anomaly_score: event.target.value })
-                    }
-                />
-            </Field>
-        ) : null}
+            {draft.rule_type === "object_count" ? (
+                <Field data-invalid={draft.expected_count === "" || undefined}>
+                    <FieldLabel htmlFor={`${id}-expected`}>Expected count</FieldLabel>
+                    <Input
+                        id={`${id}-expected`}
+                        type="number"
+                        min="0"
+                        step="1"
+                        required
+                        value={draft.expected_count}
+                        disabled={disabled}
+                        onChange={(event) => onUpdate(index, { expected_count: event.target.value })}
+                    />
+                </Field>
+            ) : null}
+            {draft.rule_type === "max_defects" ? (
+                <Field data-invalid={draft.max_count === "" || undefined}>
+                    <FieldLabel htmlFor={`${id}-maximum`}>Maximum count</FieldLabel>
+                    <Input
+                        id={`${id}-maximum`}
+                        type="number"
+                        min="0"
+                        step="1"
+                        required
+                        value={draft.max_count}
+                        disabled={disabled}
+                        onChange={(event) => onUpdate(index, { max_count: event.target.value })}
+                    />
+                </Field>
+            ) : null}
+            {draft.rule_type === "anomaly_threshold" ? (
+                <Field>
+                    <FieldLabel htmlFor={`${id}-anomaly`}>Maximum anomaly score</FieldLabel>
+                    <Input
+                        id={`${id}-anomaly`}
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={draft.max_anomaly_score ?? ""}
+                        disabled={disabled}
+                        onChange={(event) => onUpdate(index, { max_anomaly_score: event.target.value })}
+                    />
+                </Field>
+            ) : null}
         </>
     );
 }
@@ -98,92 +92,79 @@ function RuleMeasurementFields({ draft, index, disabled, onUpdate }: Omit<RuleRo
     const id = `crystal-rule-${index}`;
     return (
         <>
-        {draft.rule_type === "mask_area_limit" ? (
-            <Field>
-                <FieldLabel htmlFor={`${id}-area`}>Maximum mask area (px)</FieldLabel>
-                <Input
-                    id={`${id}-area`}
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={draft.max_mask_area_px ?? ""}
-                    disabled={disabled}
-                    onChange={(event) =>
-                        onUpdate(index, { max_mask_area_px: event.target.value })
-                    }
-                />
-            </Field>
-        ) : null}
-        {draft.rule_type === "dimension_tolerance" ? (
-            <>
+            {draft.rule_type === "mask_area_limit" ? (
                 <Field>
-                    <FieldLabel htmlFor={`${id}-measurement`}>
-                        Measurement name
-                    </FieldLabel>
+                    <FieldLabel htmlFor={`${id}-area`}>Maximum mask area (px)</FieldLabel>
                     <Input
-                        id={`${id}-measurement`}
-                        value={draft.measurement_name ?? ""}
-                        disabled={disabled}
-                        onChange={(event) =>
-                            onUpdate(index, { measurement_name: event.target.value })
-                        }
-                    />
-                </Field>
-                <Field>
-                    <FieldLabel htmlFor={`${id}-nominal`}>Nominal</FieldLabel>
-                    <Input
-                        id={`${id}-nominal`}
-                        type="number"
-                        step="any"
-                        value={draft.nominal ?? ""}
-                        disabled={disabled}
-                        onChange={(event) =>
-                            onUpdate(index, { nominal: event.target.value })
-                        }
-                    />
-                </Field>
-                <Field>
-                    <FieldLabel htmlFor={`${id}-tolerance`}>Tolerance</FieldLabel>
-                    <Input
-                        id={`${id}-tolerance`}
+                        id={`${id}-area`}
                         type="number"
                         min="0"
-                        step="any"
-                        value={draft.tolerance ?? ""}
+                        step="1"
+                        value={draft.max_mask_area_px ?? ""}
                         disabled={disabled}
-                        onChange={(event) =>
-                            onUpdate(index, { tolerance: event.target.value })
-                        }
+                        onChange={(event) => onUpdate(index, { max_mask_area_px: event.target.value })}
                     />
                 </Field>
-            </>
-        ) : null}
-        {draft.rule_type === "text_validation" ? (
-            <>
-                <Field>
-                    <FieldLabel htmlFor={`${id}-text`}>Expected text</FieldLabel>
-                    <Input
-                        id={`${id}-text`}
-                        value={draft.expected_text ?? ""}
-                        disabled={disabled}
-                        onChange={(event) =>
-                            onUpdate(index, { expected_text: event.target.value })
-                        }
-                    />
-                </Field>
-                <Field>
-                    <FieldLabel htmlFor={`${id}-pattern`}>Or regex pattern</FieldLabel>
-                    <Input
-                        id={`${id}-pattern`}
-                        value={draft.text_pattern ?? ""}
-                        disabled={disabled}
-                        onChange={(event) =>
-                            onUpdate(index, { text_pattern: event.target.value })
-                        }
-                    />
-                </Field>
-            </>
-        ) : null}        </>
+            ) : null}
+            {draft.rule_type === "dimension_tolerance" ? (
+                <>
+                    <Field>
+                        <FieldLabel htmlFor={`${id}-measurement`}>Measurement name</FieldLabel>
+                        <Input
+                            id={`${id}-measurement`}
+                            value={draft.measurement_name ?? ""}
+                            disabled={disabled}
+                            onChange={(event) => onUpdate(index, { measurement_name: event.target.value })}
+                        />
+                    </Field>
+                    <Field>
+                        <FieldLabel htmlFor={`${id}-nominal`}>Nominal</FieldLabel>
+                        <Input
+                            id={`${id}-nominal`}
+                            type="number"
+                            step="any"
+                            value={draft.nominal ?? ""}
+                            disabled={disabled}
+                            onChange={(event) => onUpdate(index, { nominal: event.target.value })}
+                        />
+                    </Field>
+                    <Field>
+                        <FieldLabel htmlFor={`${id}-tolerance`}>Tolerance</FieldLabel>
+                        <Input
+                            id={`${id}-tolerance`}
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={draft.tolerance ?? ""}
+                            disabled={disabled}
+                            onChange={(event) => onUpdate(index, { tolerance: event.target.value })}
+                        />
+                    </Field>
+                </>
+            ) : null}
+            {draft.rule_type === "text_validation" ? (
+                <>
+                    <Field>
+                        <FieldLabel htmlFor={`${id}-text`}>Expected text</FieldLabel>
+                        <Input
+                            id={`${id}-text`}
+                            value={draft.expected_text ?? ""}
+                            disabled={disabled}
+                            onChange={(event) => onUpdate(index, { expected_text: event.target.value })}
+                        />
+                    </Field>
+                    <Field>
+                        <FieldLabel htmlFor={`${id}-pattern`}>Or regex pattern</FieldLabel>
+                        <Input
+                            id={`${id}-pattern`}
+                            value={draft.text_pattern ?? ""}
+                            disabled={disabled}
+                            onChange={(event) => onUpdate(index, { text_pattern: event.target.value })}
+                        />
+                    </Field>
+                </>
+            ) : null}{" "}
+        </>
     );
 }
 
@@ -237,9 +218,7 @@ function RuleRow({ draft, index, disabled, onUpdate, onRemove }: RuleRowProps) {
                                 step="0.01"
                                 value={draft.min_confidence}
                                 disabled={disabled}
-                                onChange={(event) =>
-                                    onUpdate(index, { min_confidence: event.target.value })
-                                }
+                                onChange={(event) => onUpdate(index, { min_confidence: event.target.value })}
                             />
                         </Field>
                     ) : null}
@@ -263,15 +242,7 @@ function RuleRow({ draft, index, disabled, onUpdate, onRemove }: RuleRowProps) {
                     </Field>
                 </FormGrid>
                 <ActionBar align="end">
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={disabled}
-                        onClick={() =>
-                            onRemove(index)
-                        }
-                    >
+                    <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => onRemove(index)}>
                         <Trash2 data-icon="inline-start" />
                         Remove rule
                     </Button>
@@ -300,7 +271,9 @@ export function InspectionRulesField({ drafts, onChange, disabled = false }: Ins
                             index={index}
                             disabled={disabled}
                             onUpdate={update}
-                            onRemove={(ruleIndex) => onChange(drafts.filter((_item, itemIndex) => itemIndex !== ruleIndex))}
+                            onRemove={(ruleIndex) =>
+                                onChange(drafts.filter((_item, itemIndex) => itemIndex !== ruleIndex))
+                            }
                         />
                     ))}
                     <ActionBar align="start">

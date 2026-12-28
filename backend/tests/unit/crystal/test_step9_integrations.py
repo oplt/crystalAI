@@ -9,7 +9,10 @@ from backend.modules.crystal.integrations.models import (
     CrystalIndustrialDelivery,
     CrystalIndustrialTrigger,
 )
-from backend.modules.crystal.integrations.schemas import IndustrialRuntimeTriggerRequest
+from backend.modules.crystal.integrations.schemas import (
+    IndustrialIntegrationResponse,
+    IndustrialRuntimeTriggerRequest,
+)
 from fastapi import HTTPException
 from pydantic import ValidationError
 
@@ -289,6 +292,7 @@ async def test_unreachable_server_never_connects(protocol, endpoint, mappings, m
     db = SimpleNamespace(flush=AsyncMock(), commit=AsyncMock(), refresh=AsyncMock())
     await service.test_integration(db, user_id="user", integration_id=entity.id)
     assert entity.status == "config_valid"
+
     assert entity.last_heartbeat_at is None
     assert entity.capability_json["live_connection_supported"] is (protocol == "mqtt")
     assert entity.capability_json["connected"] is False
@@ -356,7 +360,8 @@ async def test_mqtt_heartbeat_requires_recent_observed_connection(monkeypatch):
     db = SimpleNamespace(commit=AsyncMock(), refresh=AsyncMock())
     refreshed = await service.heartbeat(db, user_id="user", integration_id="integration")
     assert refreshed.status == "connected"
-    assert refreshed.last_heartbeat_at is not None
+    assert refreshed.last_heartbeat_at is None
+    db.commit.assert_not_awaited()
 
     entity.last_report_at = datetime.now(UTC) - timedelta(hours=1)
     entity.status = "config_valid"
@@ -364,6 +369,140 @@ async def test_mqtt_heartbeat_requires_recent_observed_connection(monkeypatch):
         await service.heartbeat(db, user_id="user", integration_id="integration")
     assert error.value.status_code == 409
     assert entity.status == "config_valid"
+
+    entity.last_report_at = datetime.now(UTC)
+    entity.capability_json["reported_by"] = "configuration_test"
+    with pytest.raises(HTTPException) as unobserved:
+        await service.heartbeat(db, user_id="user", integration_id="integration")
+    assert unobserved.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_mqtt_test_clears_connected_state_when_configuration_is_invalid(monkeypatch):
+    entity = _integration(
+        node_mappings_json={},
+        status="connected",
+        capability_json={
+            "protocol": "mqtt",
+            "reported_by": "runtime_connector",
+            "connected": True,
+            "heartbeat": True,
+        },
+        last_report_at=datetime.now(UTC),
+        last_heartbeat_at=datetime.now(UTC),
+    )
+    monkeypatch.setattr(service, "get_integration", AsyncMock(return_value=entity))
+    monkeypatch.setattr(service, "authorize_crystal_operator", AsyncMock())
+    monkeypatch.setattr(service, "AuditRepository", lambda _db: SimpleNamespace(log=AsyncMock()))
+    db = SimpleNamespace(flush=AsyncMock(), commit=AsyncMock(), refresh=AsyncMock())
+
+    await service.test_integration(db, user_id="user", integration_id=entity.id)
+
+    assert entity.status == "error"
+    assert entity.capability_json["connected"] is False
+    assert entity.capability_json["heartbeat"] is False
+    assert entity.last_heartbeat_at is None
+    assert entity.last_error
+
+
+@pytest.mark.asyncio
+async def test_mqtt_update_connection_config_clears_prior_connected_report(monkeypatch):
+    entity = _integration(
+        status="connected",
+        capability_json={
+            "protocol": "mqtt",
+            "reported_by": "runtime_connector",
+            "connected": True,
+            "heartbeat": True,
+        },
+        last_report_at=datetime.now(UTC),
+        last_heartbeat_at=datetime.now(UTC),
+    )
+    monkeypatch.setattr(service, "get_integration", AsyncMock(return_value=entity))
+    monkeypatch.setattr(service, "authorize_crystal_operator", AsyncMock())
+    monkeypatch.setattr(service, "require_station", AsyncMock())
+    monkeypatch.setattr(service, "AuditRepository", lambda _db: SimpleNamespace(log=AsyncMock()))
+    db = SimpleNamespace(flush=AsyncMock(), commit=AsyncMock(), refresh=AsyncMock())
+
+    await service.update_integration(
+        db,
+        user_id="user",
+        integration_id=entity.id,
+        changes={"endpoint": "mqtts://new-broker.local:8883"},
+    )
+
+    assert entity.status == "config_valid"
+    assert entity.capability_json["connected"] is False
+    assert entity.capability_json["heartbeat"] is False
+    assert entity.capability_json["reported_by"] == "configuration_test"
+    assert entity.last_heartbeat_at is None
+    assert entity.last_report_at is None
+
+
+@pytest.mark.asyncio
+async def test_webhook_heartbeat_requires_probe_result(monkeypatch):
+    entity = _integration(protocol="webhook", endpoint="https://example.test/hook")
+    monkeypatch.setattr(service, "get_integration", AsyncMock(return_value=entity))
+    monkeypatch.setattr(service, "authorize_crystal_operator", AsyncMock())
+    monkeypatch.setattr(service, "AuditRepository", lambda _db: SimpleNamespace(log=AsyncMock()))
+    probe = AsyncMock(return_value=adapters.ConnectionTestResult(False, "Probe failed."))
+    monkeypatch.setattr(adapters.WebhookAdapter, "test_connection", probe)
+    db = SimpleNamespace(flush=AsyncMock(), commit=AsyncMock(), refresh=AsyncMock())
+
+    await service.heartbeat(db, user_id="user", integration_id=entity.id)
+    assert probe.await_count == 1
+    assert entity.status == "error"
+    assert entity.last_heartbeat_at is None
+
+    probe.return_value = adapters.ConnectionTestResult(
+        True, "Probe succeeded.", heartbeat=True, configuration_valid=True
+    )
+    await service.heartbeat(db, user_id="user", integration_id=entity.id)
+    assert entity.status == "connected"
+    assert entity.last_heartbeat_at is not None
+
+
+def test_stale_mqtt_report_and_unprobed_webhook_do_not_serialize_as_connected():
+    now = datetime.now(UTC)
+    base = dict(
+        id="integration",
+        station_id="station",
+        name="Integration",
+        endpoint="mqtts://broker.local:8883",
+        node_mappings_json={},
+        handshake_json={},
+        timeout_settings_json={},
+        status="connected",
+        last_heartbeat_at=now,
+        last_tested_at=None,
+        last_report_at=now - timedelta(hours=1),
+        last_error=None,
+        created_by_id="user",
+        created_at=now,
+        updated_at=now,
+    )
+    mqtt = IndustrialIntegrationResponse.model_validate(
+        {
+            **base,
+            "protocol": "mqtt",
+            "capability_json": {
+                "protocol": "mqtt",
+                "reported_by": "runtime_connector",
+                "connected": True,
+            },
+        }
+    )
+    assert mqtt.status == "degraded"
+    mqtt.last_report_at = now
+    mqtt.status = "connected"
+    assert IndustrialIntegrationResponse.model_validate(mqtt).status == "connected"
+    mqtt.capability_json = {**mqtt.capability_json, "reported_by": "configuration_test"}
+    mqtt.status = "connected"
+    assert IndustrialIntegrationResponse.model_validate(mqtt).status == "degraded"
+    webhook = IndustrialIntegrationResponse.model_validate(
+        {**base, "protocol": "webhook", "capability_json": {}}
+    )
+    assert webhook.status == "config_valid"
 
 
 @pytest.mark.asyncio

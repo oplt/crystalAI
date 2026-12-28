@@ -67,6 +67,7 @@ class CrystalInspection(WorkspaceScoped, Base):
     batch_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     industrial_sequence_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     image_storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
     image_checksum: Mapped[str] = mapped_column(String(128), nullable=False)
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False, default="image")

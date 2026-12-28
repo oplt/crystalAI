@@ -70,6 +70,14 @@ class _Service:
         self.evidence_values = values
         return self.inspection, PNG_1X1
 
+    async def stream_evidence(self, **values):
+        self.evidence_values = values
+
+        async def _iter():
+            yield PNG_1X1
+
+        return self.inspection, len(PNG_1X1), _iter()
+
 
 def _client(monkeypatch, service: _Service) -> TestClient:
     monkeypatch.setattr(inspection_router, "InspectionService", lambda _db: service)
@@ -161,7 +169,9 @@ def test_inspection_evidence_returns_stored_image(monkeypatch) -> None:
     assert response.status_code == 200
     assert response.content == PNG_1X1
     assert response.headers["content-type"].startswith("image/png")
+    assert response.headers["content-length"] == str(len(PNG_1X1))
     assert response.headers["cache-control"] == "private, max-age=3600"
+    assert response.headers["x-content-type-options"] == "nosniff"
     assert service.evidence_values["inspection_id"] == "inspection-1"
 
 

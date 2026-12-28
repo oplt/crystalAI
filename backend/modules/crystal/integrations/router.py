@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, Form, UploadFile, status
+from fastapi import APIRouter, Body, Depends, File, Form, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
@@ -10,6 +10,7 @@ from backend.modules.crystal.integrations.schemas import (
     IndustrialIntegrationCreate,
     IndustrialIntegrationResponse,
     IndustrialIntegrationUpdate,
+    IndustrialManualAckRequest,
     IndustrialTriggerResponse,
 )
 from backend.modules.crystal.uploads import read_bounded_upload
@@ -198,11 +199,17 @@ async def list_deliveries(
 )
 async def acknowledge_delivery(
     delivery_id: str,
+    payload: IndustrialManualAckRequest | None = Body(default=None),
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
 ):
     return IndustrialDeliveryResponse.model_validate(
-        await service.acknowledge_delivery(db, user_id=current_user.id, delivery_id=delivery_id)
+        await service.acknowledge_delivery(
+            db,
+            user_id=current_user.id,
+            delivery_id=delivery_id,
+            reason=payload.reason if payload else None,
+        )
     )
 
 

@@ -31,7 +31,7 @@ def _script_directory(config) -> ScriptDirectory:
 async def test_fresh_database_upgrades_to_one_head(migrated_db):
     config, db = migrated_db
     script = _script_directory(config)
-    assert script.get_heads() == ["d1c7f9a3b602"]
+    assert script.get_heads() == ["f4a8d1c2e603"]
 
     def inspect_schema(sync_connection):
         inspector = inspect(sync_connection.get_bind())
@@ -45,6 +45,14 @@ async def test_fresh_database_upgrades_to_one_head(migrated_db):
         assert "crystal_training_outbox" in inspector.get_table_names()
         assert "crystal_inspection_dispatch_outbox" in inspector.get_table_names()
         assert "crystal_inspection_results" in inspector.get_table_names()
+        inspection_columns = {
+            column["name"] for column in inspector.get_columns("crystal_inspections")
+        }
+        assert "request_fingerprint" in inspection_columns
+        delivery_columns = {
+            column["name"] for column in inspector.get_columns("crystal_industrial_deliveries")
+        }
+        assert {"ack_source", "acknowledged_by_id", "ack_reason"} <= delivery_columns
         assert "crystal_tracking_events" in inspector.get_table_names()
         assert "crystal_robotics_jobs" in inspector.get_table_names()
         assert "crystal_robotics_results" in inspector.get_table_names()
@@ -359,11 +367,13 @@ def test_supported_and_unsupported_revision_inventory():
         "b4e1c7a93f20",
         "c8f2a4d6b901",
         "d1c7f9a3b602",
+        "e3b7c9a1d502",
+        "f4a8d1c2e603",
     } == SUPPORTED_REVISIONS
     config = Config(str(Path(__file__).resolve().parents[3] / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
     assert {revision.revision for revision in script.walk_revisions()} == SUPPORTED_REVISIONS
-    assert script.get_heads() == ["d1c7f9a3b602"]
+    assert script.get_heads() == ["f4a8d1c2e603"]
     assert {
         "0001",
         "9bd472ca8e9e",

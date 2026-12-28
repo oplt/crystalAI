@@ -133,7 +133,6 @@ async def test_downstream_ack_records_separate_durable_latency():
     )
 
     await delivery_state.acknowledge_downstream(
-        object(),
         Repo(),
         integration,
         sequence_id="sequence-1",

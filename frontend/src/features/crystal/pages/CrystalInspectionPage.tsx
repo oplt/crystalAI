@@ -1,7 +1,8 @@
 import { useRef, useState, type FormEvent } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { ScanEye } from "lucide-react";
 import { PageHeader, PageShell, Stack } from "@/components/PageLayout";
+import { ROUTES } from "@/lib/routePaths";
 import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
 import { InspectionDetailView } from "../components/InspectionDetailView";
 import { InspectionForm } from "../components/InspectionForm";
@@ -66,6 +67,7 @@ function submissionErrorMessage(formError: string | null, mutationError: unknown
 }
 
 export default function CrystalInspectionPage() {
+    const navigate = useNavigate();
     const { inspectionId: routeInspectionId } = useParams<{ inspectionId: string }>();
     const models = useCrystalModels();
     const workspace = useCrystalInspectionWorkspace(undefined, routeInspectionId);
@@ -81,6 +83,21 @@ export default function CrystalInspectionPage() {
     const isDetail = Boolean(workspace.activeInspectionId);
     const isPending = workspace.createMutation.isPending;
     const canSubmit = canSubmitInspection(file, versionId, isPending, isDetail);
+
+    function changeFile(next: File | null) {
+        if (next !== file) idempotencyKey.current = newIdempotencyKey();
+        setFile(next);
+    }
+
+    function changeVersion(next: string) {
+        if (next !== versionId) idempotencyKey.current = newIdempotencyKey();
+        setVersionId(next);
+    }
+
+    function changeRules(next: CrystalInspectionRuleDraft[]) {
+        if (next !== drafts) idempotencyKey.current = newIdempotencyKey();
+        setDrafts(next);
+    }
 
     function submitInspection(event: FormEvent) {
         event.preventDefault();
@@ -98,8 +115,9 @@ export default function CrystalInspectionPage() {
                 idempotencyKey: idempotencyKey.current,
             },
             {
-                onSuccess: () => {
+                onSuccess: (inspection) => {
                     idempotencyKey.current = newIdempotencyKey();
+                    navigate(ROUTES.crystalInspection.replace(":inspectionId", encodeURIComponent(inspection.id)));
                 },
             },
         );
@@ -121,11 +139,11 @@ export default function CrystalInspectionPage() {
                 ) : (
                     <InspectionForm
                         file={file}
-                        onFileChange={setFile}
+                        onFileChange={changeFile}
                         versionId={versionId}
-                        onVersionChange={setVersionId}
+                        onVersionChange={changeVersion}
                         drafts={drafts}
-                        onDraftsChange={setDrafts}
+                        onDraftsChange={changeRules}
                         models={models}
                         isPending={isPending}
                         canSubmit={canSubmit}

@@ -36,6 +36,13 @@ function integrationState(item: CrystalIndustrialIntegration): {
                 detail: "Session reports connected. Application ACK is recorded per delivery below.",
             };
         }
+        if (item.status === "degraded") {
+            return {
+                label: "Report stale",
+                variant: "warning",
+                detail: "The last connector report is no longer recent; current connectivity is unknown.",
+            };
+        }
         return {
             label: "Live connection unavailable",
             variant: "outline",
@@ -79,20 +86,47 @@ function DeliveryAckStatus({ integrationId }: { integrationId: string }) {
         queryFn: ({ signal }) => crystalApi.listIndustrialDeliveries(integrationId, signal),
     });
     if (deliveries.isPending) {
-        return <p role="status" className="text-xs text-muted-foreground">Checking recent delivery ACKs…</p>;
+        return (
+            <p role="status" className="text-xs text-muted-foreground">
+                Checking recent delivery ACKs…
+            </p>
+        );
     }
     if (deliveries.isError) {
-        return <p role="alert" className="text-xs text-destructive">Delivery ACK evidence unavailable.</p>;
+        return (
+            <p role="alert" className="text-xs text-destructive">
+                Delivery ACK evidence unavailable.
+            </p>
+        );
     }
     const acknowledged = deliveries.data?.find(
         (delivery) => delivery.status === "acknowledged" && delivery.acknowledged_at !== null,
     );
-    return acknowledged?.acknowledged_at ? (
-        <p className="text-xs text-success-deep">
-            Application ACK observed for delivery {acknowledged.id} at {new Date(acknowledged.acknowledged_at).toLocaleString()}.
+    if (!acknowledged?.acknowledged_at) {
+        return <p className="text-xs text-muted-foreground">No application ACK in the recent delivery window.</p>;
+    }
+    const timestamp = new Date(acknowledged.acknowledged_at).toLocaleString();
+    if (acknowledged.ack_source === "downstream") {
+        return (
+            <p className="text-xs text-success-deep">
+                Downstream ACK observed for delivery {acknowledged.id} at {timestamp}.
+            </p>
+        );
+    }
+    if (acknowledged.ack_source === "manual") {
+        const actor = acknowledged.acknowledged_by_id ? ` by ${acknowledged.acknowledged_by_id}` : "";
+        const reason = acknowledged.ack_reason ? ` Reason: ${acknowledged.ack_reason}` : "";
+        return (
+            <p className="text-xs text-muted-foreground">
+                Manual override ACK recorded for delivery {acknowledged.id} at {timestamp}
+                {actor}.{reason}
+            </p>
+        );
+    }
+    return (
+        <p className="text-xs text-muted-foreground">
+            ACK recorded for delivery {acknowledged.id} at {timestamp} (legacy record; source unknown).
         </p>
-    ) : (
-        <p className="text-xs text-muted-foreground">No application ACK in the recent delivery window.</p>
     );
 }
 
@@ -111,13 +145,16 @@ function IntegrationRow({ item, canWrite }: { item: CrystalIndustrialIntegration
                 <DeliveryAckStatus integrationId={item.id} />
             ) : null}
             {capabilityDetail ? (
-                <p className="text-xs text-muted-foreground">Observed connector: {capabilityDetail}</p>
+                <p className="text-xs text-muted-foreground">Last reported capability: {capabilityDetail}</p>
             ) : null}
             {item.last_error ? <p className="text-sm text-destructive">{item.last_error}</p> : null}
             {item.protocol === "webhook" && canWrite ? (
-                <OperationForm schema={z.object({})}
+                <OperationForm
+                    schema={z.object({})}
                     mutationFn={() => crystalApi.testIndustrialIntegration(item.id)}
-                    invalidate={[queryKeys.crystal.industrial]} label={`Test webhook ${item.name}`}>
+                    invalidate={[queryKeys.crystal.industrial]}
+                    label={`Test webhook ${item.name}`}
+                >
                     <p className="text-sm text-muted-foreground">Send a connection test to {item.endpoint}.</p>
                 </OperationForm>
             ) : null}

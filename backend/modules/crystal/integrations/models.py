@@ -130,6 +130,9 @@ class CrystalIndustrialDelivery(WorkspaceScoped, Base):
     broker_message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     broker_acked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ack_source: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    acknowledged_by_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    ack_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)

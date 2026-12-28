@@ -24,6 +24,7 @@ HTTP_OK = 200
 HTTP_MULTIPLE_CHOICES = 300
 MQTT_TOPIC_KEYS = ("trigger_topic", "result_topic", "heartbeat_topic")
 MQTT_OPTIONAL_TOPIC_KEYS = ("ack_topic",)
+MQTT_TOPIC_MAX_LENGTH = 256
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,12 @@ def _mqtt_topic_policy(node_mappings: dict) -> str | None:
         topic = node_mappings.get(key)
         if not topic:
             return f"Missing MQTT mapping: {key}"
-        if len(topic) > 256 or "#" in topic or "+" in topic or topic.startswith("$"):
+        if (
+            len(topic) > MQTT_TOPIC_MAX_LENGTH
+            or "#" in topic
+            or "+" in topic
+            or topic.startswith("$")
+        ):
             return f"MQTT mapping {key} must be a bounded literal topic."
     for key in MQTT_OPTIONAL_TOPIC_KEYS:
         topic = node_mappings.get(key)

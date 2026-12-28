@@ -256,9 +256,7 @@ def observe_crystal_outbox_snapshot(
     store = outbox if outbox in _CRYSTAL_OUTBOX_LABELS else "unknown"
     crystal_outbox_backlog.labels(outbox=store).set(max(0.0, float(backlog)))
     crystal_outbox_bytes.labels(outbox=store).set(max(0.0, float(bytes)))
-    crystal_outbox_oldest_age_seconds.labels(outbox=store).set(
-        max(0.0, float(oldest_age_seconds))
-    )
+    crystal_outbox_oldest_age_seconds.labels(outbox=store).set(max(0.0, float(oldest_age_seconds)))
 
 
 crystal_camera_frames_acquired_total = Counter(

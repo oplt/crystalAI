@@ -33,6 +33,11 @@ DELIVERY_BACKOFF_SECONDS = 5.0
 CAPABILITY_TTL_SECONDS = 300.0
 
 
+class ConnectionEvidence(Protocol):
+    last_report_at: datetime | None
+    capability_json: dict
+
+
 @dataclass(frozen=True)
 class BrokerAcknowledgement:
     """Broker-level acknowledgement recorded separately from downstream ACKs."""
@@ -58,7 +63,7 @@ def build_delivery_payload(
     else:
         status, busy = "queued", True
     event_id = hashlib.sha256(
-        f"industrial-result:{trigger.integration_id}:{trigger.sequence_id}".encode("utf-8")
+        f"industrial-result:{trigger.integration_id}:{trigger.sequence_id}".encode()
     ).hexdigest()
     decision = getattr(inspection, "decision", None) or (
         InspectionDecision.ERROR.value if status == "failed" else None
@@ -131,7 +136,7 @@ def trigger_is_expired(trigger: CrystalIndustrialTrigger, *, now: datetime | Non
     return moment >= _as_utc(expires_at)
 
 
-def apply_capability_report(
+def apply_capability_report(  # noqa: PLR0913 - explicit observed connector fields
     integration: CrystalIndustrialIntegration,
     *,
     protocol: str,
@@ -187,9 +192,7 @@ def apply_capability_report(
     return integration
 
 
-def capability_is_recent(
-    integration: CrystalIndustrialIntegration, *, now: datetime | None = None
-) -> bool:
+def capability_is_recent(integration: ConnectionEvidence, *, now: datetime | None = None) -> bool:
     reported_at = getattr(integration, "last_report_at", None)
     if reported_at is None:
         return False
@@ -197,7 +200,18 @@ def capability_is_recent(
     reported = _as_utc(reported_at)
     if reported is None:
         return False
-    return (moment - reported).total_seconds() <= CAPABILITY_TTL_SECONDS
+    age_seconds = (moment - reported).total_seconds()
+    return 0 <= age_seconds <= CAPABILITY_TTL_SECONDS
+
+
+def has_recent_connector_report(integration: ConnectionEvidence) -> bool:
+    capability = integration.capability_json or {}
+    return (
+        capability_is_recent(integration)
+        and capability.get("protocol") == "mqtt"
+        and capability.get("reported_by") == "runtime_connector"
+        and capability.get("connected") is True
+    )
 
 
 async def record_broker_ack(
@@ -256,7 +270,6 @@ async def mark_delivery_failure(
 
 
 async def acknowledge_downstream(
-    db: AsyncSession,
     repo: IndustrialRepository,
     integration: CrystalIndustrialIntegration,
     *,
@@ -302,6 +315,9 @@ async def acknowledge_downstream(
     moment = _as_utc(now) or datetime.now(UTC)
     delivery.status = IndustrialDeliveryStatus.ACKNOWLEDGED.value
     delivery.acknowledged_at = moment
+    delivery.ack_source = "downstream"
+    delivery.acknowledged_by_id = None
+    delivery.ack_reason = None
     observe_durable_ack(
         delivery,
         ack_type="downstream",
@@ -311,7 +327,7 @@ async def acknowledge_downstream(
     return delivery
 
 
-async def publish_pending_results(
+async def publish_pending_results(  # noqa: PLR0913 - explicit transport and delivery inputs
     db: AsyncSession,
     repo: IndustrialRepository,
     integration: CrystalIndustrialIntegration,
@@ -375,7 +391,7 @@ def observe_durable_ack(
             return
         from backend.core.observability import prometheus_metrics  # noqa: PLC0415
 
-        bounded_ack_type = ack_type if ack_type in {"broker", "downstream"} else "unknown"
+        bounded_ack_type = ack_type if ack_type in {"broker", "downstream", "manual"} else "unknown"
         prometheus_metrics.crystal_result_durable_ack_duration_seconds.labels(
             ack_type=bounded_ack_type,
             protocol=prometheus_metrics.crystal_protocol_label(protocol),

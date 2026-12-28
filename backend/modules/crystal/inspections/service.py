@@ -5,9 +5,10 @@ import base64
 import binascii
 import contextlib
 import hashlib
+import json
 import logging
 import math
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -20,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
-from backend.core.storage import ObjectStorage
+from backend.core.storage import ObjectStorage, ObjectTooLargeError
 from backend.modules.crystal.inspections import repository
 from backend.modules.crystal.inspections import runtime as runtime_contracts
 from backend.modules.crystal.inspections.models import (
@@ -60,6 +61,7 @@ _LOCAL_MODEL_FALLBACK_DIR = Path(settings.STORAGE_LOCAL_ROOT) / "crystal-model-a
 _PRIVATE_CACHE_CONTROL = "private, max-age=3600"
 _WEBP_HEADER_SIZE = 12
 _MAX_IDEMPOTENCY_KEY_LENGTH = 128
+_EVIDENCE_STREAM_CHUNK_BYTES = 64 * 1024
 _MAX_FILENAME_LENGTH = 255
 
 
@@ -143,12 +145,81 @@ async def _storage_get(storage: Any, storage_key: str) -> bytes:
     if storage.is_configured:
         return await storage.download_bytes(storage_key)
     target = _local_path(storage_key)
-    if not target.exists():
+    if not await asyncio.to_thread(target.exists):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Inspection evidence or model artifact not found in storage.",
         )
     return await asyncio.to_thread(target.read_bytes)
+
+
+def _evidence_too_large() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+        detail="Inspection evidence exceeds the maximum allowed size.",
+    )
+
+
+async def _stream_local_file(
+    target: Path, *, max_bytes: int, chunk_size: int
+) -> tuple[int, AsyncIterator[bytes]]:
+    if not await asyncio.to_thread(target.exists):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Inspection evidence or model artifact not found in storage.",
+        )
+    file_size = (await asyncio.to_thread(target.stat)).st_size
+    if file_size > max_bytes:
+        raise _evidence_too_large()
+
+    async def _iter_local() -> AsyncIterator[bytes]:
+        handle = await asyncio.to_thread(target.open, "rb")
+        total = 0
+        try:
+            while chunk := await asyncio.to_thread(handle.read, chunk_size):
+                total += len(chunk)
+                if total > max_bytes:
+                    raise _evidence_too_large()
+                yield chunk
+        finally:
+            await asyncio.to_thread(handle.close)
+
+    return file_size, _iter_local()
+
+
+async def _storage_stream(
+    storage: Any,
+    storage_key: str,
+    *,
+    max_bytes: int,
+    chunk_size: int = _EVIDENCE_STREAM_CHUNK_BYTES,
+) -> tuple[int | None, AsyncIterator[bytes]]:
+    _validate_storage_key(storage_key)
+    getter = getattr(storage, "get_bytes", None)
+    if getter is not None:
+        data = await getter(storage_key)
+        if len(data) > max_bytes:
+            raise _evidence_too_large()
+
+        async def _iter_bytes() -> AsyncIterator[bytes]:
+            for offset in range(0, len(data), chunk_size):
+                yield data[offset : offset + chunk_size]
+
+        return len(data), _iter_bytes()
+
+    if storage.is_configured:
+        try:
+            return await storage.get_object_size_and_stream(
+                storage_key,
+                chunk_size=chunk_size,
+                max_bytes=max_bytes,
+            )
+        except ObjectTooLargeError as exc:
+            raise _evidence_too_large() from exc
+
+    return await _stream_local_file(
+        _local_path(storage_key), max_bytes=max_bytes, chunk_size=chunk_size
+    )
 
 
 def _normalize_idempotency_key(value: str | None) -> str | None:
@@ -287,6 +358,98 @@ def _validated_rule_dicts(
             detail=f"Invalid inspection rules: {exc}",
         ) from exc
     return values
+
+
+def _request_fingerprint(  # noqa: PLR0913 - explicit immutable request identity
+    *,
+    user_id: str,
+    model_version_id: str,
+    filename: str,
+    image_checksum: str,
+    content_type: str,
+    rules_json: list[dict[str, Any]],
+    station_id: str | None,
+    recipe_version_id: str | None,
+    deployment_id: str | None,
+    product_id: str | None,
+    batch_id: str | None,
+    industrial_sequence_id: str | None,
+) -> str:
+    payload = {
+        "user_id": user_id,
+        "model_version_id": model_version_id,
+        "filename": filename,
+        "image_checksum": image_checksum,
+        "content_type": content_type,
+        "rules": rules_json,
+        "station_id": station_id,
+        "recipe_version_id": recipe_version_id,
+        "deployment_id": deployment_id,
+        "product_id": product_id,
+        "batch_id": batch_id,
+        "industrial_sequence_id": industrial_sequence_id,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def _assert_same_request(existing: CrystalInspection, expected_fingerprint: str) -> None:
+    stored_fingerprint = existing.request_fingerprint or _request_fingerprint(
+        user_id=existing.created_by_id,
+        model_version_id=existing.model_version_id,
+        filename=existing.original_filename,
+        image_checksum=existing.image_checksum,
+        content_type=existing.image_content_type,
+        rules_json=existing.rules_json,
+        station_id=existing.station_id,
+        recipe_version_id=existing.recipe_version_id,
+        deployment_id=existing.deployment_id,
+        product_id=existing.product_id,
+        batch_id=existing.batch_id,
+        industrial_sequence_id=existing.industrial_sequence_id,
+    )
+    if stored_fingerprint != expected_fingerprint:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Inspection idempotency key conflicts with an existing request.",
+        )
+
+
+def _validated_submission(  # noqa: PLR0913 - mirrors the inspection request fields
+    *,
+    user_id: str,
+    model_version_id: str,
+    filename: str,
+    content: bytes,
+    content_type: str,
+    rules: Sequence[InspectionRuleSchema | dict[str, Any]],
+    station_id: str | None,
+    recipe_version_id: str | None,
+    deployment_id: str | None,
+    product_id: str | None,
+    batch_id: str | None,
+    industrial_sequence_id: str | None,
+) -> tuple[ImageValidationResult, list[dict[str, Any]], str]:
+    try:
+        validated = validate_image_upload(content, content_type, filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    rules_json = _validated_rule_dicts(rules)
+    fingerprint = _request_fingerprint(
+        user_id=user_id,
+        model_version_id=model_version_id,
+        filename=filename,
+        image_checksum=validated.checksum,
+        content_type=validated.content_type,
+        rules_json=rules_json,
+        station_id=station_id,
+        recipe_version_id=recipe_version_id,
+        deployment_id=deployment_id,
+        product_id=product_id,
+        batch_id=batch_id,
+        industrial_sequence_id=industrial_sequence_id,
+    )
+    return validated, rules_json, fingerprint
 
 
 def _validated_runtime_metadata(value: Any, runtime_client: Any) -> dict[str, Any]:
@@ -732,6 +895,21 @@ class InspectionService:
                         detail="Inspection idempotency key conflicts with an existing request.",
                     ) from exc
                 raise
+            _, _, fingerprint = _validated_submission(
+                user_id=user_id,
+                model_version_id=model_version_id,
+                filename=filename,
+                content=content,
+                content_type=content_type,
+                rules=rules,
+                station_id=station_id,
+                recipe_version_id=recipe_version_id,
+                deployment_id=deployment_id,
+                product_id=product_id,
+                batch_id=batch_id,
+                industrial_sequence_id=industrial_sequence_id,
+            )
+            _assert_same_request(existing, fingerprint)
             inspection = existing
             if _value(existing, "status", "execution_status") == ExecutionStatus.QUEUED.value:
                 await self.repo.ensure_dispatch_event(existing.id)
@@ -766,6 +944,26 @@ class InspectionService:
     ) -> tuple[CrystalInspection, str | None]:
         """Validate, upload and flush an inspection without owning its transaction."""
         await authorize_crystal_operator(self.db, user_id, editor=True)
+        validated, rules_json, fingerprint = _validated_submission(
+            user_id=user_id,
+            model_version_id=model_version_id,
+            filename=filename,
+            content=content,
+            content_type=content_type,
+            rules=rules,
+            station_id=station_id,
+            recipe_version_id=recipe_version_id,
+            deployment_id=deployment_id,
+            product_id=product_id,
+            batch_id=batch_id,
+            industrial_sequence_id=industrial_sequence_id,
+        )
+        idempotency_key = _normalize_idempotency_key(idempotency_key)
+        if idempotency_key:
+            existing = await self.repo.get_by_idempotency_key(idempotency_key)
+            if existing is not None:
+                _assert_same_request(existing, fingerprint)
+                return existing, None
         await validate_inspection_links(
             self.db,
             model_version_id=model_version_id,
@@ -773,17 +971,6 @@ class InspectionService:
             recipe_version_id=recipe_version_id,
             deployment_id=deployment_id,
         )
-        idempotency_key = _normalize_idempotency_key(idempotency_key)
-        if idempotency_key:
-            existing = await self.repo.get_by_idempotency_key(idempotency_key)
-            if existing is not None:
-                return existing, None
-        try:
-            validated = validate_image_upload(content, content_type, filename)
-        except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
-        rules_json = _validated_rule_dicts(rules)
         version = await self.version_getter(self.db, model_version_id)
         if version is None:
             raise HTTPException(
@@ -810,6 +997,7 @@ class InspectionService:
                 batch_id=batch_id,
                 industrial_sequence_id=industrial_sequence_id,
                 idempotency_key=idempotency_key,
+                request_fingerprint=fingerprint if idempotency_key else None,
                 image_storage_key=storage_key,
                 image_checksum=validated.checksum,
                 original_filename=filename,
@@ -881,6 +1069,20 @@ class InspectionService:
             raise HTTPException(status_code=404, detail="Inspection evidence has expired.")
         content = await _storage_get(self.storage, inspection.image_storage_key)
         return inspection, content
+
+    async def stream_evidence(
+        self, *, user_id: str, inspection_id: str
+    ) -> tuple[CrystalInspection, int | None, AsyncIterator[bytes]]:
+        """Stream authorized source evidence in bounded chunks without full buffering."""
+        inspection = await self.get_inspection(user_id=user_id, inspection_id=inspection_id)
+        if getattr(inspection, "evidence_deleted_at", None) is not None:
+            raise HTTPException(status_code=404, detail="Inspection evidence has expired.")
+        content_length, stream = await _storage_stream(
+            self.storage,
+            inspection.image_storage_key,
+            max_bytes=settings.STORAGE_MAX_OBJECT_BYTES,
+        )
+        return inspection, content_length, stream
 
     async def get_result(
         self, *, user_id: str, inspection_id: str

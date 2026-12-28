@@ -425,21 +425,155 @@ describe("unavailable operations and pagination", () => {
             },
         ]);
         const deliveries = vi.spyOn(crystalApi, "listIndustrialDeliveries").mockImplementation(async (id) =>
-            id === "plc-3" ? [{
-                id: "delivery-1", trigger_id: "trigger-1", delivery_key: "key-1",
-                status: "acknowledged", attempt_count: 1, delivered_at: "2026-12-26T00:00:00Z",
-                acknowledged_at: "2026-12-26T00:00:01Z", created_at: "2026-12-26T00:00:00Z",
-                last_error: null, next_attempt_at: null, payload_json: {},
-            }] : []);
+            id === "plc-3"
+                ? [
+                      {
+                          id: "delivery-1",
+                          trigger_id: "trigger-1",
+                          delivery_key: "key-1",
+                          status: "acknowledged",
+                          attempt_count: 1,
+                          delivered_at: "2026-12-26T00:00:00Z",
+                          acknowledged_at: "2026-12-26T00:00:01Z",
+                          created_at: "2026-12-26T00:00:00Z",
+                          last_error: null,
+                          next_attempt_at: null,
+                          payload_json: {},
+                          ack_source: "downstream",
+                          acknowledged_by_id: null,
+                          ack_reason: null,
+                      },
+                  ]
+                : [],
+        );
         const testConnection = vi.spyOn(crystalApi, "testIndustrialIntegration");
         mount(<CrystalIndustrialIntegrationsPage />);
         expect((await screen.findAllByText("Connected")).length).toBe(2);
         expect(screen.getByText("CONFIG_VALID")).toBeInTheDocument();
-        expect(await screen.findByText(/Application ACK observed for delivery delivery-1/)).toBeInTheDocument();
+        expect(await screen.findByText(/Downstream ACK observed for delivery delivery-1/)).toBeInTheDocument();
         expect(deliveries).not.toHaveBeenCalledWith("plc-2", expect.anything());
         expect(screen.getByRole("button", { name: "Connect PLC" })).toBeDisabled();
         expect(screen.queryByRole("button", { name: /Test webhook/ })).not.toBeInTheDocument();
         expect(testConnection).not.toHaveBeenCalled();
+    });
+
+    it("labels manual override and legacy ACKs separately from downstream ACKs", async () => {
+        vi.spyOn(crystalApi, "overview").mockResolvedValue({ role: "viewer", modules: [] });
+        vi.spyOn(crystalApi, "listIndustrialIntegrations").mockResolvedValue([
+            {
+                id: "mqtt-manual",
+                name: "Manual broker",
+                protocol: "mqtt",
+                status: "connected",
+                endpoint: "mqtts://broker.local:8883",
+                station_id: null,
+                node_mappings_json: {},
+                handshake_json: {},
+                timeout_settings_json: {},
+                last_error: null,
+                last_tested_at: null,
+                last_heartbeat_at: null,
+                last_report_at: null,
+                created_by_id: "user",
+                created_at: "",
+                updated_at: "",
+            },
+            {
+                id: "mqtt-legacy",
+                name: "Legacy broker",
+                protocol: "mqtt",
+                status: "connected",
+                endpoint: "mqtts://broker.local:8883",
+                station_id: null,
+                node_mappings_json: {},
+                handshake_json: {},
+                timeout_settings_json: {},
+                last_error: null,
+                last_tested_at: null,
+                last_heartbeat_at: null,
+                last_report_at: null,
+                created_by_id: "user",
+                created_at: "",
+                updated_at: "",
+            },
+        ]);
+        vi.spyOn(crystalApi, "listIndustrialDeliveries").mockImplementation(async (id) =>
+            id === "mqtt-manual"
+                ? [
+                      {
+                          id: "delivery-manual",
+                          trigger_id: "trigger-1",
+                          delivery_key: "key-1",
+                          status: "acknowledged",
+                          attempt_count: 1,
+                          delivered_at: "2026-12-26T00:00:00Z",
+                          acknowledged_at: "2026-12-26T00:00:01Z",
+                          created_at: "2026-12-26T00:00:00Z",
+                          last_error: null,
+                          next_attempt_at: null,
+                          payload_json: {},
+                          ack_source: "manual",
+                          acknowledged_by_id: "operator-1",
+                          ack_reason: "Confirmed on HMI",
+                      },
+                  ]
+                : [
+                      {
+                          id: "delivery-legacy",
+                          trigger_id: "trigger-2",
+                          delivery_key: "key-2",
+                          status: "acknowledged",
+                          attempt_count: 1,
+                          delivered_at: "2026-12-26T00:00:00Z",
+                          acknowledged_at: "2026-12-26T00:00:02Z",
+                          created_at: "2026-12-26T00:00:00Z",
+                          last_error: null,
+                          next_attempt_at: null,
+                          payload_json: {},
+                          ack_source: null,
+                          acknowledged_by_id: null,
+                          ack_reason: null,
+                      },
+                  ],
+        );
+        mount(<CrystalIndustrialIntegrationsPage />);
+        expect(await screen.findByText(/Manual override ACK recorded for delivery delivery-manual/)).toBeInTheDocument();
+        expect(screen.getByText(/by operator-1/)).toBeInTheDocument();
+        expect(screen.getByText(/Reason: Confirmed on HMI/)).toBeInTheDocument();
+        expect(await screen.findByText(/ACK recorded for delivery delivery-legacy.*legacy record; source unknown/)).toBeInTheDocument();
+        expect(screen.queryByText(/Downstream ACK observed/)).not.toBeInTheDocument();
+    });
+
+    it("labels stale MQTT evidence as historical rather than current connectivity", async () => {
+        vi.spyOn(crystalApi, "overview").mockResolvedValue({ role: "viewer", modules: [] });
+        vi.spyOn(crystalApi, "listIndustrialIntegrations").mockResolvedValue([
+            {
+                id: "mqtt-stale",
+                name: "Stale broker",
+                protocol: "mqtt",
+                status: "degraded",
+                endpoint: "mqtts://broker.local:8883",
+                station_id: null,
+                node_mappings_json: {},
+                handshake_json: {},
+                timeout_settings_json: {},
+                capability_json: { protocol: "mqtt", reported_by: "runtime_connector", connected: true },
+                last_error: null,
+                last_tested_at: null,
+                last_heartbeat_at: null,
+                last_report_at: "2026-01-01T00:00:00Z",
+                created_by_id: "user",
+                created_at: "",
+                updated_at: "",
+            },
+        ]);
+        const deliveries = vi.spyOn(crystalApi, "listIndustrialDeliveries");
+        mount(<CrystalIndustrialIntegrationsPage />);
+
+        expect(await screen.findByText("Report stale")).toBeInTheDocument();
+        expect(screen.getByText(/current connectivity is unknown/)).toBeInTheDocument();
+        expect(screen.getByText(/Last reported capability: connected/)).toBeInTheDocument();
+        expect(deliveries).not.toHaveBeenCalled();
     });
 
     it("paginates loaded collections without hiding remaining records", async () => {

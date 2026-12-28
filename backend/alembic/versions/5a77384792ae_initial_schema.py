@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 505f8e3a40c9
+Revision ID: 5a77384792ae
 Revises: 
-Create Date: 2026-12-26 09:23:32.757826
+Create Date: 2026-12-28 09:00:40.772642
 
 """
 from typing import Sequence, Union
@@ -14,7 +14,7 @@ import pgvector.sqlalchemy
 
 
 # revision identifiers, used by Alembic.
-revision: str = '505f8e3a40c9'
+revision: str = '5a77384792ae'
 down_revision: Union[str, Sequence[str], None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -59,6 +59,8 @@ def upgrade() -> None:
     sa.Column('certificate_pem', sa.Text(), nullable=True),
     sa.Column('last_heartbeat_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('last_tested_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('last_report_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('capability_json', sa.JSON(), server_default=sa.text("'{}'::json"), nullable=False),
     sa.Column('last_error', sa.Text(), nullable=True),
     sa.Column('created_by_id', sa.String(length=128), nullable=False),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
@@ -78,6 +80,7 @@ def upgrade() -> None:
     sa.Column('batch_id', sa.String(length=128), nullable=True),
     sa.Column('industrial_sequence_id', sa.String(length=128), nullable=True),
     sa.Column('idempotency_key', sa.String(length=128), nullable=True),
+    sa.Column('request_fingerprint', sa.String(length=64), nullable=True),
     sa.Column('image_storage_key', sa.String(length=512), nullable=False),
     sa.Column('image_checksum', sa.String(length=128), nullable=False),
     sa.Column('original_filename', sa.String(length=255), nullable=False),
@@ -110,7 +113,9 @@ def upgrade() -> None:
     op.create_index('ix_crystal_inspections_evidence_retention', 'crystal_inspections', ['evidence_deleted_at', 'created_at'], unique=False)
     op.create_index('ix_crystal_inspections_execution_status', 'crystal_inspections', ['execution_status'], unique=False)
     op.create_index('ix_crystal_inspections_image_storage_key', 'crystal_inspections', ['image_storage_key'], unique=False)
+    op.create_index('ix_crystal_inspections_workspace_created_at', 'crystal_inspections', ['workspace_id', 'created_at'], unique=False)
     op.create_index(op.f('ix_crystal_inspections_workspace_id'), 'crystal_inspections', ['workspace_id'], unique=False)
+    op.create_index('ix_crystal_inspections_workspace_station_created_at', 'crystal_inspections', ['workspace_id', 'station_id', 'created_at'], unique=False)
     op.create_table('crystal_models',
     sa.Column('id', sa.String(length=36), nullable=False),
     sa.Column('name', sa.String(length=128), nullable=False),
@@ -331,6 +336,9 @@ def upgrade() -> None:
     sa.Column('sequence_id', sa.String(length=128), nullable=False),
     sa.Column('product_id', sa.String(length=128), nullable=True),
     sa.Column('batch_id', sa.String(length=128), nullable=True),
+    sa.Column('request_fingerprint', sa.String(length=64), nullable=True),
+    sa.Column('issued_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('expires_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('payload_json', sa.JSON(), nullable=False),
     sa.Column('status', sa.String(length=32), nullable=False),
     sa.Column('error_message', sa.Text(), nullable=True),
@@ -343,6 +351,22 @@ def upgrade() -> None:
     op.create_index('ix_crystal_industrial_triggers_inspection_id', 'crystal_industrial_triggers', ['inspection_id'], unique=False)
     op.create_index('ix_crystal_industrial_triggers_integration_id', 'crystal_industrial_triggers', ['integration_id'], unique=False)
     op.create_index(op.f('ix_crystal_industrial_triggers_workspace_id'), 'crystal_industrial_triggers', ['workspace_id'], unique=False)
+    op.create_table('crystal_inspection_dispatch_outbox',
+    sa.Column('event_id', sa.String(length=36), nullable=False),
+    sa.Column('inspection_id', sa.String(length=36), nullable=False),
+    sa.Column('status', sa.String(length=16), server_default='pending', nullable=False),
+    sa.Column('attempts', sa.Integer(), server_default='0', nullable=False),
+    sa.Column('available_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('published_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('last_error', sa.Text(), nullable=True),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('workspace_id', sa.String(length=36), server_default='crystal', nullable=False),
+    sa.ForeignKeyConstraint(['inspection_id'], ['crystal_inspections.id'], ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('event_id'),
+    sa.UniqueConstraint('inspection_id', name='uq_crystal_inspection_dispatch_inspection')
+    )
+    op.create_index('ix_crystal_inspection_dispatch_available', 'crystal_inspection_dispatch_outbox', ['status', 'available_at'], unique=False)
+    op.create_index(op.f('ix_crystal_inspection_dispatch_outbox_workspace_id'), 'crystal_inspection_dispatch_outbox', ['workspace_id'], unique=False)
     op.create_table('crystal_inspection_results',
     sa.Column('inspection_id', sa.String(length=36), nullable=False),
     sa.Column('decision', sa.String(length=32), nullable=False),
@@ -352,6 +376,13 @@ def upgrade() -> None:
     sa.Column('model_checksum', sa.String(length=128), nullable=True),
     sa.Column('calibration_version_id', sa.String(length=36), nullable=True),
     sa.Column('calibration_checksum', sa.String(length=64), nullable=True),
+    sa.Column('recipe_version_id', sa.String(length=36), nullable=True),
+    sa.Column('recipe_checksum', sa.String(length=256), nullable=True),
+    sa.Column('contract_version', sa.String(length=32), nullable=True),
+    sa.Column('attempt_generation', sa.Integer(), nullable=True),
+    sa.Column('transforms_json', sa.JSON(), nullable=False),
+    sa.Column('calibrations_json', sa.JSON(), nullable=False),
+    sa.Column('artifacts_json', sa.JSON(), nullable=False),
     sa.Column('stage_results_json', sa.JSON(), nullable=False),
     sa.Column('lineage_json', sa.JSON(), nullable=False),
     sa.Column('inference_latency_ms', sa.Float(), nullable=True),
@@ -371,6 +402,7 @@ def upgrade() -> None:
     sa.Column('storage_key', sa.String(length=512), nullable=False),
     sa.Column('checksum', sa.String(length=128), nullable=False),
     sa.Column('metadata_json', sa.JSON(), nullable=False),
+    sa.Column('provenance_json', sa.JSON(), server_default=sa.text("'{}'"), nullable=False),
     sa.Column('status', sa.String(length=32), nullable=False),
     sa.Column('validation_error', sa.Text(), nullable=True),
     sa.Column('created_by_id', sa.String(length=128), nullable=False),
@@ -592,7 +624,12 @@ def upgrade() -> None:
     sa.Column('attempt_count', sa.Integer(), nullable=False),
     sa.Column('next_attempt_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('last_error', sa.Text(), nullable=True),
+    sa.Column('broker_message_id', sa.String(length=128), nullable=True),
+    sa.Column('broker_acked_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('acknowledged_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('ack_source', sa.String(length=32), nullable=True),
+    sa.Column('acknowledged_by_id', sa.String(length=128), nullable=True),
+    sa.Column('ack_reason', sa.Text(), nullable=True),
     sa.Column('delivered_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
     sa.Column('workspace_id', sa.String(length=36), server_default='crystal', nullable=False),
@@ -616,6 +653,7 @@ def upgrade() -> None:
     sa.Column('evidence_retention_json', sa.JSON(), nullable=False),
     sa.Column('status', sa.String(length=32), nullable=False),
     sa.Column('checksum', sa.String(length=128), nullable=False),
+    sa.Column('checksum_version', sa.Integer(), server_default=sa.text('1'), nullable=False),
     sa.Column('created_by_id', sa.String(length=128), nullable=False),
     sa.Column('published_by_id', sa.String(length=128), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
@@ -778,10 +816,66 @@ def upgrade() -> None:
     op.create_index('ix_crystal_deployments_station_id', 'crystal_deployments', ['station_id'], unique=False)
     op.create_index(op.f('ix_crystal_deployments_workspace_id'), 'crystal_deployments', ['workspace_id'], unique=False)
     op.create_index('uq_crystal_one_active_deployment_per_station', 'crystal_deployments', ['station_id'], unique=True, postgresql_where=sa.text("status = 'active'"), sqlite_where=sa.text("status = 'active'"))
+    op.create_table('crystal_robotics_configurations',
+    sa.Column('id', sa.String(length=36), nullable=False),
+    sa.Column('name', sa.String(length=128), nullable=False),
+    sa.Column('station_id', sa.String(length=36), nullable=False),
+    sa.Column('camera_id', sa.String(length=36), nullable=False),
+    sa.Column('calibration_version_id', sa.String(length=36), nullable=False),
+    sa.Column('calibration_checksum', sa.String(length=64), nullable=False),
+    sa.Column('calibration_snapshot_checksum', sa.String(length=64), nullable=False),
+    sa.Column('configuration_checksum', sa.String(length=64), nullable=False),
+    sa.Column('configuration_json', sa.JSON(), nullable=False),
+    sa.Column('pixel_sigma_px', sa.Float(), nullable=False),
+    sa.Column('depth_sigma_m', sa.Float(), nullable=False),
+    sa.Column('max_observation_age_seconds', sa.Float(), nullable=False),
+    sa.Column('created_by_id', sa.String(length=128), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('workspace_id', sa.String(length=36), server_default='crystal', nullable=False),
+    sa.ForeignKeyConstraint(['calibration_version_id'], ['crystal_calibrations.id'], ondelete='RESTRICT'),
+    sa.ForeignKeyConstraint(['camera_id'], ['crystal_cameras.id'], ondelete='CASCADE'),
+    sa.ForeignKeyConstraint(['station_id'], ['crystal_stations.id'], ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('station_id', 'camera_id', 'name', name='uq_crystal_robotics_config_station_camera_name')
+    )
+    op.create_index('ix_crystal_robotics_config_workspace_station', 'crystal_robotics_configurations', ['workspace_id', 'station_id'], unique=False)
+    op.create_index(op.f('ix_crystal_robotics_configurations_workspace_id'), 'crystal_robotics_configurations', ['workspace_id'], unique=False)
+    op.create_table('crystal_tracking_events',
+    sa.Column('id', sa.String(length=36), nullable=False),
+    sa.Column('camera_id', sa.String(length=36), nullable=False),
+    sa.Column('camera_event_id', sa.String(length=36), nullable=False),
+    sa.Column('station_id', sa.String(length=36), nullable=False),
+    sa.Column('event_key', sa.String(length=64), nullable=False),
+    sa.Column('track_id', sa.String(length=384), nullable=False),
+    sa.Column('session_id', sa.String(length=128), nullable=False),
+    sa.Column('zone_id', sa.String(length=128), nullable=False),
+    sa.Column('zone_name', sa.String(length=128), nullable=False),
+    sa.Column('event_type', sa.String(length=32), nullable=False),
+    sa.Column('direction', sa.String(length=64), nullable=True),
+    sa.Column('occurred_at', sa.DateTime(timezone=True), nullable=False),
+    sa.Column('x', sa.Float(), nullable=False),
+    sa.Column('y', sa.Float(), nullable=False),
+    sa.Column('dwell_seconds', sa.Float(), nullable=True),
+    sa.Column('payload_json', sa.JSON(), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('workspace_id', sa.String(length=36), server_default='crystal', nullable=False),
+    sa.CheckConstraint("event_type IN ('line_crossing', 'zone_enter', 'zone_exit', 'dwell')", name='ck_crystal_tracking_events_type'),
+    sa.ForeignKeyConstraint(['camera_event_id'], ['crystal_camera_events.id'], ondelete='CASCADE'),
+    sa.ForeignKeyConstraint(['camera_id'], ['crystal_cameras.id'], ondelete='CASCADE'),
+    sa.ForeignKeyConstraint(['station_id'], ['crystal_stations.id'], ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('camera_id', 'event_key', name='uq_crystal_tracking_events_camera_event_key')
+    )
+    op.create_index('ix_crystal_tracking_events_workspace_camera_occurred', 'crystal_tracking_events', ['workspace_id', 'camera_id', 'occurred_at'], unique=False)
+    op.create_index(op.f('ix_crystal_tracking_events_workspace_id'), 'crystal_tracking_events', ['workspace_id'], unique=False)
+    op.create_index('ix_crystal_tracking_events_workspace_occurred', 'crystal_tracking_events', ['workspace_id', 'occurred_at'], unique=False)
+    op.create_index('ix_crystal_tracking_events_workspace_station_occurred', 'crystal_tracking_events', ['workspace_id', 'station_id', 'occurred_at'], unique=False)
     op.create_table('crystal_training_outbox',
     sa.Column('event_id', sa.String(length=36), nullable=False),
     sa.Column('job_id', sa.String(length=36), nullable=False),
     sa.Column('status', sa.String(length=16), nullable=False),
+    sa.Column('lease_owner', sa.String(length=128), nullable=True),
     sa.Column('attempts', sa.Integer(), nullable=False),
     sa.Column('available_at', sa.DateTime(timezone=True), nullable=False),
     sa.Column('published_at', sa.DateTime(timezone=True), nullable=True),
@@ -795,16 +889,68 @@ def upgrade() -> None:
     op.create_index('ix_crystal_training_outbox_job_id', 'crystal_training_outbox', ['job_id'], unique=False)
     op.create_index('ix_crystal_training_outbox_status_available', 'crystal_training_outbox', ['status', 'available_at'], unique=False)
     op.create_index(op.f('ix_crystal_training_outbox_workspace_id'), 'crystal_training_outbox', ['workspace_id'], unique=False)
+    op.create_table('crystal_robotics_jobs',
+    sa.Column('id', sa.String(length=36), nullable=False),
+    sa.Column('configuration_id', sa.String(length=36), nullable=False),
+    sa.Column('configuration_checksum', sa.String(length=64), nullable=False),
+    sa.Column('task', sa.String(length=32), nullable=False),
+    sa.Column('status', sa.String(length=24), server_default='queued', nullable=False),
+    sa.Column('simulation_frame_id', sa.String(length=128), nullable=False),
+    sa.Column('observed_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('input_json', sa.JSON(), nullable=False),
+    sa.Column('evidence_json', sa.JSON(), nullable=False),
+    sa.Column('created_by_id', sa.String(length=128), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('completed_at', sa.DateTime(timezone=True), nullable=True),
+    sa.Column('error_message', sa.Text(), nullable=True),
+    sa.Column('workspace_id', sa.String(length=36), server_default='crystal', nullable=False),
+    sa.CheckConstraint("status IN ('queued', 'claimed', 'observing', 'estimating_pose', 'planning', 'executing', 'verifying', 'cancel_requested', 'cancelled', 'succeeded', 'completed', 'failed')", name='ck_crystal_robotics_jobs_status'),
+    sa.CheckConstraint("task IN ('object_localization', 'pose_benchmark', 'simulation_pick')", name='ck_crystal_robotics_jobs_task'),
+    sa.ForeignKeyConstraint(['configuration_id'], ['crystal_robotics_configurations.id'], ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id')
+    )
+    op.create_index('ix_crystal_robotics_jobs_workspace_created', 'crystal_robotics_jobs', ['workspace_id', 'created_at'], unique=False)
+    op.create_index(op.f('ix_crystal_robotics_jobs_workspace_id'), 'crystal_robotics_jobs', ['workspace_id'], unique=False)
+    op.create_index('ix_crystal_robotics_jobs_workspace_status', 'crystal_robotics_jobs', ['workspace_id', 'status'], unique=False)
+    op.create_table('crystal_robotics_results',
+    sa.Column('id', sa.String(length=36), nullable=False),
+    sa.Column('job_id', sa.String(length=36), nullable=False),
+    sa.Column('result_type', sa.String(length=32), nullable=False),
+    sa.Column('result_json', sa.JSON(), nullable=False),
+    sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
+    sa.Column('workspace_id', sa.String(length=36), server_default='crystal', nullable=False),
+    sa.CheckConstraint("result_type IN ('object_localization', 'pose_benchmark', 'simulation_pick')", name='ck_crystal_robotics_results_type'),
+    sa.ForeignKeyConstraint(['job_id'], ['crystal_robotics_jobs.id'], ondelete='CASCADE'),
+    sa.PrimaryKeyConstraint('id'),
+    sa.UniqueConstraint('job_id', name='uq_crystal_robotics_results_job')
+    )
+    op.create_index('ix_crystal_robotics_results_workspace_created', 'crystal_robotics_results', ['workspace_id', 'created_at'], unique=False)
+    op.create_index(op.f('ix_crystal_robotics_results_workspace_id'), 'crystal_robotics_results', ['workspace_id'], unique=False)
     # ### end Alembic commands ###
 
 
 def downgrade() -> None:
     """Downgrade schema."""
     # ### commands auto generated by Alembic - please adjust! ###
+    op.drop_index(op.f('ix_crystal_robotics_results_workspace_id'), table_name='crystal_robotics_results')
+    op.drop_index('ix_crystal_robotics_results_workspace_created', table_name='crystal_robotics_results')
+    op.drop_table('crystal_robotics_results')
+    op.drop_index('ix_crystal_robotics_jobs_workspace_status', table_name='crystal_robotics_jobs')
+    op.drop_index(op.f('ix_crystal_robotics_jobs_workspace_id'), table_name='crystal_robotics_jobs')
+    op.drop_index('ix_crystal_robotics_jobs_workspace_created', table_name='crystal_robotics_jobs')
+    op.drop_table('crystal_robotics_jobs')
     op.drop_index(op.f('ix_crystal_training_outbox_workspace_id'), table_name='crystal_training_outbox')
     op.drop_index('ix_crystal_training_outbox_status_available', table_name='crystal_training_outbox')
     op.drop_index('ix_crystal_training_outbox_job_id', table_name='crystal_training_outbox')
     op.drop_table('crystal_training_outbox')
+    op.drop_index('ix_crystal_tracking_events_workspace_station_occurred', table_name='crystal_tracking_events')
+    op.drop_index('ix_crystal_tracking_events_workspace_occurred', table_name='crystal_tracking_events')
+    op.drop_index(op.f('ix_crystal_tracking_events_workspace_id'), table_name='crystal_tracking_events')
+    op.drop_index('ix_crystal_tracking_events_workspace_camera_occurred', table_name='crystal_tracking_events')
+    op.drop_table('crystal_tracking_events')
+    op.drop_index(op.f('ix_crystal_robotics_configurations_workspace_id'), table_name='crystal_robotics_configurations')
+    op.drop_index('ix_crystal_robotics_config_workspace_station', table_name='crystal_robotics_configurations')
+    op.drop_table('crystal_robotics_configurations')
     op.drop_index('uq_crystal_one_active_deployment_per_station', table_name='crystal_deployments', postgresql_where=sa.text("status = 'active'"), sqlite_where=sa.text("status = 'active'"))
     op.drop_index(op.f('ix_crystal_deployments_workspace_id'), table_name='crystal_deployments')
     op.drop_index('ix_crystal_deployments_station_id', table_name='crystal_deployments')
@@ -889,6 +1035,9 @@ def downgrade() -> None:
     op.drop_table('crystal_model_versions')
     op.drop_index(op.f('ix_crystal_inspection_results_workspace_id'), table_name='crystal_inspection_results')
     op.drop_table('crystal_inspection_results')
+    op.drop_index(op.f('ix_crystal_inspection_dispatch_outbox_workspace_id'), table_name='crystal_inspection_dispatch_outbox')
+    op.drop_index('ix_crystal_inspection_dispatch_available', table_name='crystal_inspection_dispatch_outbox')
+    op.drop_table('crystal_inspection_dispatch_outbox')
     op.drop_index(op.f('ix_crystal_industrial_triggers_workspace_id'), table_name='crystal_industrial_triggers')
     op.drop_index('ix_crystal_industrial_triggers_integration_id', table_name='crystal_industrial_triggers')
     op.drop_index('ix_crystal_industrial_triggers_inspection_id', table_name='crystal_industrial_triggers')
@@ -933,7 +1082,9 @@ def downgrade() -> None:
     op.drop_table('crystal_recipes')
     op.drop_index(op.f('ix_crystal_models_workspace_id'), table_name='crystal_models')
     op.drop_table('crystal_models')
+    op.drop_index('ix_crystal_inspections_workspace_station_created_at', table_name='crystal_inspections')
     op.drop_index(op.f('ix_crystal_inspections_workspace_id'), table_name='crystal_inspections')
+    op.drop_index('ix_crystal_inspections_workspace_created_at', table_name='crystal_inspections')
     op.drop_index('ix_crystal_inspections_image_storage_key', table_name='crystal_inspections')
     op.drop_index('ix_crystal_inspections_execution_status', table_name='crystal_inspections')
     op.drop_index('ix_crystal_inspections_evidence_retention', table_name='crystal_inspections')

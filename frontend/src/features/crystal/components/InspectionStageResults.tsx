@@ -41,9 +41,7 @@ function StageOutputs({ stages }: { stages: readonly StageResultContract[] }) {
         ];
         const lineage = [
             ...(stage.artifacts ?? []).map((artifact) => `artifact:${artifact.model_version_id}`),
-            ...(stage.calibrations ?? []).map(
-                (calibration) => `calibration:${calibration.calibration_version_id}`,
-            ),
+            ...(stage.calibrations ?? []).map((calibration) => `calibration:${calibration.calibration_version_id}`),
         ];
         if (!lineage.length && stage.model_version_id) lineage.push(`model:${stage.model_version_id}`);
         return {

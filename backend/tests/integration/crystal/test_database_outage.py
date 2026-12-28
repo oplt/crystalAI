@@ -13,9 +13,7 @@ pytestmark = pytest.mark.integration
 async def test_database_connection_loss_is_surfaced_and_fresh_session_recovers(migrated_db):
     config, db = migrated_db
     backend_pid = await db.scalar(text("SELECT pg_backend_pid()"))
-    admin_url = make_url(config.get_main_option("sqlalchemy.url")).set(
-        drivername="postgresql"
-    )
+    admin_url = make_url(config.get_main_option("sqlalchemy.url")).set(drivername="postgresql")
     admin = await asyncpg.connect(admin_url.render_as_string(False))
     try:
         await admin.execute("SELECT pg_terminate_backend($1)", backend_pid)

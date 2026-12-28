@@ -7,6 +7,7 @@ import {
     type CrystalInspectionStatus,
 } from "@/api/crystal";
 import { queryKeys, type CrystalInspectionHistoryParams } from "@/lib/queryKeys";
+import { CRYSTAL_EVIDENCE_GC_TIME_MS, QUERY_STALE_TIMES } from "@/lib/queryTiming";
 
 const ACTIVE_STATUSES = new Set(["QUEUED", "RUNNING"]);
 const ACTIVE_POLL_MS = 2_000;
@@ -54,7 +55,8 @@ export function useInspectionDetail(inspectionId: string) {
         queryKey: queryKeys.crystal.evidence(inspectionId),
         queryFn: ({ signal }) => crystalApi.getInspectionEvidence(inspectionId, signal),
         enabled: Boolean(inspectionId),
-        staleTime: Number.POSITIVE_INFINITY,
+        staleTime: QUERY_STALE_TIMES.crystalEvidence,
+        gcTime: CRYSTAL_EVIDENCE_GC_TIME_MS,
     });
     return { statusQuery, resultQuery, evidenceQuery };
 }
@@ -67,7 +69,7 @@ export function useCrystalInspectionWorkspace(_projectId: string | undefined, ro
     const createMutation = useMutation({
         mutationFn: (input: CrystalInspectionCreateInput) => crystalApi.createInspection(input),
         onSuccess: async (inspection) => {
-            setSelection({ inspectionId: inspection.id });
+            queryClient.setQueryData(queryKeys.crystal.inspection(undefined, inspection.id), inspection);
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: queryKeys.crystal.inspectionHistoryAll }),
                 queryClient.invalidateQueries({ queryKey: queryKeys.crystal.inspectionsAll }),

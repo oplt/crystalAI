@@ -15,6 +15,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
@@ -165,19 +166,22 @@ async def get_inspection_evidence(
     inspection_id: str,
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
-) -> Response:
+) -> StreamingResponse:
     inspection_service = InspectionService(db)
-    inspection, content = await inspection_service.get_evidence(
+    inspection, content_length, stream = await inspection_service.stream_evidence(
         user_id=current_user.id,
         inspection_id=inspection_id,
     )
-    return Response(
-        content=content,
+    headers = {
+        "Cache-Control": "private, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if content_length is not None:
+        headers["Content-Length"] = str(content_length)
+    return StreamingResponse(
+        stream,
         media_type=_evidence_media_type(inspection),
-        headers={
-            "Cache-Control": "private, max-age=3600",
-            "X-Content-Type-Options": "nosniff",
-        },
+        headers=headers,
     )
 
 

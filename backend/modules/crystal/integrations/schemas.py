@@ -3,6 +3,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from backend.modules.crystal.integrations.delivery import has_recent_connector_report
+
 MAX_IMAGE_BASE64_LENGTH = 4 * ((100 * 1024 * 1024 + 2) // 3) + 16
 
 
@@ -65,6 +67,22 @@ class IndustrialIntegrationResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+    @model_validator(mode="after")
+    def show_only_evidenced_connection(self) -> "IndustrialIntegrationResponse":
+        if self.status != "connected":
+            return self
+        capability = self.capability_json
+        if self.protocol == "mqtt":
+            if not has_recent_connector_report(self):
+                self.status = "degraded"
+        elif self.protocol == "webhook" and not (
+            self.last_tested_at is not None
+            and capability.get("reported_by") == "configuration_test"
+            and capability.get("connected") is True
+        ):
+            self.status = "config_valid"
+        return self
+
 
 class IndustrialTriggerResponse(BaseModel):
     id: str
@@ -91,8 +109,15 @@ class IndustrialDeliveryResponse(BaseModel):
     broker_message_id: str | None = None
     broker_acked_at: datetime | None = None
     acknowledged_at: datetime | None
+    ack_source: Literal["manual", "downstream"] | None = None
+    acknowledged_by_id: str | None = None
+    ack_reason: str | None = None
     delivered_at: datetime | None
     created_at: datetime
+
+
+class IndustrialManualAckRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
 
 
 class IndustrialRuntimeConfigResponse(BaseModel):

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import AsyncIterator
 from functools import cached_property
 from typing import IO, Any
 
@@ -13,6 +14,10 @@ class StorageNotConfiguredError(RuntimeError):
 
 
 class ObjectStorageError(RuntimeError):
+    pass
+
+
+class ObjectTooLargeError(ObjectStorageError):
     pass
 
 
@@ -203,6 +208,51 @@ class ObjectStorage:
             return await asyncio.to_thread(_download)
         except Exception as exc:
             raise ObjectStorageError(f"Failed to download object {object_key}") from exc
+
+    async def get_object_size_and_stream(
+        self,
+        object_key: str,
+        *,
+        chunk_size: int = 64 * 1024,
+        max_bytes: int | None = None,
+    ) -> tuple[int | None, AsyncIterator[bytes]]:
+        if not self.is_configured:
+            raise StorageNotConfiguredError(
+                "Object storage is not configured. Set STORAGE_BUCKET and storage credentials."
+            )
+
+        def _open() -> tuple[int | None, Any]:
+            response = self._client.get_object(Bucket=settings.STORAGE_BUCKET, Key=object_key)
+            raw_length = response.get("ContentLength")
+            content_length = int(raw_length) if raw_length is not None else None
+            body = response["Body"]
+            if max_bytes is not None and content_length is not None and content_length > max_bytes:
+                body.close()
+                raise ObjectTooLargeError(f"Object {object_key} exceeds size limit.")
+            return content_length, body
+
+        try:
+            content_length, body = await asyncio.to_thread(_open)
+        except ObjectTooLargeError:
+            raise
+        except Exception as exc:
+            raise ObjectStorageError(f"Failed to download object {object_key}") from exc
+
+        async def _iter_chunks() -> AsyncIterator[bytes]:
+            total = 0
+            try:
+                while True:
+                    chunk = await asyncio.to_thread(body.read, chunk_size)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if max_bytes is not None and total > max_bytes:
+                        raise ObjectTooLargeError(f"Object {object_key} exceeds size limit.")
+                    yield chunk
+            finally:
+                await asyncio.to_thread(body.close)
+
+        return content_length, _iter_chunks()
 
     async def presigned_download_url(self, object_key: str, *, expires_in: int = 300) -> str:
         if not self.is_configured:

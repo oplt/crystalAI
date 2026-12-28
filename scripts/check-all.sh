@@ -40,7 +40,10 @@ run_bin() {
 run_npm() {
   local category="$1" name="$2" script="$3"
   if [[ ! -d frontend/node_modules ]]; then skip "$category" "$name" 'npm dependencies not installed'; return; fi
-  if (cd frontend && npm run --silent 2>/dev/null | grep -Eq "^[[:space:]]+$script([[:space:]]|$)"); then
+  if (cd frontend && node -e '
+    const scripts = require("./package.json").scripts || {};
+    process.exit(Object.prototype.hasOwnProperty.call(scripts, process.argv[1]) ? 0 : 1);
+  ' "$script"); then
     run "$category" "$name" bash -c 'cd frontend && CI=true npm run "$1"' _ "$script"
   else
     skip "$category" "$name" "No frontend npm script: $script"

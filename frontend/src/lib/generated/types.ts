@@ -1113,7 +1113,10 @@ export type IndustrialDeliveryFailureRequest = {
   };
 
 export type IndustrialDeliveryResponse = {
+    "ack_reason"?: string | null;
+    "ack_source"?: "manual" | "downstream" | null;
     "acknowledged_at": string | null;
+    "acknowledged_by_id"?: string | null;
     "attempt_count": number;
     "broker_acked_at"?: string | null;
     "broker_message_id"?: string | null;
@@ -1174,6 +1177,10 @@ export type IndustrialIntegrationUpdate = {
     "node_mappings"?: Record<string, string> | null;
     "station_id"?: string | null;
     "timeout_settings"?: Record<string, unknown> | null;
+  };
+
+export type IndustrialManualAckRequest = {
+    "reason": string;
   };
 
 export type IndustrialPendingDelivery = {
