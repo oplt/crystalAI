@@ -11,7 +11,7 @@ import { ResourceBoundary, ResourceList, ResourcePage } from "../configuration/R
 export default function CrystalStationsPage() {
     const stations = useQuery({
         queryKey: queryKeys.crystal.stations(),
-        queryFn: ({ signal }) => crystalApi.listStations(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listStations(signal),
     });
     return (
         <ResourcePage

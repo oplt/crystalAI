@@ -34,8 +34,6 @@ def test_registration_mode_returns_one_time_credentials_without_an_image(
             "--register",
             "--api-url",
             "http://control.test/api/v1/crystal",
-            "--project-id",
-            "project-1",
             "--station-id",
             "station-1",
             "--camera-name",
@@ -52,7 +50,6 @@ def test_registration_mode_returns_one_time_credentials_without_an_image(
     assert exit_code == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload == {"camera_id": "cam-1", "token": "one-time-token"}
-    assert seen["request"].project_id == "project-1"
     assert seen["request"].source_config == {"path": "movie.mp4"}
     assert seen["kwargs"]["token"] == "user-access-token"
 
@@ -73,8 +70,6 @@ def test_registration_requires_a_user_access_token(monkeypatch, capsys) -> None:
             "--register",
             "--api-url",
             "http://control.test/api/v1/crystal",
-            "--project-id",
-            "project-1",
             "--station-id",
             "station-1",
             "--camera-name",

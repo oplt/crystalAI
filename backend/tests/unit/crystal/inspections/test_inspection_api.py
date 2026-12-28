@@ -21,7 +21,6 @@ def _inspection() -> SimpleNamespace:
     now = datetime.now(UTC)
     return SimpleNamespace(
         id="inspection-1",
-        project_id="project-1",
         model_version_id="version-1",
         model_version="v1",
         status="QUEUED",
@@ -101,7 +100,6 @@ def test_create_inspection_accepts_multipart_image(monkeypatch) -> None:
         response = client.post(
             "/api/v1/crystal/inspections",
             data={
-                "project_id": "project-1",
                 "model_version_id": "version-1",
                 "rules": json.dumps([{"type": "object_presence", "class_name": "cap"}]),
             },
@@ -120,9 +118,7 @@ def test_inspection_status_and_history_have_separate_states(monkeypatch) -> None
     service.inspection.decision = "REVIEW"
     with _client(monkeypatch, service) as client:
         status_response = client.get("/api/v1/crystal/inspections/inspection-1")
-        history_response = client.get(
-            "/api/v1/crystal/inspections/history", params={"project_id": "project-1"}
-        )
+        history_response = client.get("/api/v1/crystal/inspections/history")
 
     assert status_response.status_code == 200
     assert status_response.json()["status"] == "COMPLETED"
@@ -138,14 +134,18 @@ def test_history_forwards_execution_and_decision_filters(monkeypatch) -> None:
     with _client(monkeypatch, service) as client:
         response = client.get(
             "/api/v1/crystal/inspections/history",
-            params={"project_id": "project-1", "status": "COMPLETED", "decision": "REVIEW"},
+            params={"status": "COMPLETED", "decision": "REVIEW"},
         )
 
     assert response.status_code == 200
-    assert "project_id" not in service.history_values
-    assert service.history_values["status"] == "COMPLETED"
-    assert service.history_values["decision"] == "REVIEW"
-    assert service.history_values["cursor"] is None
+    assert service.history_values == {
+        "user_id": "user-1",
+        "status": "COMPLETED",
+        "decision": "REVIEW",
+        "limit": 50,
+        "offset": 0,
+        "cursor": None,
+    }
 
 
 def test_history_forwards_stable_cursor(monkeypatch) -> None:
@@ -270,7 +270,6 @@ def test_create_inspection_rejects_oversized_upload_before_service(monkeypatch) 
         response = client.post(
             "/api/v1/crystal/inspections",
             data={
-                "project_id": "project-1",
                 "model_version_id": "version-1",
                 "rules": "[]",
             },
@@ -288,7 +287,6 @@ def test_create_inspection_rejects_too_many_rules_before_service(monkeypatch) ->
         response = client.post(
             "/api/v1/crystal/inspections",
             data={
-                "project_id": "project-1",
                 "model_version_id": "version-1",
                 "rules": json.dumps(rules),
             },

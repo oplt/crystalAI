@@ -70,7 +70,7 @@ export default function CrystalInspectionPage() {
     const navigate = useNavigate();
     const { inspectionId: routeInspectionId } = useParams<{ inspectionId: string }>();
     const models = useCrystalModels();
-    const workspace = useCrystalInspectionWorkspace(undefined, routeInspectionId);
+    const workspace = useCrystalInspectionWorkspace(routeInspectionId);
     const [file, setFile] = useState<File | null>(null);
     const [versionId, setVersionId] = useState("");
     const [drafts, setDrafts] = useState<CrystalInspectionRuleDraft[]>([]);

@@ -302,8 +302,13 @@ def test_timed_out_trigger_releases_registry_after_late_worker_completion():
         pipeline.close()
 
 
-def test_registration_does_not_require_or_forward_project_scope():
+def test_registration_payload_has_no_client_scope():
     from crystal_runtime.contracts import RuntimeRegistrationRequest
 
     request = RuntimeRegistrationRequest(station_id="station", name="camera", source_type="usb")
-    assert "project_id" not in request.model_dump(mode="json")
+    assert set(request.model_dump(mode="json")) == {
+        "station_id",
+        "name",
+        "source_type",
+        "source_config",
+    }

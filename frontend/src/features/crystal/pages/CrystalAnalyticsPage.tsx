@@ -108,11 +108,11 @@ function useTrackingAnalyticsPageState() {
     const [cameraId, setCameraId] = useState("");
     const stations = useQuery({
         queryKey: ["crystal", "stations"],
-        queryFn: ({ signal }) => crystalApi.listStations(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listStations(signal),
     });
     const cameras = useQuery({
         queryKey: ["crystal", "cameras"],
-        queryFn: ({ signal }) => crystalApi.listCameras(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listCameras(signal),
     });
     const analytics = useCrystalTrackingAnalytics({
         period,

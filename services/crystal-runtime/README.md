@@ -181,7 +181,7 @@ is not written to logs or configuration files):
 ```bash
 uv run --extra cpu crystal-runtime --register \
   --api-url http://127.0.0.1:8000/api/v1/crystal \
-  --project-id PROJECT_ID --station-id STATION_ID --camera-name "Line 1" \
+  --station-id STATION_ID --camera-name "Line 1" \
   --source-type mp4 --source-config '{"path":"/data/line.mp4"}'
 ```
 

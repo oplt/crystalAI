@@ -41,7 +41,7 @@ class InspectionDecision(StrEnum):
 
 
 class CrystalInspection(WorkspaceScoped, Base):
-    """Project-scoped inspection record and evidence metadata."""
+    """Workspace-scoped inspection record and evidence metadata."""
 
     __tablename__ = "crystal_inspections"
     __table_args__ = (

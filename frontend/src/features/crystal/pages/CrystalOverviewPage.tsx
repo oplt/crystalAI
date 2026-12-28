@@ -259,15 +259,15 @@ function OverviewToolbar(props: {
 function useOverviewData(period: AnalyticsPeriod, stationId: string) {
     const overviewQuery = useQuery({
         queryKey: ["crystal", "overview"],
-        queryFn: ({ signal }) => crystalApi.overview(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.overview(signal),
     });
     const stationsQuery = useQuery({
         queryKey: ["crystal", "stations"],
-        queryFn: ({ signal }) => crystalApi.listStations(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listStations(signal),
     });
     const camerasQuery = useQuery({
         queryKey: ["crystal", "cameras"],
-        queryFn: ({ signal }) => crystalApi.listCameras(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listCameras(signal),
     });
     const analyticsQuery = useCrystalAnalytics({ period, stationId: stationId || undefined, recentLimit: 5 });
     const readinessQuery = useQuery({

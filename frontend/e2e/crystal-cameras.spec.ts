@@ -16,7 +16,6 @@ const user = {
 
 const station = {
     id: "station-1",
-    project_id: "project-1",
     name: "Station 1",
     description: null,
     location: null,
@@ -26,7 +25,6 @@ const station = {
 
 const camera = {
     id: "camera-1",
-    project_id: "project-1",
     station_id: "station-1",
     name: "Line 1",
     source_type: "mp4",
@@ -51,9 +49,6 @@ async function mockCameraApi(page: Page) {
         if (path.endsWith("/auth/me")) return json(route, user);
         if (path.endsWith("/crystal/overview")) {
             return json(route, {
-                accessible_project_count: 1,
-                project: null,
-                projects: [{ id: "project-1", name: "Plant" }],
                 modules: [],
             });
         }

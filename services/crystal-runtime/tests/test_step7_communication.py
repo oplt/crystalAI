@@ -98,7 +98,6 @@ def test_registration_then_authenticated_heartbeat_recipe_and_event() -> None:
     )
     registration = client.register(
         contracts.RuntimeRegistrationRequest(
-            project_id="project-1",
             station_id="station-1",
             name="Line 1",
             source_type="mp4",
@@ -142,7 +141,6 @@ def test_registration_can_use_an_existing_bearer_transport() -> None:
 
     client.register(
         contracts.RuntimeRegistrationRequest(
-            project_id="project-1",
             station_id="station-1",
             name="Line 1",
             source_type="mp4",

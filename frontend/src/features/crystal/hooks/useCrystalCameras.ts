@@ -6,7 +6,7 @@ import { CAMERA_POLL_INTERVAL_MS, cameraPollInterval } from "../cameraUtils";
 export function useCrystalCameras() {
     return useQuery({
         queryKey: queryKeys.crystal.camerasAll,
-        queryFn: ({ signal }) => crystalApi.listCameras(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listCameras(signal),
         enabled: true,
         refetchInterval: CAMERA_POLL_INTERVAL_MS,
         refetchIntervalInBackground: false,
@@ -16,16 +16,14 @@ export function useCrystalCameras() {
 export function useCameraStations() {
     return useQuery({
         queryKey: queryKeys.crystal.stations(),
-        queryFn: ({ signal }) => crystalApi.listStations(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listStations(signal),
         enabled: true,
     });
 }
 
 export function useCrystalCamera(cameraId: string) {
     return useQuery({
-        // The live route contains only a camera ID. Its project is resolved by
-        // the authenticated response before dependent queries are enabled.
-        queryKey: queryKeys.crystal.camera(undefined, cameraId),
+        queryKey: queryKeys.crystal.camera(cameraId),
         queryFn: ({ signal }) => crystalApi.getCamera(cameraId, signal),
         enabled: Boolean(cameraId),
         refetchInterval: (query) =>
@@ -36,7 +34,7 @@ export function useCrystalCamera(cameraId: string) {
 
 export function useCrystalCameraHealth(cameraId: string, enabled: boolean, status?: string) {
     return useQuery({
-        queryKey: queryKeys.crystal.cameraHealth(undefined, cameraId),
+        queryKey: queryKeys.crystal.cameraHealth(cameraId),
         queryFn: ({ signal }) => crystalApi.getCameraHealth(cameraId, signal),
         enabled: enabled && Boolean(cameraId),
         refetchInterval: (query) =>
@@ -47,7 +45,7 @@ export function useCrystalCameraHealth(cameraId: string, enabled: boolean, statu
 
 export function useCrystalCameraPreview(cameraId: string, previewUpdatedAt: string | null | undefined) {
     return useQuery({
-        queryKey: [...queryKeys.crystal.cameraPreview(undefined, cameraId), previewUpdatedAt],
+        queryKey: [...queryKeys.crystal.cameraPreview(cameraId), previewUpdatedAt],
         queryFn: ({ signal }) => crystalApi.getCameraPreview(cameraId, signal),
         enabled: Boolean(previewUpdatedAt && cameraId),
         staleTime: Infinity,

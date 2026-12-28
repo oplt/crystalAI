@@ -10,7 +10,7 @@ import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
 export default function CrystalCamerasPage() {
     const cameras = useQuery({
         queryKey: ["crystal", "cameras"],
-        queryFn: ({ signal }) => crystalApi.listCameras(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listCameras(signal),
     });
     return (
         <PageShell width="wide">

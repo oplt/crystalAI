@@ -242,7 +242,7 @@ function TrainingJobsListSection({ canWrite }: { canWrite: boolean }) {
     const [exportError, setExportError] = useState<string | null>(null);
     const jobsQuery = useQuery({
         queryKey: queryKeys.crystal.training,
-        queryFn: ({ signal }) => crystalApi.listTrainingJobs(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listTrainingJobs(signal),
         refetchInterval: (query) => {
             if (query.state.status === "error") return false;
             const jobs = query.state.data ?? [];
@@ -361,7 +361,7 @@ function TrainingPageBody({
 export default function CrystalTrainingPage() {
     const overviewQuery = useQuery({
         queryKey: queryKeys.crystal.overview(),
-        queryFn: ({ signal }) => crystalApi.overview(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.overview(signal),
     });
     const trainingModule = findTrainingModule(overviewQuery.data?.modules);
     const enabled = Boolean(trainingModule && trainingModule.available && trainingModule.state !== "disabled");

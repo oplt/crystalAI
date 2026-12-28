@@ -154,11 +154,11 @@ function CalibrationRow({ item, canWrite }: { item: CrystalCalibration; canWrite
 export default function CrystalCalibrationsPage() {
     const overview = useQuery({
         queryKey: queryKeys.crystal.overview(),
-        queryFn: ({ signal }) => crystalApi.overview(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.overview(signal),
     });
     const stations = useQuery({
         queryKey: queryKeys.crystal.stations(),
-        queryFn: ({ signal }) => crystalApi.listStations(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listStations(signal),
         enabled: overview.isSuccess,
     });
     const calibrations = useQuery({

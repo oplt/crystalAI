@@ -17,7 +17,6 @@ const user = {
 
 const model = {
     id: "m1",
-    project_id: "p1",
     name: "surface-detector",
     task_type: "object_detection",
     description: null,
@@ -28,7 +27,6 @@ const model = {
 
 const inspection = {
     id: "i1",
-    project_id: "p1",
     model_version_id: "v1",
     model_version: "1.0.0",
     status: "COMPLETED",
@@ -55,9 +53,6 @@ async function mockCrystalApi(page: Page) {
         if (path.endsWith("/auth/me")) return json(route, user);
         if (path.endsWith("/crystal/overview")) {
             return json(route, {
-                accessible_project_count: 1,
-                project: null,
-                projects: [{ id: "p1", name: "Plant" }],
                 modules: [],
             });
         }

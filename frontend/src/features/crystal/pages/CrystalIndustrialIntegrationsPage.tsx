@@ -165,12 +165,12 @@ function IntegrationRow({ item, canWrite }: { item: CrystalIndustrialIntegration
 export default function CrystalIndustrialIntegrationsPage() {
     const overview = useQuery({
         queryKey: queryKeys.crystal.overview(),
-        queryFn: ({ signal }) => crystalApi.overview(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.overview(signal),
     });
     const canWrite = overview.data?.role === "owner" || overview.data?.role === "editor";
     const integrations = useQuery({
         queryKey: queryKeys.crystal.industrial,
-        queryFn: ({ signal }) => crystalApi.listIndustrialIntegrations(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listIndustrialIntegrations(signal),
     });
     return (
         <ResourcePage

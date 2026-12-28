@@ -23,7 +23,7 @@ class ModelVersionStatus(StrEnum):
 
 
 class CrystalModel(WorkspaceScoped, Base):
-    """Logical AI model scoped to a Crystal project."""
+    """Logical AI model scoped to the shared Crystal workspace."""
 
     __tablename__ = "crystal_models"
     __table_args__ = (UniqueConstraint("name", name="uq_crystal_models_name"),)

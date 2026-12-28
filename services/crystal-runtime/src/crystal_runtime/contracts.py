@@ -267,11 +267,10 @@ class RuntimeHealth(BaseModel):
 
 
 class RuntimeRegistrationRequest(BaseModel):
-    """Browser-authorized registration payload; project scope is server-resolved."""
+    """Browser-authorized registration payload; workspace scope is server-resolved."""
 
     model_config = ConfigDict(extra="forbid")
 
-    project_id: str | None = Field(default=None, exclude=True, min_length=1, max_length=128)
     station_id: str = Field(min_length=1, max_length=36)
     name: str = Field(min_length=1, max_length=128)
     source_type: SourceType

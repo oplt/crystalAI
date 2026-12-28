@@ -191,11 +191,6 @@ export interface CrystalTrainingJobImportInput {
     version?: string;
 }
 
-function query(projectId?: string): string {
-    if (!projectId) return "";
-    return `?project_id=${encodeURIComponent(projectId)}`;
-}
-
 function historyQuery(options: CrystalInspectionHistoryOptions): string {
     const search = new URLSearchParams();
     if (options.status) search.set("status", options.status);
@@ -234,8 +229,8 @@ export const crystalApi = {
     ...crystalCameraApi,
     productionReadiness: (signal?: AbortSignal) =>
         apiFetch<CrystalProductionReadiness>("/crystal/production-readiness", { signal, cache: "no-store" }),
-    listIndustrialIntegrations: (projectId?: string, signal?: AbortSignal) =>
-        apiFetch<CrystalIndustrialIntegration[]>(`/crystal/industrial-integrations${query(projectId)}`, {
+    listIndustrialIntegrations: (signal?: AbortSignal) =>
+        apiFetch<CrystalIndustrialIntegration[]>(`/crystal/industrial-integrations`, {
             signal,
             cache: "no-store",
         }),
@@ -264,8 +259,8 @@ export const crystalApi = {
             `/crystal/industrial-integrations/${encodeURIComponent(integrationId)}/heartbeat`,
             { method: "POST" },
         ),
-    listDatasets: (projectId?: string, signal?: AbortSignal) =>
-        apiFetch<CrystalDataset[]>(`/crystal/datasets${query(projectId)}`, { signal, cache: "no-store" }),
+    listDatasets: (signal?: AbortSignal) =>
+        apiFetch<CrystalDataset[]>(`/crystal/datasets`, { signal, cache: "no-store" }),
     createDataset: (payload: import("@/lib/generated/types").DatasetCreate) =>
         apiFetch<CrystalDataset>("/crystal/datasets", { method: "POST", body: JSON.stringify(payload) }),
     listDatasetClasses: (datasetId: string, signal?: AbortSignal) =>
@@ -307,8 +302,8 @@ export const crystalApi = {
         apiFetch<CrystalDatasetVersion>(`/crystal/dataset-versions/${encodeURIComponent(versionId)}/publish`, {
             method: "POST",
         }),
-    listTrainingJobs: (projectId?: string, signal?: AbortSignal) =>
-        apiFetch<CrystalTrainingJob[]>(`/crystal/training/jobs${query(projectId)}`, { signal, cache: "no-store" }),
+    listTrainingJobs: (signal?: AbortSignal) =>
+        apiFetch<CrystalTrainingJob[]>(`/crystal/training/jobs`, { signal, cache: "no-store" }),
     createTrainingJob: (payload: Record<string, unknown>) =>
         apiFetch<CrystalTrainingJob>("/crystal/training/jobs", { method: "POST", body: JSON.stringify(payload) }),
     getTrainingJob: (jobId: string, signal?: AbortSignal) =>
@@ -344,8 +339,8 @@ export const crystalApi = {
             method: "POST",
             body: JSON.stringify(payload),
         }),
-    listStations: (projectId?: string, signal?: AbortSignal) =>
-        apiFetch<CrystalStation[]>(`/crystal/stations${query(projectId)}`, { signal, cache: "no-store" }),
+    listStations: (signal?: AbortSignal) =>
+        apiFetch<CrystalStation[]>(`/crystal/stations`, { signal, cache: "no-store" }),
     createStation: (payload: import("@/lib/generated/types").StationCreate) =>
         apiFetch<CrystalStation>("/crystal/stations", { method: "POST", body: JSON.stringify(payload) }),
     updateStation: (stationId: string, payload: import("@/lib/generated/types").StationUpdate) =>
@@ -355,8 +350,7 @@ export const crystalApi = {
         }),
     deleteStation: (stationId: string) =>
         apiFetch<void>(`/crystal/stations/${encodeURIComponent(stationId)}`, { method: "DELETE" }),
-    listRecipes: (projectId?: string, signal?: AbortSignal) =>
-        apiFetch<CrystalRecipe[]>(`/crystal/recipes${query(projectId)}`, { signal, cache: "no-store" }),
+    listRecipes: (signal?: AbortSignal) => apiFetch<CrystalRecipe[]>(`/crystal/recipes`, { signal, cache: "no-store" }),
     createRecipe: (payload: import("@/lib/generated/types").RecipeCreate) =>
         apiFetch<CrystalRecipe>("/crystal/recipes", { method: "POST", body: JSON.stringify(payload) }),
     listRecipeVersions: (recipeId: string, signal?: AbortSignal) =>
@@ -381,18 +375,16 @@ export const crystalApi = {
             body: formData,
         });
     },
-    listDeployments: (projectId?: string, signal?: AbortSignal) =>
-        apiFetch<CrystalDeployment[]>(`/crystal/deployments${query(projectId)}`, { signal, cache: "no-store" }),
+    listDeployments: (signal?: AbortSignal) =>
+        apiFetch<CrystalDeployment[]>(`/crystal/deployments`, { signal, cache: "no-store" }),
     activateDeployment: (payload: import("@/lib/generated/types").DeploymentCreate) =>
         apiFetch<CrystalDeployment>("/crystal/deployments", { method: "POST", body: JSON.stringify(payload) }),
     rollbackDeployment: (deploymentId: string) =>
         apiFetch<CrystalDeployment>(`/crystal/deployments/${encodeURIComponent(deploymentId)}/rollback`, {
             method: "POST",
         }),
-    overview: (projectId?: string, signal?: AbortSignal) =>
-        apiFetch<CrystalOverview>(`/crystal/overview${query(projectId)}`, { signal, cache: "no-store" }),
-    listModels: (projectId?: string, signal?: AbortSignal) =>
-        apiFetch<CrystalModel[]>(`/crystal/models${query(projectId)}`, { signal, cache: "no-store" }),
+    overview: (signal?: AbortSignal) => apiFetch<CrystalOverview>(`/crystal/overview`, { signal, cache: "no-store" }),
+    listModels: (signal?: AbortSignal) => apiFetch<CrystalModel[]>(`/crystal/models`, { signal, cache: "no-store" }),
     createModel: (payload: CrystalModelCreateInput) =>
         apiFetch<CrystalModel>("/crystal/models", {
             method: "POST",
@@ -446,8 +438,8 @@ export const crystalApi = {
             signal,
             cache: "no-store",
         }),
-    listInspections: (projectId?: string, signal?: AbortSignal) =>
-        apiFetch<CrystalInspectionStatus[]>(`/crystal/inspections${query(projectId)}`, {
+    listInspections: (signal?: AbortSignal) =>
+        apiFetch<CrystalInspectionStatus[]>(`/crystal/inspections`, {
             signal,
             cache: "no-store",
         }),

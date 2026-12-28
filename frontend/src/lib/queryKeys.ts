@@ -1,7 +1,6 @@
 import type { Query, QueryClient, QueryFilters } from "@tanstack/react-query";
 
 export type CrystalInspectionHistoryParams = {
-    projectId?: string;
     status?: string;
     decision?: string;
     limit: number;
@@ -23,8 +22,8 @@ export const queryKeys = {
     },
     crystal: {
         all: ["crystal"] as const,
-        overview: (projectId?: string) => ["crystal", "overview", projectId ?? "all"] as const,
-        stations: (projectId?: string) => ["crystal", "stations", projectId ?? "all"] as const,
+        overview: () => ["crystal", "overview"] as const,
+        stations: () => ["crystal", "stations"] as const,
         recipes: ["crystal", "recipes"] as const,
         recipeVersionsAll: ["crystal", "recipe-versions"] as const,
         recipeVersions: (id: string) => ["crystal", "recipe-versions", id] as const,
@@ -39,29 +38,20 @@ export const queryKeys = {
         industrialDeliveries: (id: string) => ["crystal", "industrial-integrations", id, "deliveries"] as const,
         camerasAll: ["crystal", "cameras"] as const,
         cameraAll: ["crystal", "camera"] as const,
-        cameras: (projectId?: string) => ["crystal", "cameras", projectId ?? "all"] as const,
-        camera: (projectId: string | undefined, cameraId: string) =>
-            ["crystal", "camera", projectId ?? "all", cameraId] as const,
-        cameraHealth: (projectId: string | undefined, cameraId: string) =>
-            ["crystal", "camera-health", projectId ?? "all", cameraId] as const,
-        cameraPreview: (projectId: string | undefined, cameraId: string) =>
-            ["crystal", "camera-preview", projectId ?? "all", cameraId] as const,
+        camera: (cameraId: string) => ["crystal", "camera", cameraId] as const,
+        cameraHealth: (cameraId: string) => ["crystal", "camera-health", cameraId] as const,
+        cameraPreview: (cameraId: string) => ["crystal", "camera-preview", cameraId] as const,
         modelsAll: ["crystal", "models"] as const,
         modelAll: ["crystal", "model"] as const,
-        models: (projectId?: string) => ["crystal", "models", projectId ?? "all"] as const,
-        model: (projectId: string | undefined, modelId: string) =>
-            ["crystal", "model", projectId ?? "all", modelId] as const,
+        model: (modelId: string) => ["crystal", "model", modelId] as const,
         inspectionsAll: ["crystal", "inspections"] as const,
         analyticsAll: ["crystal", "analytics"] as const,
         analyticsSummary: (params: Record<string, unknown>) => ["crystal", "analytics", params] as const,
         trackingAnalyticsSummary: (params: Record<string, unknown>) =>
             ["crystal", "tracking-analytics", params] as const,
-        inspections: (projectId?: string) => ["crystal", "inspections", projectId ?? "all"] as const,
         inspectionHistoryAll: ["crystal", "inspection-history"] as const,
-        inspection: (projectId: string | undefined, inspectionId: string) =>
-            ["crystal", "inspection", projectId ?? "all", inspectionId] as const,
-        inspectionResult: (projectId: string | undefined, inspectionId: string) =>
-            ["crystal", "inspection-result", projectId ?? "all", inspectionId] as const,
+        inspection: (inspectionId: string) => ["crystal", "inspection", inspectionId] as const,
+        inspectionResult: (inspectionId: string) => ["crystal", "inspection-result", inspectionId] as const,
         inspectionHistory: (params: CrystalInspectionHistoryParams) =>
             ["crystal", "inspection-history", params] as const,
         evidence: (inspectionId: string) => ["crystal", "evidence", inspectionId] as const,

@@ -13,7 +13,7 @@ export default function CrystalRecipesPage() {
     const [selected, setSelected] = useState("");
     const recipes = useQuery({
         queryKey: queryKeys.crystal.recipes,
-        queryFn: ({ signal }) => crystalApi.listRecipes(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listRecipes(signal),
     });
     const activeId = recipes.data?.some((item) => item.id === selected) ? selected : (recipes.data?.[0]?.id ?? "");
     return (

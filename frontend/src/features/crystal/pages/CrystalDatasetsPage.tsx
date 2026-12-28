@@ -13,7 +13,7 @@ export default function CrystalDatasetsPage() {
     const [selected, setSelected] = useState("");
     const datasets = useQuery({
         queryKey: queryKeys.crystal.datasets,
-        queryFn: ({ signal }) => crystalApi.listDatasets(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listDatasets(signal),
     });
     const activeId = datasets.data?.some((item) => item.id === selected) ? selected : (datasets.data?.[0]?.id ?? "");
     return (

@@ -37,7 +37,7 @@ class CameraStatus(StrEnum):
 
 
 class CrystalCamera(WorkspaceScoped, Base):
-    """Project-scoped camera and its latest runtime health/preview state."""
+    """Workspace-scoped camera and its latest runtime health/preview state."""
 
     __tablename__ = "crystal_cameras"
     __table_args__ = (

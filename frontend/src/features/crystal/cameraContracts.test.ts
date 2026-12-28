@@ -8,25 +8,10 @@ describe("Crystal camera contracts", () => {
         expect(ROUTES.crystalCamera).toBe("/crystal/cameras/:cameraId");
     });
 
-    it("scopes camera queries to the selected project", () => {
-        expect(queryKeys.crystal.cameras("project-1")).toEqual(["crystal", "cameras", "project-1"]);
-        expect(queryKeys.crystal.camera("project-1", "camera-1")).toEqual([
-            "crystal",
-            "camera",
-            "project-1",
-            "camera-1",
-        ]);
-        expect(queryKeys.crystal.cameraHealth("project-1", "camera-1")).toEqual([
-            "crystal",
-            "camera-health",
-            "project-1",
-            "camera-1",
-        ]);
-        expect(queryKeys.crystal.cameraPreview("project-1", "camera-1")).toEqual([
-            "crystal",
-            "camera-preview",
-            "project-1",
-            "camera-1",
-        ]);
+    it("keys camera queries by camera ID", () => {
+        expect(queryKeys.crystal.camerasAll).toEqual(["crystal", "cameras"]);
+        expect(queryKeys.crystal.camera("camera-1")).toEqual(["crystal", "camera", "camera-1"]);
+        expect(queryKeys.crystal.cameraHealth("camera-1")).toEqual(["crystal", "camera-health", "camera-1"]);
+        expect(queryKeys.crystal.cameraPreview("camera-1")).toEqual(["crystal", "camera-preview", "camera-1"]);
     });
 });

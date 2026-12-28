@@ -35,7 +35,7 @@ export function useInspectionHistory(
 
 export function useInspectionDetail(inspectionId: string) {
     const statusQuery = useQuery({
-        queryKey: queryKeys.crystal.inspection(undefined, inspectionId),
+        queryKey: queryKeys.crystal.inspection(inspectionId),
         queryFn: ({ signal }) => crystalApi.getInspection(inspectionId, signal),
         enabled: Boolean(inspectionId),
         refetchInterval: (query) => {
@@ -47,7 +47,7 @@ export function useInspectionDetail(inspectionId: string) {
     });
     const terminal = Boolean(statusQuery.data && !isInspectionActive(statusQuery.data.status));
     const resultQuery = useQuery({
-        queryKey: queryKeys.crystal.inspectionResult(undefined, inspectionId),
+        queryKey: queryKeys.crystal.inspectionResult(inspectionId),
         queryFn: ({ signal }) => crystalApi.getInspectionResult(inspectionId, signal),
         enabled: Boolean(inspectionId && terminal),
     });
@@ -61,7 +61,7 @@ export function useInspectionDetail(inspectionId: string) {
     return { statusQuery, resultQuery, evidenceQuery };
 }
 
-export function useCrystalInspectionWorkspace(_projectId: string | undefined, routeInspectionId?: string) {
+export function useCrystalInspectionWorkspace(routeInspectionId?: string) {
     const queryClient = useQueryClient();
     const [selection, setSelection] = useState<{ inspectionId: string } | null>(null);
     const activeInspectionId = routeInspectionId ?? selection?.inspectionId ?? null;
@@ -69,7 +69,7 @@ export function useCrystalInspectionWorkspace(_projectId: string | undefined, ro
     const createMutation = useMutation({
         mutationFn: (input: CrystalInspectionCreateInput) => crystalApi.createInspection(input),
         onSuccess: async (inspection) => {
-            queryClient.setQueryData(queryKeys.crystal.inspection(undefined, inspection.id), inspection);
+            queryClient.setQueryData(queryKeys.crystal.inspection(inspection.id), inspection);
             await Promise.all([
                 queryClient.invalidateQueries({ queryKey: queryKeys.crystal.inspectionHistoryAll }),
                 queryClient.invalidateQueries({ queryKey: queryKeys.crystal.inspectionsAll }),

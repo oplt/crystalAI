@@ -21,13 +21,8 @@ export type CrystalCameraStatus = CameraStatus;
 export type CrystalCameraCreateInput = CameraCreate;
 export type CrystalCameraUpdateInput = CameraUpdate;
 
-function cameraQuery(projectId?: string): string {
-    return projectId ? `?project_id=${encodeURIComponent(projectId)}` : "";
-}
-
 export const crystalCameraApi = {
-    listCameras: (projectId?: string, signal?: AbortSignal) =>
-        apiFetch<CrystalCamera[]>(`/crystal/cameras${cameraQuery(projectId)}`, { signal, cache: "no-store" }),
+    listCameras: (signal?: AbortSignal) => apiFetch<CrystalCamera[]>("/crystal/cameras", { signal, cache: "no-store" }),
     getCamera: (cameraId: string, signal?: AbortSignal) =>
         apiFetch<CrystalCamera>(`/crystal/cameras/${encodeURIComponent(cameraId)}`, {
             signal,

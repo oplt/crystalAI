@@ -30,7 +30,6 @@ def test_rule_labels_and_rule_counts_are_bounded() -> None:
 
     request = {
         "inspection_id": "inspection-1",
-        "project_id": "project-1",
         "model_version_id": "version-1",
         "model_version": "v1",
         "image_storage_key": "image-key",
@@ -46,7 +45,7 @@ def test_rule_labels_and_rule_counts_are_bounded() -> None:
 
 @pytest.mark.asyncio
 async def test_model_version_rejects_path_traversal(monkeypatch) -> None:
-    model = SimpleNamespace(id="model-1", project_id="project-1")
+    model = SimpleNamespace(id="model-1")
     monkeypatch.setattr(service, "get_model", AsyncMock(return_value=model))
     store = AsyncMock()
     monkeypatch.setattr(service, "_store_artifact", store)
@@ -116,7 +115,7 @@ async def test_configured_inspection_storage_rejects_traversal() -> None:
 
 @pytest.mark.asyncio
 async def test_model_artifact_size_is_bounded(monkeypatch) -> None:
-    model = SimpleNamespace(id="model-1", project_id="project-1")
+    model = SimpleNamespace(id="model-1")
     monkeypatch.setattr(service, "get_model", AsyncMock(return_value=model))
     monkeypatch.setattr(service.settings, "STORAGE_MAX_OBJECT_BYTES", 8)
     monkeypatch.setattr(service, "_store_artifact", AsyncMock())
@@ -143,7 +142,7 @@ async def test_model_artifact_size_is_bounded(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_model_failed_version_insert_cleans_up_artifact(monkeypatch) -> None:
-    model = SimpleNamespace(id="model-1", project_id="project-1")
+    model = SimpleNamespace(id="model-1")
     monkeypatch.setattr(service, "get_model", AsyncMock(return_value=model))
     monkeypatch.setattr(service, "_store_artifact", AsyncMock())
     delete = AsyncMock()
@@ -171,7 +170,7 @@ async def test_model_failed_version_insert_cleans_up_artifact(monkeypatch) -> No
 
 
 @pytest.mark.asyncio
-async def test_history_uses_explicit_crystal_membership_instead_of_projects(monkeypatch) -> None:
+async def test_history_uses_explicit_crystal_membership(monkeypatch) -> None:
     authorize = AsyncMock()
     monkeypatch.setattr(inspection_service, "authorize_crystal_operator", authorize)
     repo = SimpleNamespace(list_history=AsyncMock(return_value=([], 0, False)))

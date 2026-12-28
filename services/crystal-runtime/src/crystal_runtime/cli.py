@@ -182,7 +182,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--api-token", "--token", dest="api_token", default=None)
     parser.add_argument("--api-timeout", type=float, default=None)
     parser.add_argument("--camera-id", default=None)
-    parser.add_argument("--project-id", default=None)
     parser.add_argument("--station-id", default=None)
     parser.add_argument("--camera-name", "--name", dest="camera_name", default=None)
     parser.add_argument("--source-type", choices=[item.value for item in SourceType], default=None)
@@ -456,7 +455,6 @@ def _registration_main(args: argparse.Namespace) -> int:
     if not args.station_id or not args.camera_name:
         raise ValueError("registration requires --station-id and --camera-name")
     request = RuntimeRegistrationRequest(
-        project_id=args.project_id,
         station_id=args.station_id,
         name=args.camera_name,
         source_type=source_type,

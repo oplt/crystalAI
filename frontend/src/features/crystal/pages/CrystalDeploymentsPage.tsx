@@ -21,15 +21,15 @@ export default function CrystalDeploymentsPage() {
     const [recipeId, setRecipeId] = useState("");
     const deployments = useQuery({
         queryKey: queryKeys.crystal.deployments,
-        queryFn: ({ signal }) => crystalApi.listDeployments(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listDeployments(signal),
     });
     const stations = useQuery({
         queryKey: queryKeys.crystal.stations(),
-        queryFn: ({ signal }) => crystalApi.listStations(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listStations(signal),
     });
     const recipes = useQuery({
         queryKey: queryKeys.crystal.recipes,
-        queryFn: ({ signal }) => crystalApi.listRecipes(undefined, signal),
+        queryFn: ({ signal }) => crystalApi.listRecipes(signal),
     });
     const activeId = selectedRecipeId(recipes.data, recipeId);
     const versions = useQuery({
