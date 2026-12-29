@@ -40,7 +40,7 @@ async function json(route: Route, body: unknown, status = 200) {
     await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
 
-async function mockCameraApi(page: Page) {
+async function mockCameraApi(page: Page, previewMatchesResult = true) {
     let cameras = [camera];
     let previewRequests = 0;
     await page.route("**/api/v1/**", async (route) => {
@@ -73,6 +73,7 @@ async function mockCameraApi(page: Page) {
                 status: "active",
                 last_heartbeat_at: camera.last_heartbeat_at,
                 stale: false,
+                preview_matches_result: previewMatchesResult,
                 metrics: { fps: 30, frames_acquired: 10, frames_inferred: 9, status: "active" },
                 latest_frame_number: 7,
                 latest_result: {
@@ -131,7 +132,7 @@ test("camera management creates, edits, and deletes a source configuration", asy
     await expect(page.getByRole("heading", { name: "Cameras", exact: true })).toBeVisible();
     await expect(page.getByText("Line 1", { exact: true })).toBeVisible();
     await page.getByLabel("Camera name").fill("Line 2");
-    await page.getByLabel("Station").selectOption("station-1");
+    await page.getByLabel("Station", { exact: true }).selectOption("station-1");
     await page.getByLabel("Source type").selectOption("rtsp");
     await page.getByLabel("RTSP URL").fill("rtsp://camera.local/live");
     await page.getByRole("button", { name: "Create camera", exact: true }).click();
@@ -151,6 +152,7 @@ test("live inspection loads an authenticated JPEG and renders persisted runtime 
     const mocks = await mockCameraApi(page);
     await page.goto("/crystal/cameras/camera-1");
 
+    await page.getByRole("button", { name: "Stop preview", exact: true }).click();
     await expect(page.getByRole("img", { name: "Camera snapshot: Line 1", exact: true })).toBeVisible();
     await expect(page.getByText("30 fps", { exact: true })).toBeVisible();
     await expect(page.getByText("Latest frame: 7", { exact: true })).toBeVisible();
@@ -159,4 +161,119 @@ test("live inspection loads an authenticated JPEG and renders persisted runtime 
     await expect(page.getByTestId("detection-box").first()).toBeVisible();
     await expect(page.getByText("Scratch", { exact: true }).first()).toBeVisible();
     expect(mocks.previewRequests()).toBeGreaterThan(0);
+});
+
+test("live camera preview starts without a recipe or a published snapshot", async ({ page }) => {
+    await mockCameraApi(page);
+    await page.route("**/api/v1/crystal/cameras/camera-1", (route) =>
+        json(route, {
+            ...camera,
+            source_type: "rtsp",
+            source_config_json: { url: "rtsp://192.168.0.216:8554/" },
+            preview_updated_at: null,
+            last_heartbeat_at: null,
+            status: "offline",
+        }),
+    );
+    await page.route("**/api/v1/crystal/cameras/camera-1/health", (route) =>
+        json(route, {
+            camera_id: camera.id,
+            status: "offline",
+            stale: true,
+            last_heartbeat_at: null,
+            metrics: {},
+            latest_frame_number: null,
+            latest_result: null,
+        }),
+    );
+    const header = Buffer.alloc(4);
+    header.writeUInt32BE(jpeg.length);
+    await page.route("**/api/v1/crystal/cameras/camera-1/preview/stream", (route) =>
+        route.fulfill({
+            status: 200,
+            contentType: "application/octet-stream",
+            body: Buffer.concat([header, jpeg]),
+        }),
+    );
+    await page.goto("/crystal/cameras/camera-1");
+    const image = page.getByRole("img", { name: "Camera snapshot: Line 1", exact: true });
+    await expect(image).toBeVisible();
+    await expect(image).toHaveJSProperty("naturalWidth", 20);
+    await expect(page.getByTestId("detection-box")).toHaveCount(0);
+    await expect(page.getByText("No runtime result yet", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Stop preview", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Start live preview", exact: true })).toBeVisible();
+});
+
+test("a recipe-free snapshot does not inherit detections from an older inspection frame", async ({ page }) => {
+    await mockCameraApi(page, false);
+    await page.goto("/crystal/cameras/camera-1");
+    await page.getByRole("button", { name: "Stop preview", exact: true }).click();
+    await expect(page.getByRole("img", { name: "Camera snapshot: Line 1", exact: true })).toBeVisible();
+    await expect(page.getByTestId("detection-box")).toHaveCount(0);
+    await expect(page.getByText("Latest frame: 7", { exact: true })).toBeVisible();
+});
+
+async function mockLiveCameraStream(page: Page) {
+    await page.addInitScript((encodedJpeg: string) => {
+        const nativeFetch = window.fetch.bind(window);
+        let opened = 0;
+        let canceled = 0;
+        window.fetch = async (input, options) => {
+            const url = input instanceof Request ? input.url : String(input);
+            if (!url.endsWith("/cameras/camera-1/preview/stream")) return nativeFetch(input, options);
+            document.documentElement.dataset.previewStreams = String(++opened);
+            const image = Uint8Array.from(atob(encodedJpeg), (character) => character.charCodeAt(0));
+            const packet = new Uint8Array(4 + image.length);
+            new DataView(packet.buffer).setUint32(0, image.length);
+            packet.set(image, 4);
+            let timer = 0;
+            const body = new ReadableStream<Uint8Array>({
+                start(controller) {
+                    controller.enqueue(packet);
+                    timer = window.setInterval(() => controller.enqueue(packet), 200);
+                },
+                cancel() {
+                    window.clearInterval(timer);
+                    document.documentElement.dataset.previewCanceled = String(++canceled);
+                },
+            });
+            return new Response(body, { headers: { "Content-Type": "application/octet-stream" } });
+        };
+    }, jpeg.toString("base64"));
+}
+
+test("app startup connects saved cameras and live inspection shares the existing connection", async ({ page }) => {
+    await mockCameraApi(page);
+    await mockLiveCameraStream(page);
+    await page.goto("/crystal/cameras");
+    await expect(page.locator("html")).toHaveAttribute("data-preview-streams", "1");
+    await page.getByRole("button", { name: "Live inspection", exact: true }).click();
+    await expect(page.getByRole("img", { name: "Camera snapshot: Line 1", exact: true })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("data-preview-streams", "1");
+    await page.getByRole("button", { name: "Stop preview", exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-preview-streams", "1");
+    await expect(page.locator("html")).not.toHaveAttribute("data-preview-canceled");
+});
+
+test("dashboard renders current stream frames without waiting for saved snapshot polling", async ({ page }) => {
+    const mocks = await mockCameraApi(page);
+    await mockLiveCameraStream(page);
+    await page.route("**/api/v1/crystal/analytics/summary**", (route) =>
+        json(route, {
+            counts: { total: 0, completed: 0, passed: 0, failed: 0, review: 0, error: 0, pending: 0 },
+            series: [],
+            recent_attention: [],
+            operational_yield_pct: null,
+        }),
+    );
+    await page.route("**/api/v1/crystal/production-readiness", (route) => json(route, { status: "unvalidated" }));
+    await page.goto("/dashboard");
+
+    const preview = page.getByRole("img", { name: "Line 1 live preview", exact: true });
+    await expect(preview).toBeVisible();
+    expect(mocks.previewRequests()).toBe(0);
+    const firstFrameUrl = await preview.getAttribute("src");
+    await expect.poll(() => preview.getAttribute("src")).not.toBe(firstFrameUrl);
+    await expect(page.locator("html")).toHaveAttribute("data-preview-streams", "1");
 });

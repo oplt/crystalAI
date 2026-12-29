@@ -6,6 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 from backend.core.config import settings
+from backend.core.db import session as db_session
+from backend.modules.crystal.inspections import service as inspection_service
 from backend.workers import async_dispatch, tasks
 from backend.workers.celery_app import celery_app
 from backend.workers.crystal import batch_inference
@@ -30,12 +32,24 @@ def test_queue_inspection_uses_dedicated_queue(monkeypatch) -> None:
 
 
 def test_sync_execution_requeues_retry_with_service_delay(monkeypatch) -> None:
-    def finish_without_running(coro):
-        coro.close()
-        return SimpleNamespace(retry_delay_seconds=2.0)
+    class _SessionCtx:
+        async def __aenter__(self):
+            return object()
+
+        async def __aexit__(self, *_args):
+            return False
+
+    class _FakeService:
+        def __init__(self, _db):
+            pass
+
+        async def execute_inspection(self, _inspection_id: str):
+            return SimpleNamespace(retry_delay_seconds=2.0)
 
     queue = AsyncMock()
-    monkeypatch.setattr(batch_inference, "run_async_in_sync_context", finish_without_running)
+    monkeypatch.setattr(db_session, "SessionLocal", _SessionCtx)
+    monkeypatch.setattr(inspection_service, "InspectionService", _FakeService)
+    monkeypatch.setattr(batch_inference, "run_async_in_sync_context", asyncio.run)
     monkeypatch.setattr(batch_inference, "queue_inspection", queue)
 
     batch_inference.execute_inspection_sync(inspection_id="inspection-1")

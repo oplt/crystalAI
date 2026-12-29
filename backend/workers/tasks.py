@@ -95,7 +95,7 @@ def dispatch_crystal_training_outbox_task(*, limit: int = 100) -> int:
         async with SessionLocal() as db:
             return await service.dispatch_training_outbox(
                 db,
-                publisher=lambda **kwargs: run_crystal_training_task.apply_async(
+                publisher=lambda **kwargs: run_crystal_training_task.apply_async(  # type: ignore[attr-defined]
                     kwargs=kwargs,
                     task_id=kwargs["event_id"],
                 ),

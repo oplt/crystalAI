@@ -250,6 +250,17 @@ def test_credentials_and_rtsps_are_rejected_before_network_access(url: str) -> N
         source.open()
 
 
+def test_ffmpeg_decoder_disables_input_and_reordering_buffers() -> None:
+    module = _module()
+    command = module._ffmpeg_decoder_command(_policy(module), "rtsp://127.0.0.1:9000/token/live")
+    input_index = command.index("-i")
+
+    for option, value in (("-fflags", "nobuffer"), ("-flags", "low_delay"), ("-max_delay", "0")):
+        option_index = command.index(option)
+        assert command[option_index + 1] == value
+        assert option_index < input_index
+
+
 def test_fragmented_redirect_header_is_rejected() -> None:
     module = _module()
     guard = module._StreamGuard(response=True, authority="camera.local:8554")
@@ -358,6 +369,40 @@ def test_same_camera_rtp_info_is_rewritten_to_the_confined_proxy() -> None:
     output = guard.process(header)
     assert b"RTP-Info: url=rtsp://127.0.0.1:9000/token/live/trackID=0;seq=7;rtptime=11" in output
     assert b"camera.local" not in output
+
+
+def test_opennvr_placeholder_content_base_uses_the_pinned_camera_endpoint() -> None:
+    guard = _module()._StreamGuard(
+        response=True,
+        authority="192.168.0.216:8554",
+        original_url="rtsp://192.168.0.216:8554/",
+        local_url="rtsp://127.0.0.1:9000/token/",
+    )
+    output = guard.process(b"RTSP/1.0 200 OK\r\nContent-Base: rtsp://:0/\r\n\r\n")
+    assert b"Content-Base: rtsp://127.0.0.1:9000/token/\r\n" in output
+
+
+@pytest.mark.parametrize("value", [b"rtsp://other:0/", b"rtsp://:8554/", b"rtsp://:0/../other"])
+def test_opennvr_compatibility_does_not_accept_other_invalid_endpoints(value: bytes) -> None:
+    guard = _module()._StreamGuard(
+        response=True,
+        authority="192.168.0.216:8554",
+        original_url="rtsp://192.168.0.216:8554/",
+        local_url="rtsp://127.0.0.1:9000/token/",
+    )
+    with pytest.raises(ImageAcquisitionError, match="endpoint|path"):
+        guard.process(b"RTSP/1.0 200 OK\r\nContent-Base: " + value + b"\r\n\r\n")
+
+
+def test_opennvr_placeholder_rtp_info_preserves_confined_track_path() -> None:
+    guard = _module()._StreamGuard(
+        response=True,
+        authority="192.168.0.216:8554",
+        original_url="rtsp://192.168.0.216:8554/",
+        local_url="rtsp://127.0.0.1:9000/token/",
+    )
+    output = guard.process(b"RTSP/1.0 200 OK\r\nRTP-Info: url=rtsp://:0/streamid=0;seq=7\r\n\r\n")
+    assert b"RTP-Info: url=rtsp://127.0.0.1:9000/token/streamid=0;seq=7" in output
 
 
 def test_same_camera_sdp_control_is_rewritten_to_the_confined_proxy() -> None:

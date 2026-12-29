@@ -1,14 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { crystalApi } from "@/api/crystal";
+import { ApiError } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import { CAMERA_POLL_INTERVAL_MS, cameraPollInterval } from "../cameraUtils";
 
-export function useCrystalCameras() {
+export function useCrystalCameras(enabled = true) {
     return useQuery({
         queryKey: queryKeys.crystal.camerasAll,
         queryFn: ({ signal }) => crystalApi.listCameras(signal),
-        enabled: true,
-        refetchInterval: CAMERA_POLL_INTERVAL_MS,
+        enabled,
+        refetchInterval: (query) => {
+            const error = query.state.error;
+            return error instanceof ApiError && [401, 403, 404].includes(error.status)
+                ? false
+                : CAMERA_POLL_INTERVAL_MS;
+        },
         refetchIntervalInBackground: false,
     });
 }
@@ -43,11 +49,11 @@ export function useCrystalCameraHealth(cameraId: string, enabled: boolean, statu
     });
 }
 
-export function useCrystalCameraPreview(cameraId: string, previewUpdatedAt: string | null | undefined) {
+export function useCrystalCameraPreview(cameraId: string, previewUpdatedAt: string | null | undefined, enabled = true) {
     return useQuery({
         queryKey: [...queryKeys.crystal.cameraPreview(cameraId), previewUpdatedAt],
         queryFn: ({ signal }) => crystalApi.getCameraPreview(cameraId, signal),
-        enabled: Boolean(previewUpdatedAt && cameraId),
+        enabled: enabled && Boolean(previewUpdatedAt && cameraId),
         staleTime: Infinity,
         gcTime: 0,
     });

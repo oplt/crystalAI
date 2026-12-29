@@ -1,11 +1,16 @@
 """HTTP routes for camera management and standalone-runtime control plane."""
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.db.dependencies import get_db
 from backend.modules.crystal.calibration.schemas import CalibrationRead
+from backend.modules.crystal.cameras.live_preview import (
+    open_camera_preview,
+    stream_camera_preview,
+)
 from backend.modules.crystal.cameras.models import CrystalCamera
 from backend.modules.crystal.cameras.schemas import (
     CameraCreate,
@@ -299,6 +304,34 @@ async def camera_preview(
         headers={
             "Cache-Control": f"private, max-age={cache_seconds}",
             "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get(
+    "/cameras/{camera_id}/preview/stream",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"application/octet-stream": {}}}},
+)
+async def camera_preview_stream(
+    camera_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+) -> StreamingResponse:
+    service = CameraService(db)
+    runtime = await open_camera_preview(service, current_user.id, camera_id)
+    first_frame = runtime.first_frame
+    if first_frame is None:
+        await runtime.close()
+        raise HTTPException(status_code=503, detail="Camera preview returned no first frame.")
+
+    return StreamingResponse(
+        stream_camera_preview(runtime, camera_id, current_user.id),
+        media_type="application/octet-stream",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Crystal-Frame-Format": "uint32be-jpeg",
         },
     )
 

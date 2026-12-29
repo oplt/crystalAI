@@ -184,9 +184,9 @@ def main() -> int:
     result_path = Path(sys.argv[3])
     config = json.loads(sys.argv[4])
     try:
-        import torch  # noqa: PLC0415
-        import ultralytics  # noqa: PLC0415
-        from ultralytics import YOLO  # noqa: PLC0415
+        import torch  # type: ignore[import-not-found]  # noqa: PLC0415
+        import ultralytics  # type: ignore[import-not-found]  # noqa: PLC0415
+        from ultralytics import YOLO  # type: ignore[import-not-found]  # noqa: PLC0415
     except Exception as exc:
         result_path.write_text(json.dumps({"error": "Training framework unavailable."}))
         sys.stderr.write(f"Training framework unavailable: {type(exc).__name__}\n")

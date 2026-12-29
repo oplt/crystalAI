@@ -60,6 +60,7 @@ async def test_submission_rejected_without_database_or_task(provider, monkeypatc
     )
     authorize = AsyncMock()
     monkeypatch.setattr(service, "authorize_crystal_operator", authorize)
+    monkeypatch.setattr(service, "_require_provider_ready", lambda _provider: None)
     task = Mock()
     monkeypatch.setattr("backend.workers.tasks.run_crystal_training_task.apply_async", task)
     db = Mock()

@@ -7,7 +7,6 @@ import IntegrationsPage from "./IntegrationsPage";
 import { useIntegrationsView } from "./useIntegrationsView";
 
 vi.mock("./useIntegrationsView", () => ({ useIntegrationsView: vi.fn() }));
-vi.mock("@/app/AdministrationTabs", () => ({ AdministrationTabs: () => null }));
 vi.mock("./IntegrationsSections", () => ({
     ApiKeysSection: () => <div>Manage API keys</div>,
     WebhooksSection: () => <div>Manage webhooks</div>,

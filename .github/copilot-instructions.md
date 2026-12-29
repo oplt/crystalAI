@@ -1,0 +1,1 @@
+Enforce caveman full mode. Off only: "stop caveman" / "normal mode"

@@ -1,6 +1,6 @@
 {
     "$schema": "https://unpkg.com/knip@6/schema.json",
-    "entry": ["src/main.tsx!", "scripts/**/*.{js,mjs,ts}", "e2e-design/**/*.{ts,tsx}"],
+    "entry": ["scripts/**/*.{js,mjs,ts}", "e2e-design/**/*.{ts,tsx}"],
     "project": ["src/**/*.{ts,tsx,js,jsx,css}!", "scripts/**/*.{js,mjs,ts}", "e2e-design/**/*.{ts,tsx}"],
     "ignoreDependencies": ["jscpd", "lighthouse"],
     "ignoreIssues": {

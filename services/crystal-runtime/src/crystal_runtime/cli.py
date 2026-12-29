@@ -5,8 +5,10 @@ import asyncio
 import base64
 import hashlib
 import json
+import re
 import sys
 import tempfile
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -41,7 +43,7 @@ from crystal_runtime.contracts import (
     RuntimeRegistrationRequest,
     SourceType,
 )
-from crystal_runtime.exceptions import CrystalRuntimeError, InferenceError, OCRError
+from crystal_runtime.exceptions import CrystalRuntimeError, InferenceError, OCRError, VideoEndError
 from crystal_runtime.industrial import contracts as industrial_contracts
 from crystal_runtime.industrial.mqtt import (
     IndustrialHTTPControlPlane,
@@ -51,11 +53,22 @@ from crystal_runtime.inference import MockInferenceProvider, OnnxObjectDetection
 from crystal_runtime.logging import configure_logging
 from crystal_runtime.pipeline.continuous import ContinuousPipeline
 from crystal_runtime.pipeline.executor import SequentialPipeline
+from crystal_runtime.pipeline.frame_buffer import BoundedFrameBuffer
 from crystal_runtime.pipeline.stages import StageExecutor
 from crystal_runtime.providers.ocr import OCRSettings
 from crystal_runtime.rules.base import InspectionRuleConfig
 from crystal_runtime.rules.evaluator import RuleEvaluator
 from crystal_runtime.stage_manifest import StageExecutionManifest
+
+
+def _usb_device(value: str) -> int | str:
+    if value.isdecimal():
+        device = int(value)
+        if device <= 255:
+            return device
+    elif value.startswith("/dev/") and ".." not in Path(value).parts:
+        return value
+    raise argparse.ArgumentTypeError("USB device must be an index (0–255) or /dev/ device path")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -150,12 +163,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--register", "--registration", dest="register", action="store_true")
     parser.add_argument("--continuous", action="store_true")
     parser.add_argument(
+        "--preview-stream",
+        action="store_true",
+        help="Stream bounded JPEG frames as length-prefixed binary data on stdout.",
+    )
+    parser.add_argument(
         "--tracking",
         action="store_true",
         help="Enable continuous ByteTrack IDs (install the runtime tracking extra).",
     )
     parser.add_argument("--video", type=Path, default=None, help="Recorded MP4/video path.")
-    parser.add_argument("--usb", type=int, default=None, help="USB camera device index.")
+    parser.add_argument(
+        "--usb", type=_usb_device, default=None, help="USB camera index or /dev/ device path."
+    )
     parser.add_argument("--rtsp", default=None, help="RTSP/RTSPS camera URL.")
     parser.add_argument(
         "--rtsp-allowed-endpoint",
@@ -436,6 +456,88 @@ def _source_from_args(args: argparse.Namespace, config: RuntimeConfig) -> Any:
     return None
 
 
+def _preview_stream_main(args: argparse.Namespace, source: Any) -> int:
+    """Write 5 fps max length-prefixed JPEG snapshots without inference."""
+    if source is None:
+        raise ValueError("preview streaming requires --video, --usb, or --rtsp")
+    if isinstance(source, ConfinedRTSPCameraSource):
+        capabilities = probe_runtime(RuntimeConfig(rtsp_decoder_path=source.policy.decoder_path))
+        if not capabilities.engines["ffmpeg"].available:
+            raise InferenceError(
+                capabilities.engines["ffmpeg"].reason or "RTSP decoder engine unavailable."
+            )
+    import struct
+
+    from crystal_runtime.communication.event_publisher import EventPublisher
+
+    encoder = EventPublisher(client=None)
+    output = sys.stdout.buffer
+    interval = 0.2
+    frame_count = 0
+    deadline = time.monotonic()
+    frames = BoundedFrameBuffer(capacity=1, policy=DropPolicy.DROP_OLDEST)
+    stop_producer = threading.Event()
+    producer_done = threading.Event()
+    producer_error: list[Exception] = []
+
+    def acquire_frames() -> None:
+        try:
+            open_source = getattr(source, "open", None)
+            if callable(open_source):
+                open_source()
+            while not stop_producer.is_set():
+                acquire = getattr(source, "acquire_with_reconnect", None)
+                try:
+                    frame = acquire() if callable(acquire) else source.acquire()
+                except (StopIteration, VideoEndError):
+                    return
+                frames.put(frame, block=False)
+        except Exception as exc:
+            producer_error.append(exc)
+        finally:
+            producer_done.set()
+            frames.close()
+
+    producer = threading.Thread(
+        target=acquire_frames, name="crystal-preview-acquisition", daemon=True
+    )
+    producer.start()
+    try:
+        while args.max_frames is None or frame_count < args.max_frames:
+            frame = frames.get(timeout=0.1)
+            while frame is None and not producer_done.is_set():
+                frame = frames.get(timeout=0.1)
+            if frame is None:
+                if producer_error:
+                    raise producer_error[0]
+                return 0
+            jpeg = encoder.encode_preview_bytes(frame)
+            output.write(struct.pack("!I", len(jpeg)))
+            output.write(jpeg)
+            output.flush()
+            frame_count += 1
+            deadline += interval
+            delay = deadline - time.monotonic()
+            if delay > 0 and (args.max_frames is None or frame_count < args.max_frames):
+                time.sleep(delay)
+            elif delay <= 0:
+                deadline = time.monotonic()
+    except (BrokenPipeError, KeyboardInterrupt):
+        return 0
+    except (CrystalRuntimeError, ValueError, OSError) as exc:
+        message = re.sub(r"(?<=://)[^/\s@]+@", "***@", str(exc))
+        print(f"Error: {message}", file=sys.stderr)
+        return 1
+    finally:
+        stop_producer.set()
+        frames.close()
+        close_source = getattr(source, "close", None)
+        if callable(close_source):
+            close_source()
+        producer.join(timeout=2)
+    return 0
+
+
 def _registration_main(args: argparse.Namespace) -> int:
     base = RuntimeConfig()
     source_config: Any = json.loads(args.source_config or "{}")
@@ -457,6 +559,7 @@ def _registration_main(args: argparse.Namespace) -> int:
         raise ValueError("registration requires --station-id and --camera-name")
     request = RuntimeRegistrationRequest(
         station_id=args.station_id,
+        camera_id=args.camera_id,
         name=args.camera_name,
         source_type=source_type,
         source_config=source_config,
@@ -527,7 +630,8 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
         trigger_timeout_seconds=(
             base.trigger_timeout_seconds if args.trigger_timeout is None else args.trigger_timeout
         ),
-        preview_enabled=args.preview_enabled or base.preview_enabled,
+        # New control-plane inspections require JPEG evidence for every frame.
+        preview_enabled=bool(api_token) or args.preview_enabled or base.preview_enabled,
         preview_max_bytes=base.preview_max_bytes,
         event_buffer_dir=(
             base.event_buffer_dir if args.event_buffer_dir is None else args.event_buffer_dir
@@ -561,10 +665,10 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
             api_client = RuntimeAPIClient(
                 api_url, token=api_token, timeout_seconds=config.api_timeout_seconds
             )
-            api_client.camera_id = args.camera_id
+            api_client.camera_id = config.camera_id
             publisher = EventPublisher(
                 api_client,
-                camera_id=args.camera_id,
+                camera_id=config.camera_id,
                 preview_enabled=config.preview_enabled,
                 preview_max_bytes=config.preview_max_bytes,
                 buffer_dir=config.event_buffer_dir,
@@ -621,6 +725,9 @@ def _continuous_main(args: argparse.Namespace, source: Any) -> int:
             pipeline.wait()
         except KeyboardInterrupt:
             pass
+        health = pipeline.snapshot_health()
+        if health.status in {"error", "reconnecting"}:
+            raise CrystalRuntimeError(health.last_error or "Camera capture failed")
         return 0
     finally:
         if pipeline is not None:
@@ -827,6 +934,8 @@ def main(argv: list[str] | None = None) -> int:
         source = None
         if args.video is not None or args.usb is not None or args.rtsp is not None:
             source = _source_from_args(args, RuntimeConfig())
+        if args.preview_stream:
+            return _preview_stream_main(args, source)
         if args.continuous or source is not None or args.tracking:
             return _continuous_main(args, source)
     except (CrystalRuntimeError, ValueError, OSError) as exc:

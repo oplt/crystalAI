@@ -307,8 +307,10 @@ def test_registration_payload_has_no_client_scope():
 
     request = RuntimeRegistrationRequest(station_id="station", name="camera", source_type="usb")
     assert set(request.model_dump(mode="json")) == {
+        "camera_id",
         "station_id",
         "name",
         "source_type",
         "source_config",
     }
+    assert request.camera_id is None

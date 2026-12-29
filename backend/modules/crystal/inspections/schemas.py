@@ -978,7 +978,7 @@ def validate_stage_lineage(
         and attempt_generation != manifest_attempt
     ):
         raise StageLineageError("Admitted manifest attempt_generation is stale.")
-    manifest_stages = _stage_manifest_stages(manifest)
+    manifest_stages = _stage_manifest_stages(manifest) or []
     if not _validate_stage_presence(
         stage_results, lineage, manifest_stages, allow_empty=allow_empty
     ):
@@ -1213,7 +1213,7 @@ def inspection_result_response(
         calibrations=calibrations,
         artifacts=artifacts,
         stage_results=stage_results_value,
-        lineage=lineage_value,
+        lineage=InspectionLineageContract.model_validate(lineage_value),
         inference_latency_ms=_value(result, "inference_latency_ms", "inference_ms"),
         end_to_end_latency_ms=_value(result, "end_to_end_latency_ms", "total_ms"),
     )

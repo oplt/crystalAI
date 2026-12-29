@@ -1961,6 +1961,11 @@
             "title": "Metrics",
             "type": "object"
           },
+          "preview_matches_result": {
+            "default": false,
+            "title": "Preview Matches Result",
+            "type": "boolean"
+          },
           "stale": {
             "title": "Stale",
             "type": "boolean"
@@ -9965,8 +9970,21 @@
       },
       "RuntimeRegisterRequest": {
         "additionalProperties": false,
-        "description": "Registration intentionally has the same tenancy-bound input as creation.",
+        "description": "Register a runtime for a new camera or attach to a matching existing one.",
         "properties": {
+          "camera_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Id"
+          },
           "name": {
             "maxLength": 128,
             "minLength": 1,
@@ -15715,6 +15733,76 @@
           }
         },
         "summary": "Camera Preview",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/cameras/{camera_id}/preview/stream": {
+      "get": {
+        "operationId": "camera_preview_stream_api_v1_crystal_cameras__camera_id__preview_stream_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Camera Preview Stream",
         "tags": [
           "crystal"
         ]

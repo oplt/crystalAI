@@ -1,8 +1,8 @@
+import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getConfigSettings } from "@/features/admin/settingsApi";
 import type { ConfigSettingsResponse } from "@/features/admin/settingsApi";
 import { queryKeys } from "../../lib/queryKeys";
-import { AdministrationTabs } from "../../app/AdministrationTabs";
 import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { getQueryErrorMessage } from "../../lib/queryErrors";
@@ -13,13 +13,14 @@ type AdminSettingsContentProps = {
     configData: ConfigSettingsResponse;
     configErrorMessage: string;
     hasConfigError: boolean;
+    headerTabs?: ReactNode;
 };
 
 function AdminSettingsContent(props: AdminSettingsContentProps) {
     const model = useAdminSettingsContent(props.configData);
     return (
         <PageShell width="wide">
-            <AdministrationTabs />
+            {props.headerTabs}
             <PageHeader
                 title="Configurations"
                 description="Manage application policies, email preferences, and user-facing limits."
@@ -45,7 +46,7 @@ function AdminSettingsLoading() {
     );
 }
 
-export default function AdminSettingsPage() {
+export default function AdminSettingsPage({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     const config = useQuery({
         queryKey: queryKeys.settings.config,
         queryFn: ({ signal }) => getConfigSettings({ signal }),
@@ -54,7 +55,7 @@ export default function AdminSettingsPage() {
     if (!config.data)
         return (
             <PageShell width="wide">
-                <AdministrationTabs />
+                {headerTabs}
                 <Stack gap="sm">
                     <QueryErrorAlert
                         error={config.error ?? new Error("Failed to load config values.")}
@@ -70,6 +71,7 @@ export default function AdminSettingsPage() {
             configData={config.data}
             configErrorMessage={getQueryErrorMessage(config.error, "Failed to load config values.")}
             hasConfigError={config.isError}
+            headerTabs={headerTabs}
         />
     );
 }

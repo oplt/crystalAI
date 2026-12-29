@@ -39,8 +39,5 @@ __all__ = [
     "compute_segmentation_metrics",
     "compute_tracking_metrics",
     "evaluate_promotion_policy",
-    "record_model_version_evaluation",
-    "require_evaluation_for_approval",
     "run_evaluation",
-    "stored_evaluation",
 ]

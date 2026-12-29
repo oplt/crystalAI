@@ -1,0 +1,289 @@
+CRYSTALAI - BUGS, ERRORS, BOTTLENECKS AND FIXES
+Source: check-results.logsar (audit run 20261229-182941)
+Result of that run: 13 PASS, 16 FAIL, 4 SKIP
+Project root (all paths below are relative to it):
+  /home/polat/Desktop/Projects/crystalai/
+
+READ FIRST
+  The uploaded log only holds an excerpt of most checks (e.g. a handful of 189 Pyright
+  errors, no pytest tracebacks, no gitleaks file names). I have not seen your source code.
+  Each item is tagged:
+    [SHOWN]  the problem is visible in the log
+    [LIKELY] the cause is my inference - verify before changing code
+    [HIDDEN] the check failed but the details were cut off
+  Code snippets are patterns: adjust variable names to your code.
+
+==============================================================================
+P1 - SECURITY
+==============================================================================
+
+1. Gitleaks found 2 secrets  [HIDDEN]
+   Path:  unknown (the log only gives the count)
+   Fix:   gitleaks dir . --redact -v        (working files)
+          gitleaks git . --redact -v        (history)
+          Real secret: rotate/revoke it FIRST, then move it to an untracked .env, and
+          purge it from history if it was ever committed (git filter-repo).
+          False positive: add its fingerprint to .gitleaksignore.
+
+2. chromadb 1.5.9 - PYSEC-2026-311, -3813, -3814, -3815  [SHOWN]
+   Path:  backend/pyproject.toml (or wherever dependencies are declared) + lock file
+   Note:  no fixed version is listed. Public reports describe pre-auth remote code
+          execution (311) and code injection / tenant authorization bypass (3813-3815)
+          in the Python Chroma server.
+   Check: grep -rn "chromadb" backend --include='*.py' --exclude-dir=.venv
+   Fix:   If you only talk to a Chroma server over HttpClient: replace "chromadb" with
+          "chromadb-client" (test embeddings - the thin client lacks the default ones).
+          Otherwise: keep the Chroma server off untrusted networks, never let user input
+          enable trust_remote_code, and record a dated exception.
+
+3. orjson 3.13.0 - PYSEC-2026-4403 to -4406  [SHOWN]
+   Path:  dependency file + lock file; any file importing orjson
+   Note:  no fixed release. Flaws include key substitution and use-after-free in loads(),
+          and heap overflows in dumps(). Downgrading is not a safe way out.
+   Check: grep -rnE "orjson|ORJSONResponse" backend --include='*.py' --exclude-dir=.venv
+          uv tree --invert --package orjson      (if you use uv)
+   Fix:   Direct use: switch to stdlib json or pydantic_core, or to meteorjson (Trail of
+          Bits' fork, security fixes until 31 May 2027). Also remove ORJSONResponse.
+          Transitive only: keep untrusted data off that path and add a dated
+          pip-audit --ignore-vuln entry until a fix exists.
+
+4. pillow 13.0.0 - CVE-2026-137940 (crash in ImageMath divide/modulo)  [SHOWN]
+   Path:  dependency file + lock file
+   Fix:   Pillow 13.1.0 is scheduled for 2 January 2027. Then set pillow>=13.1.0 and
+          re-lock. Until then: grep -rn "ImageMath" backend --include='*.py'
+          --exclude-dir=.venv  and make sure untrusted images never reach it.
+
+(Items 2-4 are the 14 pip-audit rows; several IDs are listed twice.)
+
+==============================================================================
+P1 - BROKEN BEHAVIOUR
+==============================================================================
+
+5. Alembic refuses revision 5a77384792ae  [SHOWN error, LIKELY cause]
+   Path:  backend/alembic/support.py:43
+          backend/alembic/env.py:125
+          backend/alembic/versions/
+          backend/tests/integration/crystal/test_schema_upgrade.py
+   Cause: probably a new migration that was never added to the supported-revision list
+          (upgrade passes, then the drift check rejects the revision).
+   Check: grep -rn "5a77384792ae" backend/alembic backend/tests
+          cd backend && .venv/bin/alembic heads
+   Fix:   If the migration is in versions/ and is intended: register it in support.py and
+          update the expected head/inventory in the test.
+          If it is NOT in the repo: the database came from another branch - restore that
+          migration or use a fresh disposable database.
+          Do not stamp or reset the database to get past the guard.
+   Likely clears these 3 pytest entries:
+          test_fresh_database_upgrades_to_one_head[head]
+          test_supported_and_unsupported_revision_inventory
+          test_505_upgrade_preserves_calibration_training_and_outbox (ERROR)
+
+6. str vs bytes membership test (can raise TypeError)  [SHOWN]
+   Path:  backend/workers/dev_worker_supervisor.py:76
+          backend/tests/unit/workers/test_dev_worker_supervisor.py
+   Fix:   Decode before the "in" test:
+              if isinstance(value, bytes):
+                  value = value.decode("utf-8", errors="replace")
+          (or set decode_responses=True if the value comes from your Redis client).
+   May explain test_reconcile_restores_worker_when_queue_is_queued  [LIKELY]
+
+7. None can be written into a member's role  [SHOWN]
+   Path:  backend/scripts/crystal_membership.py:33
+   Fix:   Validate before assigning:
+              if role is None:
+                  parser.error("--role is required for this action")
+
+8. Optional lease_owner passed where a string is required  [SHOWN]
+   Path:  backend/modules/crystal/training/service.py:794 (and at least one more call
+          just above it in the Pyright output)
+   Fix:   Guard before mark_outbox_published():
+              if lease_owner is None:
+                  raise RuntimeError("outbox row has no lease owner")
+          Better: make the function that claims the lease return str, not str | None.
+
+9. apply_async not found on a function  [SHOWN warning, LIKELY cause]
+   Path:  backend/workers/tasks.py:98
+   Fix:   Confirm the function has @shared_task / @app.task. If missing, this is a real
+          runtime AttributeError - add it. If present, it is Celery's missing type info:
+          add celery-types to the dev dependencies.
+   Possibly related (unconfirmed):
+          test_sync_execution_requeues_retry_with_service_delay
+
+10. Other failing tests  [HIDDEN - no traceback in the log]
+    Paths: backend/tests/unit/crystal/inspections/test_inspection_worker.py
+           backend/tests/unit/crystal/inspections/test_stage_execution.py
+           backend/tests/unit/crystal/test_step8_training.py
+    Note:  test_successful_stage_response_persists_manifest_and_lineage is both FAILED
+           and ERROR, which usually means the test failed and its teardown failed too.
+    Next:  cd backend && .venv/bin/pytest <file> -vv --tb=long
+           Fix the first exception shown, not the teardown one.
+
+==============================================================================
+P2 - CONFIG AND PIPELINE FAILURES
+==============================================================================
+
+11. Docker Compose: MINIO_ROOT_USER / MINIO_ROOT_PASSWORD missing  [SHOWN]
+    Path:  infra/.env  and the compose file in infra/
+    Fix:   Add both to infra/.env (password at least 8 characters). Keep the file out of
+           git. Make the audit runner pass it:
+           docker compose --env-file infra/.env -f infra/<compose-file> config -q
+           In CI, supply throwaway values as environment variables.
+
+12. PWA check: "Missing PWA artifact: index.html"  [LIKELY - ordering problem]
+    Path:  your audit runner script (not named in the log)
+           frontend/scripts/check-pwa.mjs:7
+    Cause: the PWA check runs BEFORE the production-build step.
+    Fix:   Move production-build ahead of the pwa check. Test now with:
+           cd frontend && npm run build && npm run pwa:check
+           If it still fails, compare Vite's build.outDir with the path in check-pwa.mjs.
+    Also:  frontend-performance "passed" in 0s before the build. If it reads dist/, that
+           pass may be empty or based on a stale build - check it.
+
+==============================================================================
+P2 - ARCHITECTURE (9 errors, 1 warning)
+==============================================================================
+
+13. Features import from the app layer (5 errors)  [SHOWN]
+    Paths: frontend/src/features/observability/ObservabilityPage.tsx
+           frontend/src/features/integrations/IntegrationsPage.tsx
+           frontend/src/features/admin/AdminUsersPage.tsx
+           frontend/src/features/admin/AdminSettingsPage.tsx
+           frontend/src/features/identity/ProfilePage.tsx
+           (they import src/app/AdministrationTabs.tsx or src/app/SettingsTabs.tsx)
+    Fix:   Render the tabs from a layout route in src/app (layout = tabs + <Outlet/> if
+           you use React Router) and delete the imports from the 5 pages. This is safer
+           than moving the tabs to shared/, which may drag app navigation with them.
+
+14. Features import from other features (4 errors)  [SHOWN]
+    Paths: frontend/src/features/dashboard/DashboardMetrics.tsx  -> identity/authApi.ts
+           frontend/src/features/observability/useObservabilityView.ts -> identity/useAuth.ts
+           frontend/src/features/integrations/mcp/McpConnectionsPanel.tsx -> useAuth.ts
+           frontend/src/features/admin/AdminUsersPage.tsx -> identity/useAuth.ts
+    Fix:   Move useAuth, its context/provider and the needed authApi calls to
+           frontend/src/shared/auth/. Leave forms and pages in features/identity.
+    Note:  DashboardMetrics -> authApi is flagged as a NEW violation by
+           frontend/scripts/check-architecture.mjs. Fix it; don't add it to the baseline.
+
+15. Orphan module (warning)  [SHOWN]
+    Path:  frontend/src/shared/speech/types.ts
+    Fix:   grep for imports first. If only "import type" uses it, set
+           tsPreCompilationDeps: true in the dependency-cruiser config. If unused, delete.
+
+==============================================================================
+P3 - LINT, TYPES, DEAD CODE
+==============================================================================
+
+16. Ruff lint: 5 errors, 3 auto-fixable  [SHOWN in part]
+    Path:  backend/modules/identity/auth.py:49-53 (other locations cut off)
+    Fix:   Move "from email.message import EmailMessage" and "import aiosmtplib" to the
+           top of the file. If aiosmtplib is deliberately optional, keep it local and add
+           "# noqa: PLC0415". Then: cd backend && .venv/bin/ruff check . --fix
+
+17. Ruff format: 1 file  [SHOWN]
+    Path:  backend/modules/crystal/integrations/models.py:62
+    Fix:   cd backend && .venv/bin/ruff format modules/crystal/integrations/models.py
+
+18. Pyright: 189 errors, 3 warnings  [mostly HIDDEN]
+    a) backend/scripts/benchmark_crystal_runtime.py:18 - "cv2" not found.
+       Add opencv-python-headless to a dev/optional dependency group and re-lock.
+    b) backend/workers/crystal/evaluation.py:110 - job returns dict, parameter expects
+       None. In dispatch_background_job (grep for its definition) type the parameter
+       target: Callable[..., object]
+    c) Items 6-9 above.
+    Triage the rest by rule:
+       grep -o 'report[A-Za-z]*' <run>/logs/backend-pyright.log | sort | uniq -c | sort -rn
+       (<run> = .audit-artifacts/20261229-182941-487777)
+
+19. Vulture: unused variable 'datefmt'  [SHOWN]
+    Path:  backend/core/observability/logging.py:198
+    Fix:   If it is a formatTime() override, keep the signature and either honour
+           datefmt or add "del datefmt". Otherwise remove it.
+
+20. ESLint: 2 errors, 14 warnings  [errors HIDDEN]
+    Get the errors first:  cd frontend && npx eslint . --quiet
+    Visible warnings (limit 300 lines):
+    frontend/src/features/crystal/pages/CrystalTrainingPage.tsx (401)
+        -> extract data hooks and table/dialog components
+    frontend/src/features/identity/AuthForms.tsx (399) -> one file per form
+    frontend/src/features/integrations/mcp/McpConfigurationDialog.tsx (411)
+        -> extract form sections and validation
+    frontend/src/features/integrations/mcp/McpConnectionsPanel.tsx (356)
+        -> extract the connection row and actions hook
+    frontend/src/i18n/resources.ts (579) -> split by language/namespace
+    frontend/src/lib/api.ts (344) -> split by domain
+    frontend/src/lib/api.test.tsx (521, and nesting at line 100)
+        -> split to match api.ts; pull the nested callback into a named helper
+
+21. Prettier: 8 files  [SHOWN]
+    Paths (under frontend/):
+       src/api/crystal.ts
+       src/features/crystal/cameraStreamPool.ts
+       src/features/crystal/cameraStreamPool.test.ts
+       src/features/crystal/configuration/Configuration.test.tsx
+       src/features/crystal/configuration/DatasetVersions.tsx
+       src/features/crystal/configuration/NativeDatasetImport.tsx
+       src/features/crystal/configuration/NativeDatasetImport.test.tsx
+       src/features/crystal/pages/CrystalCamerasPage.tsx
+    Fix:   cd frontend && npx prettier --write "src/**/*.{ts,tsx,js,jsx,css,json}"
+
+22. Knip: unused exported types  [SHOWN, list may start mid-way]
+    Fix:   Remove "export" if used only in its own file; delete if unused.
+           In the barrel file, drop the names from the re-export list.
+    frontend/src/features/crystal/types/index.ts  lines 9-17 and 20-25
+    frontend/src/api/crystal.ts:47, 101, 111
+    frontend/src/api/crystalCameras.ts:20
+    frontend/src/components/ui/charts.tsx:24
+    frontend/src/features/crystal/components/inspectionMetrics.ts:3
+    frontend/src/features/observability/api.ts:4, 10
+    Production-only report (check test usage first):
+    frontend/src/app/navigation/sections.ts:12
+    frontend/src/components/runStatusModel.ts:6
+    frontend/knip.json -> remove the redundant "src/main.tsx!" entry pattern
+    Then run typecheck and tests.
+
+23. Pytest warning: record_property vs junit xunit2  [SHOWN]
+    Path:  backend/tests/unit/test_connection_budget.py:55
+    Fix:   In the pytest config (e.g. backend/pyproject.toml, [tool.pytest.ini_options]):
+           junit_family = "xunit1"
+
+==============================================================================
+BOTTLENECKS
+==============================================================================
+The log contains no app performance data apart from one micro-benchmark
+(test_cursor_codec, about 19 microseconds - no concern). So I cannot identify runtime
+bottlenecks in CrystalAI from it. What it does show is where the AUDIT spends its time
+(about 123 s summed over all checks):
+
+   pytest 36s | trivy 24s | pip-audit 18s | pyright 10s | component tests 7s
+   typescript 6s | eslint 5s | everything else 17s
+
+B1. Checks appear to run one after another (runner script, not named in the log).
+    Fix: run independent static and security checks in parallel. Keep the order for
+    build -> PWA/performance checks and services -> migrations -> integration tests.
+B2. pytest 36s. Find slow tests: pytest --durations=20
+    Then consider pytest-xdist (-n auto), only after integration tests have isolated
+    databases. Run benchmarks separately (they are disabled under xdist).
+B3. trivy 24s. Keep its cache directory between runs; for local runs only,
+    --skip-db-update is faster but uses an older vulnerability database.
+
+==============================================================================
+COVERAGE GAPS
+==============================================================================
+   backend-policy    - no scripts/check_architecture.py (import boundaries did pass)
+   openapi-contract  - no checker or baseline
+   bandit            - not installed; add it to the dev dependencies
+   playwright        - needs RUN_E2E=1 and test application URLs
+   65 skipped tests  - see reasons with: pytest -rs
+
+==============================================================================
+SUGGESTED ORDER
+==============================================================================
+   1) Item 1 (secrets)        2) Items 5-10 (bugs and tests)
+   3) Items 2-4 (packages)    4) Items 11-12 (config)
+   5) Items 13-15 (imports)   6) Items 16-23 (cleanup)
+
+TO COVER THE HIDDEN DETAILS
+   cd .audit-artifacts/20261229-182941-487777/logs
+   tail -n +1 backend-pytest.log backend-pyright.log backend-ruff-lint.log \
+        frontend-eslint.log frontend-unused-code.log > ~/full-logs.txt
+   Check it for secrets before sharing it. (Gitleaks log left out on purpose.)

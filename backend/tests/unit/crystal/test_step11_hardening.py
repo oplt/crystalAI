@@ -1,4 +1,5 @@
 import pytest
+from backend.core.config import settings
 from backend.modules.crystal.cameras.service import (
     _camera_source_config,
     _camera_status_from_runtime,
@@ -7,8 +8,11 @@ from backend.modules.crystal.hardening import production_readiness
 from fastapi import HTTPException
 
 
-def test_rtsp_source_rejects_public_ip_and_embedded_credentials() -> None:
-    # Live registration remains fail-closed until control-plane policy delivery exists.
+def test_rtsp_source_rejects_public_ip_and_embedded_credentials(monkeypatch) -> None:
+    # Without an operator policy, live registration remains fail-closed.
+    monkeypatch.setattr(settings, "CRYSTAL_RUNTIME_RTSP_ALLOWED_ENDPOINTS", [])
+    monkeypatch.setattr(settings, "CRYSTAL_RUNTIME_RTSP_ALLOWED_IPS", [])
+    monkeypatch.setattr(settings, "CRYSTAL_RUNTIME_RTSP_EGRESS_POLICY", None)
     with pytest.raises(HTTPException) as error:
         _camera_source_config(
             "rtsp",
@@ -47,3 +51,5 @@ def test_runtime_status_is_normalized_to_camera_lifecycle() -> None:
     assert _camera_status_from_runtime("running") == "active"
     assert _camera_status_from_runtime("reconnecting") == "offline"
     assert _camera_status_from_runtime("error") == "error"
+    # A normal runtime shutdown must allow the same bearer to reconnect later.
+    assert _camera_status_from_runtime("stopped") == "offline"

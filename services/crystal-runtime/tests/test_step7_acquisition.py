@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import pytest
 
-from crystal_runtime.exceptions import ImageAcquisitionError
+from crystal_runtime.exceptions import ImageAcquisitionError, VideoEndError
 
 
 def _load(module_name: str):
@@ -63,6 +63,50 @@ def test_video_source_reads_recorded_mp4_and_closes(tmp_path: Path) -> None:
     assert not source.is_open
 
 
+def test_finite_video_end_does_not_reopen_as_reconnect(tmp_path: Path) -> None:
+    video = _load("crystal_runtime.acquisition.video")
+    path = tmp_path / "finite.mp4"
+    path.write_bytes(b"video placeholder")
+    captures = []
+
+    def factory(_path):
+        capture = FakeCapture([_frame()])
+        captures.append(capture)
+        return capture
+
+    source = video.VideoSource(path, capture_factory=factory)
+    source.acquire_with_reconnect()
+
+    with pytest.raises(VideoEndError):
+        source.acquire_with_reconnect()
+
+    assert len(captures) == 1
+    assert source.frame_number == 1
+    source.close()
+
+
+def test_looping_video_rewind_advances_stream_generation(tmp_path: Path) -> None:
+    video = _load("crystal_runtime.acquisition.video")
+    path = tmp_path / "loop.mp4"
+    path.write_bytes(b"video placeholder")
+
+    class RewindCapture(FakeCapture):
+        def set(self, _property, _value) -> bool:
+            self.frames = [_frame()]
+            return True
+
+    capture = RewindCapture([_frame()])
+    source = video.VideoSource(path, loop=True, capture_factory=lambda _path: capture)
+
+    source.acquire()
+    assert source.stream_generation == 0
+    source.acquire()
+
+    assert source.stream_generation == 1
+    assert source.frame_number == 2
+    source.close()
+
+
 def test_usb_reconnect_uses_bounded_backoff() -> None:
     usb = _load("crystal_runtime.acquisition.usb")
     captures = [
@@ -95,6 +139,33 @@ def test_usb_reconnect_uses_bounded_backoff() -> None:
     assert sleeps == [0.25]
     assert source.acquire().source == "usb:3"
     source.close()
+
+
+def test_usb_reconnect_exhaustion_is_bounded_and_releases_captures() -> None:
+    usb = _load("crystal_runtime.acquisition.usb")
+    pending = [FakeCapture(opened=False) for _ in range(2)]
+    captures = list(pending)
+    sleeps = []
+
+    def factory(_device):
+        return pending.pop(0)
+
+    source = usb.USBCameraSource(
+        0,
+        capture_factory=factory,
+        max_reconnect_attempts=2,
+        initial_backoff_seconds=0.1,
+        max_backoff_seconds=0.1,
+        sleep=sleeps.append,
+    )
+
+    with pytest.raises(ImageAcquisitionError, match="Could not open source"):
+        source.reconnect()
+
+    assert pending == []
+    assert all(capture.released for capture in captures)
+    assert sleeps == [0.1]
+    assert not source.is_open
 
 
 def test_rtsp_source_validates_url_and_acquires_frames() -> None:

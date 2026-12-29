@@ -325,6 +325,7 @@ default-groups = ["dev"]
 required-version = ">=0.13.9"
 
 [tool.pytest.ini_options]
+junit_family = "xunit1"
 faulthandler_timeout = 30
 timeout = 120
 timeout_method = "signal"

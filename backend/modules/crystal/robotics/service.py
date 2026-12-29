@@ -5,7 +5,7 @@ import hmac
 import json
 import math
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
@@ -103,7 +103,7 @@ def _job_response(entity: CrystalRoboticsJob, *, result_id: str | None = None) -
         id=entity.id,
         configuration_id=entity.configuration_id,
         configuration_checksum=entity.configuration_checksum,
-        status=entity.status,
+        status=cast(Any, entity.status),
         input=RoboticsJobCreate.model_validate(entity.input_json),
         evidence=[
             RoboticsPickEvidence.model_validate(item) for item in (entity.evidence_json or [])

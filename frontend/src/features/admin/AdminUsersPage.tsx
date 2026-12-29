@@ -1,7 +1,7 @@
+import type { ReactNode } from "react";
 import { Search, Users } from "lucide-react";
 import { ADMIN_USERS_PAGE_SIZE, useAdminUsers } from "./useAdminUsers";
 import { useIsMobile } from "../../lib/use-mobile";
-import { AdministrationTabs } from "../../app/AdministrationTabs";
 import { EmptyState } from "../../components/Feedback";
 import { Input } from "../../components/ui/input";
 import { PageHeader, PageShell, PageToolbar } from "../../components/PageLayout";
@@ -10,9 +10,9 @@ import { QueryBoundary } from "../../components/ui/QueryBoundary";
 import { SectionCard } from "../../components/Section";
 import { Badge } from "../../components/ui/badge";
 import { AdminUsersDirectory } from "./AdminUsersDirectory";
-import { useAuth } from "../identity/useAuth";
+import { useAuth } from "@/shared/auth/useAuth";
 
-export default function AdminUsersPage() {
+export default function AdminUsersPage({ headerTabs }: { headerTabs?: ReactNode }) {
     const isMobile = useIsMobile();
     const { currentUser } = useAuth();
     const {
@@ -31,7 +31,7 @@ export default function AdminUsersPage() {
 
     return (
         <PageShell width="wide">
-            <AdministrationTabs />
+            {headerTabs}
             <PageHeader
                 title="Users"
                 description="Manage global administrator access, Crystal workspace roles, and account status."

@@ -1,23 +1,23 @@
-import { SettingsTabs } from "../../app/SettingsTabs";
+import type { ReactNode } from "react";
 import { PageHeader, PageShell, Stack } from "../../components/PageLayout";
 import { QueryErrorAlert } from "../../components/ui/QueryBoundary";
 import { Skeleton } from "../../components/ui/skeleton";
 import { ProfileSummary, SessionsSection } from "./ProfileSections";
 import { useProfileView } from "./useProfileView";
 
-export default function ProfilePage() {
+export default function ProfilePage({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     const m = useProfileView();
     if (m.userQuery.isLoading || m.profileQuery.isLoading)
         return (
             <PageShell width="wide">
-                <SettingsTabs />
+                {headerTabs}
                 <Skeleton className="h-105" />
             </PageShell>
         );
     if (m.userQuery.isError || m.profileQuery.isError)
         return (
             <PageShell width="wide">
-                <SettingsTabs />
+                {headerTabs}
                 <Stack gap="sm">
                     {m.userQuery.isError && (
                         <QueryErrorAlert
@@ -38,7 +38,7 @@ export default function ProfilePage() {
         );
     return (
         <PageShell width="wide">
-            <SettingsTabs />
+            {headerTabs}
             <PageHeader title="Profile" description="Manage your account and security details." />
             <div className="flex flex-col gap-4">
                 <ProfileSummary m={m} />

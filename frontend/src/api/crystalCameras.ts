@@ -1,11 +1,10 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiFetchStream } from "@/lib/api";
 import { apiFetchBlob } from "@/lib/apiBlob";
 import type {
     CameraCreate,
     CameraHealthResponse,
     CameraResponse,
     CameraSourceType,
-    CameraStatus,
     CameraUpdate,
     RuntimeEventResult,
 } from "@/lib/generated/types";
@@ -17,7 +16,6 @@ export type CrystalCameraHealth = CameraHealthResponse & {
 };
 export type CrystalRuntimeEventResult = RuntimeEventResult;
 export type CrystalCameraSourceType = CameraSourceType;
-export type CrystalCameraStatus = CameraStatus;
 export type CrystalCameraCreateInput = CameraCreate;
 export type CrystalCameraUpdateInput = CameraUpdate;
 
@@ -44,6 +42,11 @@ export const crystalCameraApi = {
         }),
     getCameraPreview: (cameraId: string, signal?: AbortSignal) =>
         apiFetchBlob(`/crystal/cameras/${encodeURIComponent(cameraId)}/preview`, {
+            signal,
+            cache: "no-store",
+        }),
+    streamCameraPreview: (cameraId: string, signal?: AbortSignal) =>
+        apiFetchStream(`/crystal/cameras/${encodeURIComponent(cameraId)}/preview/stream`, {
             signal,
             cache: "no-store",
         }),

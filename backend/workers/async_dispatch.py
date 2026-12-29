@@ -202,7 +202,7 @@ def _sleep_countdown(countdown: float | None) -> None:
 
 def dispatch_background_sync_job(
     *,
-    target: Callable[..., None],
+    target: Callable[..., object],
     kwargs: dict[str, Any],
     celery_task: Any | None,
     celery_kwargs: dict[str, Any],
@@ -335,7 +335,7 @@ def _submit_publication(
 
 async def dispatch_background_job(
     *,
-    target: Callable[..., None],
+    target: Callable[..., object],
     kwargs: dict[str, Any],
     celery_task: Any | None,
     celery_kwargs: dict[str, Any],

@@ -5,7 +5,7 @@ from __future__ import annotations
 import configparser
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 
 from backend.modules.crystal.datasets.importers.contracts import (
     DatasetImportResult,
@@ -182,7 +182,13 @@ def import_detection_mot_dataset(  # noqa: PLR0913
                     task_type="mot_tracking",
                     annotation_format="mot",
                     sequence_key=seq_name,
-                    split="test" if is_holdout else (source_split or "train"),
+                    split="test"
+                    if is_holdout
+                    else (
+                        cast(Literal["train", "validation", "test"], source_split)
+                        if source_split in {"train", "validation", "test"}
+                        else "train"
+                    ),
                     split_provenance="source_test_holdout"
                     if is_holdout
                     else "source_official"

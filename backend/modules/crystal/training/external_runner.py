@@ -57,10 +57,14 @@ def main() -> None:
     if weights.name != config["base_model"] or not weights.is_file():
         raise ValueError("Supply the approved base weight named by manifest.json")
     os.environ["CRYSTAL_TRAINING_WEIGHTS_DIR"] = str(weights.parent)
-    import torch
-    import ultralytics
-    from training_core import _dependency_versions, _held_out_metrics, _train_and_export
-    from ultralytics import YOLO
+    import torch  # type: ignore[import-not-found]
+    import ultralytics  # type: ignore[import-not-found]
+    from training_core import (  # type: ignore[import-not-found]
+        _dependency_versions,
+        _held_out_metrics,
+        _train_and_export,
+    )
+    from ultralytics import YOLO  # type: ignore[import-not-found]
 
     torch.manual_seed(config["seed"])
     output = args.output.resolve()

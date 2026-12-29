@@ -283,6 +283,11 @@ class Settings(BaseSettings):
     CRYSTAL_OVERVIEW_PROJECT_LIMIT: int = Field(default=100, ge=1, le=500)
     CRYSTAL_RUNTIME_COMMAND: str = "crystal-runtime"
     CRYSTAL_RUNTIME_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0, le=300)
+    CRYSTAL_RUNTIME_RTSP_ALLOWED_ENDPOINTS: Annotated[list[str], NoDecode] = Field(
+        default_factory=list
+    )
+    CRYSTAL_RUNTIME_RTSP_ALLOWED_IPS: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    CRYSTAL_RUNTIME_RTSP_EGRESS_POLICY: str = ""
     CRYSTAL_MODEL_VALIDATION_LEASE_SECONDS: int = Field(default=60, ge=30, le=3600)
     CRYSTAL_MODEL_APPROVAL_REQUIRES_EVALUATION: bool = False
     CRYSTAL_INSPECTION_LEASE_SECONDS: int = Field(default=300, ge=30, le=3600)
@@ -832,6 +837,24 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
+
+    @field_validator(
+        "CRYSTAL_RUNTIME_RTSP_ALLOWED_ENDPOINTS",
+        "CRYSTAL_RUNTIME_RTSP_ALLOWED_IPS",
+        mode="before",
+    )
+    @classmethod
+    def parse_rtsp_policy_lists(cls, value):
+        if value in (None, ""):
+            return []
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except json.JSONDecodeError as exc:
+                raise ValueError("RTSP policy lists must be JSON arrays") from exc
+        if not isinstance(value, (list, tuple)) or any(not isinstance(item, str) for item in value):
+            raise ValueError("RTSP policy lists must contain strings")
+        return [item.strip() for item in value if item.strip()]
 
     @field_validator("ALLOWED_HOSTS", mode="before")
     @classmethod

@@ -31,6 +31,7 @@ class VideoSource(OpenCVSource):
         setter = getattr(self._capture, "set", None)
         if not callable(setter) or not setter(cv2.CAP_PROP_POS_FRAMES, 0):
             raise VideoEndError(f"Cannot rewind video: {self._path}")
+        self._stream_generation += 1
 
     def _read_error(self, message: str) -> ImageAcquisitionError:
         if not self.loop:

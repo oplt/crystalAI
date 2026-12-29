@@ -54,6 +54,44 @@ def test_registration_mode_returns_one_time_credentials_without_an_image(
     assert seen["kwargs"]["token"] == "user-access-token"
 
 
+def test_registration_can_attach_existing_camera(monkeypatch, capsys) -> None:
+    contracts = importlib.import_module("crystal_runtime.contracts")
+    seen = {}
+
+    class FakeClient:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        def register(self, request):
+            seen["request"] = request
+            return contracts.RuntimeRegistrationResponse(camera_id="cam-existing", token="token")
+
+    monkeypatch.setattr(cli, "RuntimeAPIClient", FakeClient)
+    exit_code = cli.main(
+        [
+            "--register",
+            "--api-url",
+            "http://control.test/api/v1/crystal",
+            "--station-id",
+            "station-1",
+            "--camera-id",
+            "cam-existing",
+            "--camera-name",
+            "Line 1",
+            "--api-token",
+            "user-token",
+            "--source-type",
+            "mp4",
+            "--source-config",
+            '{"path":"movie.mp4"}',
+        ]
+    )
+
+    assert exit_code == 0
+    assert json.loads(capsys.readouterr().out)["camera_id"] == "cam-existing"
+    assert seen["request"].camera_id == "cam-existing"
+
+
 def test_registration_requires_a_user_access_token(monkeypatch, capsys) -> None:
     contracts = importlib.import_module("crystal_runtime.contracts")
 

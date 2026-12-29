@@ -2,7 +2,8 @@ import type { FormEvent } from "react";
 import { Camera } from "lucide-react";
 import type { CrystalCamera, CrystalStation } from "@/api/crystal";
 import { EmptyState, LoadingState } from "@/components/Feedback";
-import { ResponsiveCardGrid, SectionCard } from "@/components/Section";
+import { Stack } from "@/components/PageLayout";
+import { SectionCard } from "@/components/Section";
 import {
     AlertDialog,
     AlertDialogClose,
@@ -105,11 +106,11 @@ export function CameraListSection({ cameras, loading, error, onRetry, onEdit, on
             loadingFallback={<LoadingState label="Loading cameras" />}
         >
             {cameras.length ? (
-                <ResponsiveCardGrid columns={2}>
+                <Stack>
                     {cameras.map((camera) => (
                         <CameraCard key={camera.id} camera={camera} onEdit={onEdit} onDelete={onDelete} />
                     ))}
-                </ResponsiveCardGrid>
+                </Stack>
             ) : (
                 <EmptyState
                     icon={<Camera aria-hidden="true" />}

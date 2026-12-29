@@ -87,7 +87,7 @@ async def fetch_tracking_counts(
             "zone_id": row.zone_id,
             "zone_name": row.zone_name,
             "event_type": row.event_type,
-            "count": int(row.count),
+            "count": int(row._mapping["count"]),
         }
         for row in rows
     ]

@@ -1,3 +1,5 @@
+from typing import Literal, cast
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,7 +25,7 @@ def _user_to_response(user: AccountSummary, crystal_role: str | None = None) -> 
         roles.append("admin")
 
     return AdminUserResponse(
-        crystal_role=crystal_role,
+        crystal_role=cast(Literal["owner", "editor", "viewer"] | None, crystal_role),
         id=user.id,
         email=user.email,
         full_name=user.full_name,
@@ -84,6 +86,8 @@ async def update_permissions(
         admin_id=admin.id,
         payload=payload,
     )
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
     return _user_to_response(user, payload.crystal_role)
 
 

@@ -6,6 +6,7 @@ validates configuration and endpoint policy only; observed connectivity states
 arrive from connector reports and are applied by the delivery module.
 """
 
+from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import Protocol
 from urllib.parse import urlsplit
@@ -44,7 +45,7 @@ class IndustrialAdapter(Protocol):
         handshake: dict,
         credentials: dict,
         certificate_pem: str | None,
-    ) -> ConnectionTestResult: ...
+    ) -> ConnectionTestResult | Awaitable[ConnectionTestResult]: ...
 
 
 def mqtt_allowed_hosts() -> set[str]:

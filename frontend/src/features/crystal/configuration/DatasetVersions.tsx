@@ -11,8 +11,13 @@ import { ResourceBoundary, ResourceList } from "./ResourceView";
 
 const splitRatio = z.coerce.number().gt(0).lt(1);
 const versionSchema = z
-    .object({ version: versionTag, train_ratio: splitRatio, validation_ratio: splitRatio, test_ratio: splitRatio,
-        split_policy: z.enum(["group_hash", "preserve_source"]).default("group_hash") })
+    .object({
+        version: versionTag,
+        train_ratio: splitRatio,
+        validation_ratio: splitRatio,
+        test_ratio: splitRatio,
+        split_policy: z.enum(["group_hash", "preserve_source"]).default("group_hash"),
+    })
     .refine(
         (value) => Math.abs(value.train_ratio + value.validation_ratio + value.test_ratio - 1) < 0.000001,
         "Split ratios must sum to 1.",
@@ -63,10 +68,15 @@ export function DatasetVersions({ datasetId }: { datasetId: string }) {
                     label="Create dataset version"
                 >
                     <TextField name="version" label="Dataset version" required maxLength={64} />
-                    <RecordSelect name="split_policy" label="Split policy" defaultValue="group_hash" options={[
-                        { id: "group_hash", name: "Split by production group" },
-                        { id: "preserve_source", name: "Preserve source assignments" },
-                    ]} />
+                    <RecordSelect
+                        name="split_policy"
+                        label="Split policy"
+                        defaultValue="group_hash"
+                        options={[
+                            { id: "group_hash", name: "Split by production group" },
+                            { id: "preserve_source", name: "Preserve source assignments" },
+                        ]}
+                    />
                     <TextField
                         name="train_ratio"
                         label="Training fraction"

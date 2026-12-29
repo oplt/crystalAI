@@ -31,7 +31,7 @@ def _script_directory(config) -> ScriptDirectory:
 async def test_fresh_database_upgrades_to_one_head(migrated_db):
     config, db = migrated_db
     script = _script_directory(config)
-    assert script.get_heads() == ["f4a8d1c2e603"]
+    assert script.get_heads() == ["5a77384792ae"]
 
     def inspect_schema(sync_connection):
         inspector = inspect(sync_connection.get_bind())
@@ -160,7 +160,7 @@ async def test_fresh_database_upgrades_to_one_head(migrated_db):
     await db.run_sync(inspect_orm)
 
 
-@pytest.mark.parametrize("migrated_db", ["505f8e3a40c9"], indirect=True)
+@pytest.mark.parametrize("migrated_db", ["5a77384792ae"], indirect=True)
 @pytest.mark.asyncio
 async def test_505_upgrade_preserves_calibration_training_and_outbox(migrated_db):
     config, db = migrated_db
@@ -356,24 +356,12 @@ async def test_505_upgrade_preserves_calibration_training_and_outbox(migrated_db
 
 def test_supported_and_unsupported_revision_inventory():
     assert {
-        "505f8e3a40c9",
-        "8a1c2d3e4f5a",
-        "9b2d4e6f8a0c",
-        "e7a91c4d2f60",
-        "a6c8e1f3b205",
-        "c2d5e9a1f7b3",
-        "c4d8e2f1a903",
-        "f1a7c3e9b2d4",
-        "b4e1c7a93f20",
-        "c8f2a4d6b901",
-        "d1c7f9a3b602",
-        "e3b7c9a1d502",
-        "f4a8d1c2e603",
+        "5a77384792ae",
     } == SUPPORTED_REVISIONS
     config = Config(str(Path(__file__).resolve().parents[3] / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
     assert {revision.revision for revision in script.walk_revisions()} == SUPPORTED_REVISIONS
-    assert script.get_heads() == ["f4a8d1c2e603"]
+    assert script.get_heads() == ["5a77384792ae"]
     assert {
         "0001",
         "9bd472ca8e9e",

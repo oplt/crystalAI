@@ -73,7 +73,9 @@ class DevWorkerSupervisor:
             queues = set(_profile_queues(profile))
             for key in client.scan_iter(match="ga:worker:health:*"):
                 payload = client.get(key)
-                if payload and any(queue in payload for queue in queues):
+                if isinstance(payload, bytes):
+                    payload = payload.decode("utf-8", errors="replace")
+                if isinstance(payload, str) and any(queue in payload for queue in queues):
                     return True
             return False
         finally:

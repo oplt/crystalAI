@@ -23,13 +23,13 @@ const sourcePresentation: Record<
     usb: {
         label: "USB device",
         placeholder: "0",
-        description: "Use a device index such as 0 or an OpenCV device path.",
+        description: "Use a device index from 0 to 255 on the standalone runtime host.",
         key: "device",
     },
     rtsp: {
         label: "RTSP URL",
         placeholder: "rtsp://camera.local/live",
-        description: "Use an rtsp:// or rtsps:// stream URL.",
+        description: "Use an rtsp:// stream URL.",
         key: "url",
     },
 };
@@ -88,7 +88,7 @@ export function CameraForm({
 
     return (
         <form onSubmit={onSubmit}>
-            <FormGrid columns="2">
+            <FormGrid columns="1">
                 <Field>
                     <FieldLabel htmlFor="camera-name">Camera name</FieldLabel>
                     <Input

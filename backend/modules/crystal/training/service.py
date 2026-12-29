@@ -5,11 +5,11 @@ import math
 import re
 from datetime import UTC, datetime
 from inspect import isawaitable
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import update
+from sqlalchemy import CursorResult, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -242,7 +242,7 @@ async def _complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
             error_message=None,
         )
     )
-    if completed.rowcount != 1:
+    if cast(CursorResult[Any], completed).rowcount != 1:
         await db.rollback()
         raise HTTPException(status_code=409, detail="Training job changed during import.")
     return job
@@ -717,7 +717,7 @@ async def execute_job(
         )
         return await _current_training_job(db, job_id)
     try:
-        validate_training_snapshot(dataset_version.manifest_json, claimed.dataset_checksum)
+        validate_training_snapshot(dataset_version.manifest_json, claimed.dataset_checksum or "")
     except ValueError as exc:
         await training_repository.finalize_failure(
             db,
@@ -777,6 +777,9 @@ async def dispatch_training_outbox(db: AsyncSession, *, publisher: Any, limit: i
     rows = await training_repository.claim_outbox_rows(db, limit=limit, lease_owner=str(uuid4()))
     published = 0
     for event in rows:
+        lease_owner = event.lease_owner
+        if lease_owner is None:
+            raise RuntimeError("Outbox row has no lease owner.")
         kwargs = {"job_id": event.job_id, "event_id": event.event_id}
         attempt = event.payload_json.get("attempt")
         if attempt is not None:
@@ -787,11 +790,11 @@ async def dispatch_training_outbox(db: AsyncSession, *, publisher: Any, limit: i
                 await result
         except Exception:
             await training_repository.mark_outbox_failure(
-                db, event_id=event.event_id, lease_owner=event.lease_owner
+                db, event_id=event.event_id, lease_owner=lease_owner
             )
             continue
         if await training_repository.mark_outbox_published(
-            db, event_id=event.event_id, lease_owner=event.lease_owner
+            db, event_id=event.event_id, lease_owner=lease_owner
         ):
             published += 1
     return published

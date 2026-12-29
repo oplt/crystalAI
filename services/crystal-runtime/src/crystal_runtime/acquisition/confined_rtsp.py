@@ -479,6 +479,11 @@ class _StreamGuard:
             candidate = urlsplit(value)
             original = urlsplit(self.original_url)
             local = urlsplit(self.local_url)
+            if candidate.scheme == "rtsp" and candidate.netloc == ":0":
+                # OpenNVR can advertise an unbound server address in Content-Base
+                # and RTP-Info. Bind that placeholder to the pinned camera only;
+                # all path, credential, query and fragment checks still apply.
+                candidate = candidate._replace(netloc=original.netloc)
             candidate_port = candidate.port or 554
             original_port = original.port or 554
         except ValueError as exc:
@@ -816,6 +821,40 @@ class ValidatingRTSPProxy:
                 thread.join(timeout=0.5)
 
 
+def _ffmpeg_decoder_command(policy: ConfinedRTSPPolicy, local_url: str) -> list[str]:
+    return [
+        policy.decoder_path,
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-fflags",
+        "nobuffer",
+        "-flags",
+        "low_delay",
+        "-max_delay",
+        "0",
+        "-rtsp_transport",
+        "tcp",
+        "-timeout",
+        str(max(1, int(policy.connect_timeout_seconds * 1_000_000))),
+        "-i",
+        local_url,
+        "-map",
+        "0:v:0",
+        "-an",
+        "-sn",
+        "-dn",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        "mjpeg",
+        "-q:v",
+        "2",
+        "pipe:1",
+    ]
+
+
 class FFmpegCapture:
     """A bounded MJPEG-frame capture backed by one supervised FFmpeg process."""
 
@@ -830,31 +869,7 @@ class FFmpegCapture:
         self._read_lock = threading.RLock()
         self._stderr = bytearray()
         self._stderr_lock = threading.Lock()
-        command = [
-            policy.decoder_path,
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostdin",
-            "-rtsp_transport",
-            "tcp",
-            "-timeout",
-            str(max(1, int(policy.connect_timeout_seconds * 1_000_000))),
-            "-i",
-            self._proxy.local_url,
-            "-map",
-            "0:v:0",
-            "-an",
-            "-sn",
-            "-dn",
-            "-f",
-            "image2pipe",
-            "-vcodec",
-            "mjpeg",
-            "-q:v",
-            "2",
-            "pipe:1",
-        ]
+        command = _ffmpeg_decoder_command(policy, self._proxy.local_url)
         try:
             self._process = subprocess.Popen(  # noqa: S603
                 command,

@@ -7,14 +7,13 @@ import type {
     CrystalModelResponse,
     CrystalModelVersionResponse,
     CrystalOverviewResponse,
-    InspectionDecision,
     InspectionHistoryResponse,
     InspectionResultResponse,
     InspectionRuleSchema,
     InspectionStatusResponse,
 } from "@/lib/generated/types";
 
-export type CrystalCapabilityState = "available" | "degraded" | "disabled" | "unvalidated";
+type CrystalCapabilityState = "available" | "degraded" | "disabled" | "unvalidated";
 
 export interface CrystalModule {
     key: CrystalOverviewResponse["modules"][number]["key"];
@@ -37,14 +36,10 @@ export type CrystalModelCreateInput = CrystalModelCreate;
 export type CrystalInspectionStatus = InspectionStatusResponse;
 export type CrystalInspectionResult = InspectionResultResponse;
 export type CrystalInspectionHistory = InspectionHistoryResponse;
-export type CrystalInspectionDecision = InspectionDecision;
 export type {
     CrystalCamera,
     CrystalCameraHealth,
     CrystalCameraSourceType,
-    CrystalCameraStatus,
-    CrystalCameraCreateInput,
-    CrystalCameraUpdateInput,
     CrystalRuntimeEventResult,
 } from "./crystalCameras";
 
@@ -98,7 +93,7 @@ export interface CrystalTrackingAnalyticsOptions {
     recentLimit?: number;
 }
 
-export interface CrystalInspectionDispositionCounts {
+interface CrystalInspectionDispositionCounts {
     total: number;
     completed: number;
     passed: number;
@@ -108,7 +103,7 @@ export interface CrystalInspectionDispositionCounts {
     pending: number;
 }
 
-export interface CrystalYieldBucket {
+interface CrystalYieldBucket {
     bucket_start: string;
     bucket_end: string;
     passed: number;
@@ -294,16 +289,23 @@ export const crystalApi = {
             signal,
             cache: "no-store",
         }),
-    importNativeDataset: (datasetId: string, input: {
-        file: File; source_format: "mvtec" | "mot"; version: string; license_metadata: string;
-    }) => {
+    importNativeDataset: (
+        datasetId: string,
+        input: {
+            file: File;
+            source_format: "mvtec" | "mot";
+            version: string;
+            license_metadata: string;
+        },
+    ) => {
         const body = new FormData();
         body.append("file", input.file);
         body.append("source_format", input.source_format);
         body.append("version", input.version);
         body.append("license_metadata", input.license_metadata);
         return apiFetch<CrystalDatasetVersion>(`/crystal/datasets/${encodeURIComponent(datasetId)}/import`, {
-            method: "POST", body,
+            method: "POST",
+            body,
         });
     },
     createDatasetVersion: (datasetId: string, payload: import("@/lib/generated/types").DatasetVersionCreate) =>

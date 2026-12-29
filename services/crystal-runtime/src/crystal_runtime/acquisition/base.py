@@ -10,7 +10,7 @@ from typing import Any, Protocol, runtime_checkable
 import cv2
 
 from crystal_runtime.contracts import ImageFrame
-from crystal_runtime.exceptions import ImageAcquisitionError
+from crystal_runtime.exceptions import ImageAcquisitionError, VideoEndError
 
 
 @runtime_checkable
@@ -236,6 +236,10 @@ class OpenCVSource:
         """Acquire once, reconnecting once after a transient read failure."""
         try:
             return self.acquire()
+        except VideoEndError:
+            # A finite video reaching EOF is a terminal source state, not a
+            # transient capture failure. Reopening here silently loops MP4s.
+            raise
         except ImageAcquisitionError:
             self.reconnect()
             return self.acquire()

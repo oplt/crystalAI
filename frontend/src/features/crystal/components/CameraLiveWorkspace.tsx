@@ -4,6 +4,7 @@ import { Stack } from "@/components/PageLayout";
 import { QueryBoundary } from "@/components/ui/QueryBoundary";
 import { WorkspaceSplit } from "@/components/ui/WorkspaceSplit";
 import { crystalErrorPresentation } from "../utils";
+import { CameraFrameInspection } from "./CameraFrameInspection";
 import { CameraHealthPanel } from "./CameraHealthPanel";
 import { CameraPreview } from "./CameraPreview";
 import { CameraRuntimeResultPanel } from "./CameraRuntimeResultPanel";
@@ -31,7 +32,12 @@ export function CameraLiveWorkspace({
     const result = health?.latest_result;
     return (
         <WorkspaceSplit
-            main={<CameraPreview camera={camera} result={result} />}
+            main={
+                <Stack gap="md">
+                    <CameraPreview camera={camera} result={health?.preview_matches_result === false ? null : result} />
+                    <CameraFrameInspection camera={camera} />
+                </Stack>
+            }
             side={
                 <Stack gap="md">
                     <QueryBoundary

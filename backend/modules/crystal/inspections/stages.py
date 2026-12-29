@@ -85,7 +85,7 @@ def _validate_manifest_stage(stage: Any) -> None:
     if not isinstance(stage, dict):
         raise _error("STAGE_MANIFEST_INVALID", "Stage entries must be objects.")
     provider = stage.get("provider")
-    allowed = _MANIFEST_FIELDS.get(provider)
+    allowed = _MANIFEST_FIELDS.get(provider) if isinstance(provider, str) else None
     if allowed is None:
         raise _error("STAGE_MANIFEST_INVALID", "Unsupported advanced stage provider.")
     unsupported = set(stage) - allowed

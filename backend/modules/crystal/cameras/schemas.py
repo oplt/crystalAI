@@ -15,6 +15,7 @@ from pydantic import (
     model_validator,
 )
 
+from backend.modules.crystal.cameras.health import camera_connection_state
 from backend.modules.crystal.cameras.models import CameraSourceType, CameraStatus
 from backend.modules.crystal.inspections.models import InspectionDecision
 from backend.modules.crystal.inspections.schemas import (
@@ -73,7 +74,9 @@ class CameraUpdate(BaseModel):
 
 
 class RuntimeRegisterRequest(CameraCreate):
-    """Registration intentionally has the same tenancy-bound input as creation."""
+    """Register a runtime for a new camera or attach to a matching existing one."""
+
+    camera_id: str | None = Field(default=None, min_length=1, max_length=36)
 
 
 class CameraResponse(BaseModel):
@@ -89,6 +92,11 @@ class CameraResponse(BaseModel):
     preview_updated_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="after")
+    def connection_status(self) -> CameraResponse:
+        self.status, _ = camera_connection_state(self.status, self.last_heartbeat_at)
+        return self
 
 
 class RuntimeRegisterResponse(BaseModel):
@@ -184,6 +192,7 @@ class CameraHealthResponse(BaseModel):
     stale: bool
     latest_frame_number: int | None = None
     latest_result: RuntimeEventResult | None = None
+    preview_matches_result: bool = False
 
 
 class RuntimeRecipeResponse(BaseModel):

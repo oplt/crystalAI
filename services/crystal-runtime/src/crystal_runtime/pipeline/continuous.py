@@ -1556,6 +1556,12 @@ class ContinuousPipeline:
         with self._health_lock:
             if self.health.status not in {"error", "reconnecting"}:
                 self.health.status = "stopped"
+        if self.heartbeat is not None and self._ever_started:
+            send_once = getattr(self.heartbeat, "send_once", None)
+            if callable(send_once):
+                # Preserve the capture/setup error if the final delivery also fails.
+                with contextlib.suppress(Exception):
+                    send_once()
         self._done_event.set()
         self._threads = [thread for thread in workers if thread.is_alive() or thread.ident is None]
 

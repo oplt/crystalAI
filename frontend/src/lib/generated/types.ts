@@ -90,6 +90,9 @@ export type ApiPaths = {
   "/api/v1/crystal/cameras/{camera_id}/preview": {
     get: {"operationId":"camera_preview_api_v1_crystal_cameras__camera_id__preview_get","tags":["crystal"]};
   };
+  "/api/v1/crystal/cameras/{camera_id}/preview/stream": {
+    get: {"operationId":"camera_preview_stream_api_v1_crystal_cameras__camera_id__preview_stream_get","tags":["crystal"]};
+  };
   "/api/v1/crystal/cameras/runtime/artifacts/{model_version_id}": {
     get: {"operationId":"runtime_artifact_api_v1_crystal_cameras_runtime_artifacts__model_version_id__get","tags":["crystal"]};
   };
@@ -786,6 +789,7 @@ export type CameraHealthResponse = {
     "latest_frame_number"?: number | null;
     "latest_result"?: RuntimeEventResult | null;
     "metrics": Record<string, unknown>;
+    "preview_matches_result"?: boolean;
     "stale": boolean;
     "status": string;
   };
@@ -2049,6 +2053,7 @@ export type RuntimeRecipeResponse = {
   };
 
 export type RuntimeRegisterRequest = {
+    "camera_id"?: string | null;
     "name": string;
     "source_config"?: Record<string, unknown>;
     "source_type": CameraSourceType;

@@ -537,10 +537,14 @@ describe("unavailable operations and pagination", () => {
                   ],
         );
         mount(<CrystalIndustrialIntegrationsPage />);
-        expect(await screen.findByText(/Manual override ACK recorded for delivery delivery-manual/)).toBeInTheDocument();
+        expect(
+            await screen.findByText(/Manual override ACK recorded for delivery delivery-manual/),
+        ).toBeInTheDocument();
         expect(screen.getByText(/by operator-1/)).toBeInTheDocument();
         expect(screen.getByText(/Reason: Confirmed on HMI/)).toBeInTheDocument();
-        expect(await screen.findByText(/ACK recorded for delivery delivery-legacy.*legacy record; source unknown/)).toBeInTheDocument();
+        expect(
+            await screen.findByText(/ACK recorded for delivery delivery-legacy.*legacy record; source unknown/),
+        ).toBeInTheDocument();
         expect(screen.queryByText(/Downstream ACK observed/)).not.toBeInTheDocument();
     });
 

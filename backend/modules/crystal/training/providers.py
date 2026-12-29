@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Protocol
+from typing import IO, Any, Protocol
 
 import yaml
 
@@ -42,10 +42,7 @@ class TrainingProviderResult:
 
 class TrainingProvider(Protocol):
     name: str
-
-    def execute(
-        self, *, job_id: str, dataset_version: object, config: dict
-    ) -> TrainingProviderResult: ...
+    execute: Any
 
 
 class _BoundedLogCapture:

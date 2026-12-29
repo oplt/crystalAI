@@ -3,10 +3,11 @@
 import base64
 import binascii
 import hashlib
+import inspect
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException
@@ -516,14 +517,17 @@ async def test_integration(
             certificate_pem=entity.certificate_pem,
         )
     else:
-        result = await adapter.test_connection(
+        maybe_result = adapter.test_connection(
             endpoint=entity.endpoint,
             node_mappings=entity.node_mappings_json,
             handshake=entity.handshake_json,
             credentials=credentials,
             certificate_pem=entity.certificate_pem,
         )
-    observed = result.configuration_valid and delivery_state.has_recent_connector_report(entity)
+        result = await maybe_result if inspect.isawaitable(maybe_result) else maybe_result
+    observed = result.configuration_valid and delivery_state.has_recent_connector_report(
+        cast(Any, entity)
+    )
     entity.last_tested_at = datetime.now(UTC)
     if entity.protocol == "mqtt":
         capability = dict(entity.capability_json or {})
@@ -606,7 +610,7 @@ async def heartbeat(
         )
     if entity.protocol == "mqtt":
         if not (
-            delivery_state.has_recent_connector_report(entity)
+            delivery_state.has_recent_connector_report(cast(Any, entity))
             and (entity.capability_json or {}).get("heartbeat") is True
         ):
             raise HTTPException(
@@ -855,7 +859,8 @@ async def record_inspection_result(
 
 def _runtime_qos(integration: CrystalIndustrialIntegration) -> dict[str, int]:
     handshake = integration.handshake_json or {}
-    qos = handshake.get("qos") if isinstance(handshake.get("qos"), dict) else {}
+    raw_qos = handshake.get("qos")
+    qos = raw_qos if isinstance(raw_qos, dict) else {}
     publish = qos.get("publish_qos", handshake.get("publish_qos", 1))
     subscribe = qos.get("subscribe_qos", handshake.get("subscribe_qos", 1))
     return {"subscribe_qos": int(subscribe), "publish_qos": int(publish)}
@@ -863,7 +868,8 @@ def _runtime_qos(integration: CrystalIndustrialIntegration) -> dict[str, int]:
 
 def _runtime_reconnect(integration: CrystalIndustrialIntegration) -> dict[str, float | int]:
     handshake = integration.handshake_json or {}
-    reconnect = handshake.get("reconnect") if isinstance(handshake.get("reconnect"), dict) else {}
+    raw_reconnect = handshake.get("reconnect")
+    reconnect = raw_reconnect if isinstance(raw_reconnect, dict) else {}
     return {
         "max_attempts": int(reconnect.get("max_attempts", 8)),
         "initial_backoff_seconds": float(reconnect.get("initial_backoff_seconds", 0.5)),

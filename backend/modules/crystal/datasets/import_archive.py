@@ -64,6 +64,8 @@ def image_dimensions(content: bytes) -> tuple[int, int, str]:
             if not 0 < image.width * image.height <= MAX_IMAGE_PIXELS:
                 raise ValueError("Image dimensions exceed the import limit.")
             size = image.size
+            if image.format is None or image.format not in Image.MIME:
+                raise ValueError("Unsupported image format.")
             content_type = Image.MIME[image.format]
             image.verify()
         with Image.open(io.BytesIO(content)) as image:

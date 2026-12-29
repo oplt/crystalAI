@@ -18,6 +18,7 @@ import { RouteErrorBoundary } from "./RouteErrorBoundary";
 import { useApplicationConfiguration } from "./configuration";
 import { useNavigation } from "./navigation/useNavigation";
 import { getActiveSectionTab, useSectionTabs } from "./navigation/sections";
+import { CameraConnectionsProvider } from "@/features/crystal/CameraConnectionsProvider";
 
 const SIDEBAR_KEY = "crystalai.sidebar.collapsed";
 
@@ -132,7 +133,7 @@ function useShellChrome(pathname: string, search: string) {
 export function AppLayout() {
     const location = useLocation();
     const navigate = useNavigate();
-    const { logout } = useAuth();
+    const { logout, currentUser, isAuthenticated } = useAuth();
     const { t } = useTranslation();
     const isMobile = useIsMobile();
     const applicationConfiguration = useApplicationConfiguration();
@@ -196,9 +197,11 @@ export function AppLayout() {
                         layoutVariantForPath(location.pathname, applicationConfiguration.layoutVariants),
                     )}
                 >
-                    <RouteErrorBoundary key={location.pathname}>
-                        <Outlet />
-                    </RouteErrorBoundary>
+                    <CameraConnectionsProvider key={currentUser?.id} enabled={isAuthenticated && Boolean(currentUser)}>
+                        <RouteErrorBoundary key={location.pathname}>
+                            <Outlet />
+                        </RouteErrorBoundary>
+                    </CameraConnectionsProvider>
                 </main>
             </div>
         </div>

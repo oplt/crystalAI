@@ -262,6 +262,8 @@ class RoboticsJobCreate(BaseModel):
         x1, y1, x2, y2 = self.bbox_xyxy_px
         if x1 < 0 or y1 < 0 or x2 <= x1 or y2 <= y1:
             raise ValueError("Detection box must have positive area and nonnegative pixels.")
+        if self.image_width_px is None or self.image_height_px is None:
+            raise ValueError("Localization job requires image dimensions.")
         if x2 > self.image_width_px or y2 > self.image_height_px:
             raise ValueError("Detection box must fit inside the submitted image dimensions.")
 
@@ -272,6 +274,8 @@ class RoboticsJobCreate(BaseModel):
             raise ValueError(f"Pose job requires all six keypoints for {POSE_BENCHMARK_ID}.")
         if {item.index for item in self.keypoints} != set(range(POSE_KEYPOINT_COUNT)):
             raise ValueError("Pose keypoints must uniquely cover model indices 0 through 5.")
+        if self.image_width_px is None or self.image_height_px is None:
+            raise ValueError("Pose job requires image dimensions.")
         if any(
             item.u_px >= self.image_width_px or item.v_px >= self.image_height_px
             for item in self.keypoints

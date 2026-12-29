@@ -290,6 +290,7 @@ async def test_successful_stage_response_persists_manifest_and_lineage(monkeypat
     monkeypatch.setattr(
         inspection_service_module, "_observe_execution_metrics", lambda **_kwargs: None
     )
+    monkeypatch.setattr(inspection_service_module, "_record_industrial_result", AsyncMock())
 
     await service.execute_inspection("inspection-1")
 

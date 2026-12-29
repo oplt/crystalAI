@@ -52,12 +52,10 @@ function parseUsb(draft: CameraSourceDraft): Record<string, unknown> {
     const device = text(draft.device);
     if (!device) throw new Error("USB device is required.");
     const numericDevice = Number(device);
-    return {
-        device:
-            Number.isInteger(numericDevice) && numericDevice >= 0 && String(numericDevice) === device
-                ? numericDevice
-                : device,
-    };
+    if (!Number.isInteger(numericDevice) || numericDevice < 0 || numericDevice > 255) {
+        throw new Error("USB device must be an index from 0 to 255.");
+    }
+    return { device: numericDevice };
 }
 
 function parseRtsp(draft: CameraSourceDraft): Record<string, unknown> {
@@ -69,8 +67,8 @@ function parseRtsp(draft: CameraSourceDraft): Record<string, unknown> {
     } catch {
         throw new Error("RTSP URL must be a valid URL.");
     }
-    if ((parsed.protocol !== "rtsp:" && parsed.protocol !== "rtsps:") || !parsed.hostname) {
-        throw new Error("RTSP URL must use rtsp:// or rtsps://.");
+    if (parsed.protocol !== "rtsp:" || !parsed.hostname) {
+        throw new Error("RTSP URL must use rtsp://.");
     }
     return { url };
 }

@@ -163,9 +163,7 @@ class EventPublisher:
                     acquired_at = datetime.fromtimestamp(path.stat().st_mtime, UTC)
                 if acquired_at.tzinfo is None:
                     acquired_at = acquired_at.replace(tzinfo=UTC)
-                oldest_age = max(
-                    oldest_age, (current - acquired_at).total_seconds()
-                )
+                oldest_age = max(oldest_age, (current - acquired_at).total_seconds())
             return {
                 "backlog": len(paths),
                 "bytes": total_bytes,
@@ -194,13 +192,20 @@ class EventPublisher:
 
     def encode_preview(self, frame: ImageFrame) -> str:
         """Encode a bounded JPEG without retaining an unbounded preview buffer."""
-        ok, encoded = cv2.imencode(".jpg", frame.image)
-        if not ok:
-            raise ValueError("Could not encode frame preview as JPEG")
-        content = encoded.tobytes()
-        if len(content) > self.preview_max_bytes:
-            raise ValueError("JPEG preview exceeds the configured size limit")
-        return base64.b64encode(content).decode("ascii")
+        return base64.b64encode(self.encode_preview_bytes(frame)).decode("ascii")
+
+    def encode_preview_bytes(self, frame: ImageFrame) -> bytes:
+        """Encode a bounded JPEG without an intermediate base64 copy."""
+        # Keep original coordinates aligned with detections while fitting the
+        # control-plane evidence limit, including high-resolution camera frames.
+        for quality in (90, 70, 50, 30, 10):
+            ok, encoded = cv2.imencode(".jpg", frame.image, [cv2.IMWRITE_JPEG_QUALITY, quality])
+            if not ok:
+                raise ValueError("Could not encode frame preview as JPEG")
+            content = encoded.tobytes()
+            if len(content) <= self.preview_max_bytes:
+                return content
+        raise ValueError("JPEG preview exceeds the configured size limit")
 
     def publish_result(
         self,

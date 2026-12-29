@@ -43,6 +43,8 @@ def redact_url(url: str) -> str:
 
 def _redact_celery_task_received(record: logging.LogRecord) -> None:
     context = record.args
+    if not isinstance(context, dict):
+        return
     task_name = str(context.get("name", ""))
     task_id = str(context.get("id", ""))
     if not re.fullmatch(r"backend\.workers\.tasks\.[A-Za-z0-9_]+", task_name):

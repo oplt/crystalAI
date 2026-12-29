@@ -1,13 +1,13 @@
 import { apiFetch, type ApiRequestOptions } from "@/lib/api";
 import type { ObservabilityLinks, ObservabilityStatus } from "./types";
 
-export type DevelopmentServiceStatus = "stopped" | "starting" | "healthy" | "stopping" | "error";
+type DevelopmentServiceStatus = "stopped" | "starting" | "healthy" | "stopping" | "error";
 export type DevelopmentService = {
     service: "prometheus" | "tempo" | "grafana";
     status: DevelopmentServiceStatus;
 };
 export type DevelopmentServiceList = { services: DevelopmentService[] };
-export type DevelopmentWorkerStatus = "stopped" | "starting" | "healthy" | "error";
+type DevelopmentWorkerStatus = "stopped" | "starting" | "healthy" | "error";
 export type DevelopmentWorker = {
     profile: "general" | "maintenance" | "ai-batch" | "crystal-inference";
     status: DevelopmentWorkerStatus;

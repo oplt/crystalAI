@@ -67,7 +67,7 @@ done
 
 # 2. Architecture, boundaries, and API contracts
 run_bin architecture backend-import-boundaries "$BIN/lint-imports" --config .importlinter --no-cache
-for spec in 'architecture:test:frontend-boundary-tests' 'architecture:check:frontend-dependency-rules' 'api:check:frontend-api-contract' 'pwa:check:pwa' 'perf:check:frontend-performance'; do
+for spec in 'architecture:test:frontend-boundary-tests' 'architecture:check:frontend-dependency-rules' 'api:check:frontend-api-contract'; do
   IFS=: read -r a b name <<< "$spec"
   run_npm architecture "$name" "$a:$b"
 done
@@ -93,7 +93,11 @@ if [[ -x "$BIN/pip-audit" ]]; then run security pip-audit "$BIN/pip-audit"; else
 if [[ -x "$BIN/bandit" ]]; then run security bandit "$BIN/bandit" -q -r backend -x backend/tests; else skip security bandit 'bandit not installed'; fi
 if command -v gitleaks >/dev/null; then run security gitleaks gitleaks detect --source . --no-git --redact; else skip security gitleaks 'gitleaks not installed'; fi
 if command -v docker >/dev/null && [[ -f infra/docker-compose.yml ]]; then
-  run security compose-config bash -c 'docker compose --project-directory . -f infra/docker-compose.yml --profile "*" config --quiet'
+  if [[ -f infra/.env ]]; then
+    run security compose-config docker compose --env-file infra/.env --project-directory . -f infra/docker-compose.yml --profile "*" config --quiet
+  else
+    run security compose-config env MINIO_ROOT_USER=crystalaiMinio MINIO_ROOT_PASSWORD=ephemeral_test_only docker compose --project-directory . -f infra/docker-compose.yml --profile "*" config --quiet
+  fi
 else skip security compose-config 'Docker or compose file missing'; fi
 if command -v trivy >/dev/null; then run security trivy-filesystem trivy fs --scanners vuln,misconfig --exit-code 1 --severity HIGH,CRITICAL .; else skip security trivy-filesystem 'trivy not installed'; fi
 
@@ -130,7 +134,7 @@ if [[ -x "$PY" ]] && command -v docker >/dev/null; then
     export LOG_TO_FILE=false AI_ENABLED=false RAG_ENABLED=false MEMORY_ENABLED=false
     export OBSERVABILITY_ENABLED=false AI_MCP_ENABLED=false INTEGRATIONS_ENABLED=false
     export ANALYTICS_ENABLED=false ANALYTICS_POSTHOG_ENABLED=false AI_DEFAULT_PROVIDER=local AI_EMBEDDING_PROVIDER=local
-    export STORAGE_BUCKET= SMTP_HOST= SENTRY_DSN= OPENAI_API_KEY= ANTHROPIC_API_KEY=
+    unset STORAGE_BUCKET SMTP_HOST SENTRY_DSN OPENAI_API_KEY ANTHROPIC_API_KEY
     run integration alembic-upgrade bash -c 'cd backend && PYTHONPATH="$1" "$2" -m alembic upgrade head' _ "$ROOT" "$PY"
     run integration alembic-schema-drift bash -c 'cd backend && PYTHONPATH="$1" "$2" -m alembic check' _ "$ROOT" "$PY"
     run backend pytest bash -c 'PYTHONPATH="$1" "$2" -m pytest -c backend/pyproject.toml backend/tests --junitxml="$3/backend-junit.xml"' _ "$ROOT" "$PY" "$ART"
@@ -143,6 +147,8 @@ else skip integration disposable-services 'Docker or Python environment missing'
 cleanup; pg=''; redis=''
 run_npm frontend component-tests test:coverage
 run_npm frontend production-build build
+run_npm architecture pwa pwa:check
+run_npm architecture frontend-performance perf:check
 # Optional browser tests require a separately managed running test stack.
 if [[ "${RUN_E2E:-0}" == 1 && -x "$NPM/playwright" ]]; then
   run frontend playwright bash -c 'cd frontend && ./node_modules/.bin/playwright test --reporter=line'

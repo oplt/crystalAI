@@ -195,7 +195,8 @@ class EventFormatter(logging.Formatter):
         suffix = " ".join(f"{key}={value}" for key, value in fields.items())
         return (super().formatMessage(record) + " " + suffix).rstrip()
 
-    def formatTime(self, record: logging.LogRecord, datefmt: str | None = None) -> str:  # noqa: ARG002
+    def formatTime(self, record: logging.LogRecord, datefmt: str | None = None) -> str:
+        del datefmt
         seconds = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(record.created))
         return f"{seconds}.{int(record.msecs):03d}Z"
 

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import CursorResult, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.modules.crystal.models import CRYSTAL_WORKSPACE_ID
@@ -189,7 +189,7 @@ async def heartbeat_job(
     try:
         result = await db.execute(statement)
         await db.commit()
-        return result.rowcount == 1
+        return cast(CursorResult[Any], result).rowcount == 1
     except Exception:
         await db.rollback()
         raise
@@ -246,7 +246,7 @@ async def finalize_waiting_import(  # noqa: PLR0913
     result = await db.execute(statement)
     if commit:
         await db.commit()
-    return result.rowcount == 1
+    return cast(CursorResult[Any], result).rowcount == 1
 
 
 async def cancel_job(
@@ -261,7 +261,7 @@ async def cancel_job(
         raise ValueError("Cancellation identity requires both lease owner and attempt.")
     if lease_owner is not None and not lease_owner:
         raise ValueError("A cancellation lease owner must not be empty.")
-    if lease_owner is not None:
+    if lease_owner is not None and attempt_count is not None:
         predicates = _same_attempt(job_id, lease_owner, attempt_count)
     else:
         predicates = (
@@ -335,7 +335,7 @@ async def finalize_success(  # noqa: PLR0913
     result = await db.execute(statement)
     if commit:
         await db.commit()
-    return result.rowcount == 1
+    return cast(CursorResult[Any], result).rowcount == 1
 
 
 async def finalize_cancelled(
@@ -361,7 +361,7 @@ async def finalize_cancelled(
     result = await db.execute(statement)
     if commit:
         await db.commit()
-    return result.rowcount == 1
+    return cast(CursorResult[Any], result).rowcount == 1
 
 
 async def finalize_failure(
@@ -415,7 +415,7 @@ async def finalize_failure(
                 )
             )
             await db.commit()
-            return "cancelled" if result.rowcount == 1 else "stale"
+            return "cancelled" if cast(CursorResult[Any], result).rowcount == 1 else "stale"
 
         if attempt_count >= MAX_TRAINING_ATTEMPTS:
             result = await db.execute(
@@ -429,7 +429,7 @@ async def finalize_failure(
                 )
             )
             await db.commit()
-            return "failed" if result.rowcount == 1 else "stale"
+            return "failed" if cast(CursorResult[Any], result).rowcount == 1 else "stale"
 
         result = await db.execute(
             update(CrystalTrainingJob)
@@ -441,7 +441,7 @@ async def finalize_failure(
                 **_clear_lease_values(),
             )
         )
-        if result.rowcount != 1:
+        if cast(CursorResult[Any], result).rowcount != 1:
             await db.rollback()
             return "stale"
         db.add(
@@ -583,7 +583,7 @@ async def recover_stale_jobs(
                         **_clear_lease_values(),
                     )
                 )
-                if result.rowcount == 1:
+                if cast(CursorResult[Any], result).rowcount == 1:
                     db.add(
                         CrystalTrainingOutbox(
                             event_id=str(uuid4()),
@@ -595,7 +595,7 @@ async def recover_stale_jobs(
                             },
                         )
                     )
-            if result.rowcount == 1:
+            if cast(CursorResult[Any], result).rowcount == 1:
                 recovered += 1
 
         # A broker can acknowledge a message and then lose it before a worker
@@ -787,7 +787,7 @@ async def mark_outbox_published(
     try:
         result = await db.execute(statement)
         await db.commit()
-        return result.rowcount == 1
+        return cast(CursorResult[Any], result).rowcount == 1
     except Exception:
         await db.rollback()
         raise
@@ -827,7 +827,7 @@ async def mark_outbox_failure(
                 lease_owner=None,
             )
         )
-        if result.rowcount != 1:
+        if cast(CursorResult[Any], result).rowcount != 1:
             await db.rollback()
             return False
         await db.commit()

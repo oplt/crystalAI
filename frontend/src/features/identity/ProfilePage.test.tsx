@@ -4,8 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProfilePage from "./ProfilePage";
 import { useProfileView } from "./useProfileView";
 
-vi.mock("../../app/SettingsTabs", () => ({ SettingsTabs: () => null }));
-
 vi.mock("./ProfileSections", () => ({
     ProfileSummary: () => <div>Profile summary</div>,
     SessionsSection: () => <div>Sessions section</div>,

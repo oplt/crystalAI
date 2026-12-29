@@ -25,7 +25,7 @@ async def provision(user_id: str, role: str | None, *, revoke: bool) -> None:
             if member is not None:
                 member.active = False
             return
-        if role not in set(CrystalRole):
+        if role is None or role not in set(CrystalRole):
             raise ValueError("An explicit Crystal role is required.")
         if member is None:
             db.add(CrystalWorkspaceMember(user_id=user_id, role=role, active=True))

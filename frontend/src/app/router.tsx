@@ -1,9 +1,11 @@
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "react";
+import { lazy, Suspense, type ComponentType, type LazyExoticComponent, type ReactNode } from "react";
 import { useEffect } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { AdministrationTabs } from "./AdministrationTabs";
 import { ProtectedRoute } from "./ProtectedRoute";
+import { SettingsTabs } from "./SettingsTabs";
 import { useAuth } from "../features/identity/useAuth";
 import AuthHomePage from "../features/identity/AuthHomePage";
 import { ROUTES } from "./routes";
@@ -38,7 +40,8 @@ const AdminSettingsPage = lazy(() => import("../features/admin/AdminSettingsPage
 type ManagedRoute = {
     path: string;
     adminOnly?: boolean;
-    Component: LazyExoticComponent<ComponentType>;
+    sectionTabs?: "administration" | "settings";
+    Component: LazyExoticComponent<ComponentType<{ headerTabs?: ReactNode }>>;
 };
 
 /** Nested AI Studio routes. */
@@ -65,20 +68,23 @@ const MANAGED_ROUTES: ManagedRoute[] = [
     {
         path: ROUTES.observability,
         adminOnly: true,
+        sectionTabs: "administration",
         Component: ObservabilityPage,
     },
-    { path: ROUTES.profile, Component: ProfilePage },
+    { path: ROUTES.profile, sectionTabs: "settings", Component: ProfilePage },
     { path: ROUTES.integrations, Component: IntegrationsPage },
-    { path: ROUTES.admin, adminOnly: true, Component: AdminUsersPage },
-    { path: ROUTES.adminUsers, adminOnly: true, Component: AdminUsersPage },
+    { path: ROUTES.admin, adminOnly: true, sectionTabs: "administration", Component: AdminUsersPage },
+    { path: ROUTES.adminUsers, adminOnly: true, sectionTabs: "administration", Component: AdminUsersPage },
     {
         path: ROUTES.adminSettings,
         adminOnly: true,
+        sectionTabs: "administration",
         Component: AdminSettingsPage,
     },
     {
         path: ROUTES.adminIntegrations,
         adminOnly: true,
+        sectionTabs: "administration",
         Component: IntegrationsPage,
     },
 ];
@@ -131,9 +137,15 @@ type AuthState = {
 };
 
 function ManagedRouteElement({ route, auth }: { route: ManagedRoute; auth: AuthState }) {
+    const headerTabs =
+        route.sectionTabs === "administration" ? (
+            <AdministrationTabs />
+        ) : route.sectionTabs === "settings" ? (
+            <SettingsTabs />
+        ) : undefined;
     const page = (
         <SuspensePage>
-            <route.Component />
+            <route.Component headerTabs={headerTabs} />
         </SuspensePage>
     );
     if (!route.adminOnly) return page;

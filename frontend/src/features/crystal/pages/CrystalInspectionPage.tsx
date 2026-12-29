@@ -11,14 +11,7 @@ import { useCrystalInspectionWorkspace } from "../hooks/useCrystalInspections";
 import { useObjectUrl } from "../hooks/useObjectUrl";
 import type { CrystalInspectionRuleDraft } from "../types";
 import { rulesFromDrafts } from "../types/validation";
-import { crystalErrorPresentation } from "../utils";
-
-let fallbackKey = 0;
-function newIdempotencyKey(): string {
-    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
-    fallbackKey += 1;
-    return `inspection-${Date.now()}-${fallbackKey}`;
-}
+import { crystalErrorPresentation, newInspectionIdempotencyKey } from "../utils";
 
 function validateSubmission({
     file,
@@ -74,7 +67,7 @@ export default function CrystalInspectionPage() {
     const [versionId, setVersionId] = useState("");
     const [drafts, setDrafts] = useState<CrystalInspectionRuleDraft[]>([]);
     const [formError, setFormError] = useState<string | null>(null);
-    const idempotencyKey = useRef(newIdempotencyKey());
+    const idempotencyKey = useRef(newInspectionIdempotencyKey());
     const localImageUrl = useObjectUrl(file);
     const evidenceUrl = useObjectUrl(workspace.evidenceQuery.data);
     const imageUrl = resolveImageUrl(evidenceUrl, localImageUrl);
@@ -84,17 +77,17 @@ export default function CrystalInspectionPage() {
     const canSubmit = canSubmitInspection(file, versionId, isPending, isDetail);
 
     function changeFile(next: File | null) {
-        if (next !== file) idempotencyKey.current = newIdempotencyKey();
+        if (next !== file) idempotencyKey.current = newInspectionIdempotencyKey();
         setFile(next);
     }
 
     function changeVersion(next: string) {
-        if (next !== versionId) idempotencyKey.current = newIdempotencyKey();
+        if (next !== versionId) idempotencyKey.current = newInspectionIdempotencyKey();
         setVersionId(next);
     }
 
     function changeRules(next: CrystalInspectionRuleDraft[]) {
-        if (next !== drafts) idempotencyKey.current = newIdempotencyKey();
+        if (next !== drafts) idempotencyKey.current = newInspectionIdempotencyKey();
         setDrafts(next);
     }
 
@@ -115,7 +108,7 @@ export default function CrystalInspectionPage() {
             },
             {
                 onSuccess: (inspection) => {
-                    idempotencyKey.current = newIdempotencyKey();
+                    idempotencyKey.current = newInspectionIdempotencyKey();
                     navigate(ROUTES.crystalInspection.replace(":inspectionId", encodeURIComponent(inspection.id)));
                 },
             },

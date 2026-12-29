@@ -199,6 +199,45 @@ uv run --extra cpu crystal-runtime --continuous --video /data/line.mp4 \
 
 Replace `--video` with `--usb 0` or `--rtsp rtsp://camera/live`. Continuous acquisition
 and inference run in separate workers, with a separate triggered-inspection worker.
+To connect a camera already created in the Cameras page, first register against its
+existing ID with the same station, name, source type, and source configuration. This
+rotates its runtime token instead of creating a second camera:
+
+```bash
+uv run --extra cpu crystal-runtime --register \
+  --api-url http://127.0.0.1:8000/api/v1/crystal --api-token "$CRYSTAL_USER_TOKEN" \
+  --camera-id CAMERA_ID --station-id STATION_ID --camera-name Test \
+  --source-type mp4 --source-config '{"path":"/data/line.mp4"}'
+```
+
+Use the returned one-time token to run continuous mode with `--camera-id CAMERA_ID`;
+for example, add that flag to the MP4 command above and replace `--api-token` with the
+returned runtime token. Authenticated continuous mode publishes snapshots automatically.
+Authenticated continuous capture requires an active recipe deployment for the camera's
+station. Recipe setup errors are reported through camera health before the runtime exits.
+MP4 capture stops at end-of-file; use `--loop-video` for a repeating preview.
+
+For live viewing before an inspection recipe is deployed, run the source in preview
+stream mode. It writes repeated JPEGs to stdout, each prefixed by a four-byte
+big-endian byte length, at no more than five frames per second. It needs no model,
+runtime token, or control-plane connection:
+
+```bash
+uv run --extra cpu crystal-runtime --preview-stream \
+  --rtsp rtsp://192.168.0.216:8554/ \
+  --rtsp-allowed-endpoint rtsp://192.168.0.216:8554/ \
+  --rtsp-allowed-ip 192.168.0.216/32 \
+  --rtsp-egress-policy CAMERA_NETWORK_ONLY
+```
+
+In the app, authenticated startup checks saved camera sources and opens previews for
+enabled cameras automatically. Dashboard tiles and live inspection pages share those
+connections and reconnect when needed. Live tiles consume current frames directly;
+saved snapshot writes run separately and do not pause delivery. Changes to saved
+source settings are picked up by camera polling; inactive cameras are skipped.
+Connections pause when the app tab is hidden
+and close on sign-out or when the app closes. Stopping a page preview pauses viewing
+while the app's background connection remains active.
 
 Tracking is an explicit runtime profile. Install the locked Roboflow ByteTrack adapter
 and enable it with `--tracking` (or `CRYSTAL_RUNTIME_TRACKING_ENABLED=true`):
@@ -236,6 +275,21 @@ crystal-runtime --continuous --rtsp rtsp://192.168.1.10:8554/live \
   --rtsp-allowed-ip 192.168.1.10/32 \
   --rtsp-egress-policy CAMERA_NETWORK_ONLY
 ```
+
+The same operator policy can be supplied through `CRYSTAL_RUNTIME_RTSP_ALLOWED_ENDPOINTS`
+and `CRYSTAL_RUNTIME_RTSP_ALLOWED_IPS` as JSON arrays, plus
+`CRYSTAL_RUNTIME_RTSP_EGRESS_POLICY`. For example:
+
+```bash
+export CRYSTAL_RUNTIME_RTSP_ALLOWED_ENDPOINTS='["rtsp://192.168.1.10:8554/live"]'
+export CRYSTAL_RUNTIME_RTSP_ALLOWED_IPS='["192.168.1.10/32"]'
+export CRYSTAL_RUNTIME_RTSP_EGRESS_POLICY=CAMERA_NETWORK_ONLY
+```
+
+When registering through the control plane, the backend must have the same three
+settings. It validates the exact endpoint and approved networks but does not perform
+DNS resolution or network capture; the runtime must use the matching confined policy.
+Without a complete backend policy, registration remains fail-closed with HTTP 501.
 
 RTSPS, embedded or separate camera credentials, and unauthenticated fallback for
 password-protected cameras remain unsupported and fail closed. The opt-in real

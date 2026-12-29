@@ -14,19 +14,28 @@ const schema = z.object({
 export function NativeDatasetImport({ datasetId }: { datasetId: string }) {
     return (
         <SectionCard title="Import native dataset">
-            <OperationForm schema={schema}
+            <OperationForm
+                schema={schema}
                 mutationFn={(input) => crystalApi.importNativeDataset(datasetId, input)}
-                invalidate={[queryKeys.crystal.datasetVersions(datasetId)]} label="Import dataset version">
-                <RecordSelect name="source_format" label="Source format" defaultValue="mvtec" required options={[
-                    { id: "mvtec", name: "MVTec anomaly folders" },
-                    { id: "mot", name: "MOTChallenge sequences" },
-                ]} />
+                invalidate={[queryKeys.crystal.datasetVersions(datasetId)]}
+                label="Import dataset version"
+            >
+                <RecordSelect
+                    name="source_format"
+                    label="Source format"
+                    defaultValue="mvtec"
+                    required
+                    options={[
+                        { id: "mvtec", name: "MVTec anomaly folders" },
+                        { id: "mot", name: "MOTChallenge sequences" },
+                    ]}
+                />
                 <TextField name="version" label="Imported version" required maxLength={64} />
                 <TextField name="file" label="Dataset ZIP archive" type="file" accept=".zip" required />
                 <TextField name="license_metadata" label="License metadata (JSON)" defaultValue="{}" />
                 <p className="text-sm text-muted-foreground">
-                    Place source folders at the ZIP root. Official test partitions are preserved.
-                    Imports create an immutable version with managed images and masks.
+                    Place source folders at the ZIP root. Official test partitions are preserved. Imports create an
+                    immutable version with managed images and masks.
                 </p>
             </OperationForm>
         </SectionCard>

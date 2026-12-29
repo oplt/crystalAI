@@ -22,6 +22,7 @@ from backend.modules.crystal.schemas import (
     CrystalModuleResponse,
     CrystalOverviewResponse,
     CrystalStatusResponse,
+    TrainingProviderCapabilityResponse,
 )
 from backend.modules.crystal.stations.router import router as stations_router
 from backend.modules.crystal.training.router import router as training_router
@@ -65,7 +66,10 @@ async def get_crystal_overview(
         role=overview.role,
         modules=[
             CrystalModuleResponse(
-                providers={key: asdict(value) for key, value in module.providers.items()}
+                providers={
+                    key: TrainingProviderCapabilityResponse(**asdict(value))
+                    for key, value in module.providers.items()
+                }
                 if module.providers is not None
                 else None,
                 key=module.key,

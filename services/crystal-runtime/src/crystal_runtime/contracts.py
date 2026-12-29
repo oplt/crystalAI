@@ -272,6 +272,7 @@ class RuntimeRegistrationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     station_id: str = Field(min_length=1, max_length=36)
+    camera_id: str | None = Field(default=None, min_length=1, max_length=36)
     name: str = Field(min_length=1, max_length=128)
     source_type: SourceType
     source_config: dict[str, Any] = Field(default_factory=dict)

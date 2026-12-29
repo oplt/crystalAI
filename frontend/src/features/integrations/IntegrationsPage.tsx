@@ -1,5 +1,5 @@
+import type { ReactNode } from "react";
 import { useLocation } from "react-router-dom";
-import { AdministrationTabs } from "@/app/AdministrationTabs";
 import { PageHeader, PageShell } from "@/components/PageLayout";
 import { Tabs, TabsList, TabsPanel, TabsTrigger } from "@/components/ui/tabs";
 import McpConnectionsPanel from "./mcp/McpConnectionsPanel";
@@ -43,13 +43,13 @@ function IntegrationTabs({ m }: { m: IntegrationsViewModel }) {
     );
 }
 
-export default function IntegrationsPage() {
+export default function IntegrationsPage({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     const m = useIntegrationsView();
     const { pathname } = useLocation();
     const adminView = pathname.startsWith("/admin/integrations");
     return (
         <PageShell width="wide" dense>
-            {adminView && <AdministrationTabs />}
+            {adminView && headerTabs}
             <section
                 aria-label="Integrations"
                 className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-card p-4"

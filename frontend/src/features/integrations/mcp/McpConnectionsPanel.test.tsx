@@ -6,7 +6,7 @@ import type { McpConnection } from "./api";
 import McpConnectionsPanel from "./McpConnectionsPanel";
 import { listConnections } from "./api";
 
-vi.mock("@/features/identity/useAuth", () => ({
+vi.mock("@/shared/auth/useAuth", () => ({
     useAuth: () => ({ currentUser: { id: "owner" }, isAdmin: false }),
 }));
 vi.mock("./api", () => ({ listConnections: vi.fn(), listServers: vi.fn(async () => [server]) }));

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { queryKeys } from "../../lib/queryKeys";
-import { useAuth } from "../identity/useAuth";
+import { useAuth } from "@/shared/auth/useAuth";
 import { getObservabilityLinks, getObservabilityStatus } from "./api";
 import { buildHealthItems, buildObservabilityContext } from "./observabilityModel";
 

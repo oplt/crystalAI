@@ -1,10 +1,1 @@
-[
-  "no-cross-feature-imports|src/features/integrations/mcp/McpConnectionsPanel.tsx|src/features/identity/useAuth.ts",
-  "no-cross-feature-imports|src/features/admin/AdminUsersPage.tsx|src/features/identity/useAuth.ts",
-  "no-cross-feature-imports|src/features/observability/useObservabilityView.ts|src/features/identity/useAuth.ts",
-  "no-feature-to-app|src/features/admin/AdminSettingsPage.tsx|src/app/AdministrationTabs.tsx",
-  "no-feature-to-app|src/features/admin/AdminUsersPage.tsx|src/app/AdministrationTabs.tsx",
-  "no-feature-to-app|src/features/identity/ProfilePage.tsx|src/app/SettingsTabs.tsx",
-  "no-feature-to-app|src/features/integrations/IntegrationsPage.tsx|src/app/AdministrationTabs.tsx",
-  "no-feature-to-app|src/features/observability/ObservabilityPage.tsx|src/app/AdministrationTabs.tsx"
-]
+[]

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { BadgeCheck, Bell, FolderOpen, Shield } from "lucide-react";
-import type { AuthUser } from "@/features/identity/authApi";
+import type { AuthUser } from "@/shared/auth/authApi";
 import { MetricGrid } from "../../components/Metrics";
 import { StatCard } from "../../components/Metrics";
 

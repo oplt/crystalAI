@@ -5,26 +5,6 @@ import type {
     CrystalModelVersion,
 } from "@/api/crystal";
 
-export type {
-    CrystalInspectionCreateInput,
-    CrystalInspectionDecision,
-    CrystalInspectionHistory,
-    CrystalInspectionRule,
-    CrystalInspectionRuleType,
-    CrystalInspectionResult,
-    CrystalInspectionStatus,
-    CrystalModel,
-    CrystalModelVersion,
-} from "@/api/crystal";
-export type {
-    InspectionDecision,
-    InspectionEvidence,
-    InspectionResultResponse,
-    InspectionStatusResponse,
-    RuleResultContract,
-    RuntimeDetection,
-} from "@/lib/generated/types";
-
 export type CrystalApprovedVersion = {
     model: CrystalModel;
     version: CrystalModelVersion;

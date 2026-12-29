@@ -21,7 +21,8 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { ROUTES } from "@/lib/routePaths";
 import { formatLatency } from "@/features/crystal/components/inspectionMetrics";
 import { useCrystalAnalytics, type AnalyticsPeriod } from "@/features/crystal/hooks/useCrystalAnalytics";
-import { useCrystalCameraPreview } from "@/features/crystal/hooks/useCrystalCameras";
+import { useCrystalCameraPreview, useCrystalCameras } from "@/features/crystal/hooks/useCrystalCameras";
+import { useCrystalCameraStream } from "@/features/crystal/hooks/useCrystalCameraStream";
 import { useObjectUrl } from "@/features/crystal/hooks/useObjectUrl";
 import { crystalErrorPresentation } from "@/features/crystal/utils";
 
@@ -43,10 +44,30 @@ function buildChartData(analytics: CrystalInspectionAnalyticsSummary | undefined
         }));
 }
 
+function shouldLoadPreviewFallback(cameraEnabled: boolean, streamLoading: boolean): boolean {
+    return !cameraEnabled || streamLoading;
+}
+
+function stationPreviewStatus(
+    stream: { frame?: Blob; error?: unknown; isLoading: boolean },
+    cameraStatus: string,
+): { live: boolean; label: string } {
+    const live = Boolean(stream.frame) && !stream.error && !stream.isLoading;
+    const status = stream.error ? "offline" : stream.isLoading ? "connecting" : cameraStatus;
+    return { live, label: live ? "Live" : status };
+}
+
 function StationPreview({ camera, stationName }: { camera: CrystalCamera; stationName: string }) {
-    const previewQuery = useCrystalCameraPreview(camera.id, camera.preview_updated_at);
-    const imageUrl = useObjectUrl(previewQuery.data);
-    const live = camera.status === "active";
+    const enabled = camera.status !== "inactive";
+    const sourceKey = `${camera.source_type}:${JSON.stringify(camera.source_config_json)}`;
+    const stream = useCrystalCameraStream(camera.id, enabled, sourceKey);
+    const previewQuery = useCrystalCameraPreview(
+        camera.id,
+        camera.preview_updated_at,
+        shouldLoadPreviewFallback(enabled, stream.isLoading),
+    );
+    const imageUrl = useObjectUrl(stream.frame ?? previewQuery.data);
+    const { live, label } = stationPreviewStatus(stream, camera.status);
     return (
         <Card className="overflow-hidden">
             <CardHeader className="flex-row items-center justify-between">
@@ -57,7 +78,7 @@ function StationPreview({ camera, stationName }: { camera: CrystalCamera; statio
                     className={`inline-flex items-center gap-1.5 text-xs font-medium ${live ? "text-success-deep" : "text-muted-foreground"}`}
                 >
                     <span className={`size-2 rounded-full ${live ? "bg-success" : "bg-muted-foreground"}`} />
-                    {live ? "Live" : camera.status}
+                    {label}
                 </span>
             </CardHeader>
             <CardContent className="pt-0">
@@ -265,10 +286,7 @@ function useOverviewData(period: AnalyticsPeriod, stationId: string) {
         queryKey: ["crystal", "stations"],
         queryFn: ({ signal }) => crystalApi.listStations(signal),
     });
-    const camerasQuery = useQuery({
-        queryKey: ["crystal", "cameras"],
-        queryFn: ({ signal }) => crystalApi.listCameras(signal),
-    });
+    const camerasQuery = useCrystalCameras();
     const analyticsQuery = useCrystalAnalytics({ period, stationId: stationId || undefined, recentLimit: 5 });
     const readinessQuery = useQuery({
         queryKey: ["crystal", "production-readiness"],

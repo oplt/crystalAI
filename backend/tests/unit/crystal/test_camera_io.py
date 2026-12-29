@@ -20,7 +20,10 @@ from fastapi import HTTPException
         ("rtsp://user:password@192.168.1.10/live", 422),
     ],
 )
-def test_rtsp_configuration_does_not_claim_enforced_connectivity(url, code):
+def test_rtsp_configuration_does_not_claim_enforced_connectivity(url, code, monkeypatch):
+    monkeypatch.setattr(service.settings, "CRYSTAL_RUNTIME_RTSP_ALLOWED_ENDPOINTS", [])
+    monkeypatch.setattr(service.settings, "CRYSTAL_RUNTIME_RTSP_ALLOWED_IPS", [])
+    monkeypatch.setattr(service.settings, "CRYSTAL_RUNTIME_RTSP_EGRESS_POLICY", None)
     with pytest.raises(HTTPException) as error:
         service._camera_source_config("rtsp", {"url": url})
     assert error.value.status_code == code

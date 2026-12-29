@@ -1,6 +1,6 @@
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ExternalLink } from "lucide-react";
-import { AdministrationTabs } from "../../app/AdministrationTabs";
 import { useTabQueryParam } from "@/lib/searchParams";
 import { PageHeader, PageShell, PageTabs, PageToolbar, TabsPanel } from "../../components/PageLayout";
 import { InvestigationContextFields } from "./InvestigationContextFields";
@@ -11,7 +11,7 @@ import { DevelopmentServicesPanel } from "./DevelopmentServicesPanel";
 
 const OBSERVABILITY_TABS = ["context", "health", "development"] as const;
 
-export default function ObservabilityPage() {
+export default function ObservabilityPage({ headerTabs }: { headerTabs?: ReactNode } = {}) {
     const model = useObservabilityView();
     const links = model.linksQuery.data;
     const developmentEnabled = !import.meta.env.PROD && import.meta.env.VITE_DEV_SERVICES_ENABLED === "true";
@@ -19,7 +19,7 @@ export default function ObservabilityPage() {
 
     return (
         <PageShell width="wide">
-            <AdministrationTabs />
+            {headerTabs}
             <PageHeader
                 title="Observability"
                 description="Inspect service health, diagnostics, and operational shortcuts."

@@ -1,9 +1,7 @@
-import { apiFetch, type ApiRequestOptions } from "@/lib/api";
-import type { AuthSessionResponse, AuthUserResponse, MfaEnableResponse } from "@/lib/generated/types";
+import { apiFetch } from "@/lib/api";
+import { logout, me, type AuthResponse, type AuthUser, type MfaSetup } from "@/shared/auth/authApi";
 
-export type AuthUser = AuthUserResponse;
-export type AuthResponse = AuthSessionResponse;
-export type MfaSetup = MfaEnableResponse;
+export { logout, me, type AuthResponse, type AuthUser, type MfaSetup };
 
 export async function signUp(payload: {
     email: string;
@@ -26,16 +24,6 @@ export async function signIn(payload: { email: string; password: string; mfa_cod
         },
         false,
     );
-}
-
-export async function me(options?: ApiRequestOptions) {
-    return apiFetch<AuthUser>("/auth/me", options);
-}
-
-export async function logout() {
-    return apiFetch("/auth/logout", {
-        method: "POST",
-    });
 }
 
 export async function forgotPassword(payload: { email: string }) {

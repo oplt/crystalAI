@@ -1,6 +1,14 @@
 import { ApiError } from "@/lib/api";
 import { getQueryErrorMessage } from "@/lib/queryErrors";
 
+let inspectionIdempotencyFallback = 0;
+
+export function newInspectionIdempotencyKey(): string {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+    inspectionIdempotencyFallback += 1;
+    return `inspection-${Date.now()}-${inspectionIdempotencyFallback}`;
+}
+
 export function crystalErrorPresentation(error: unknown, fallbackTitle: string, fallbackDescription: string) {
     if (error instanceof ApiError && error.status === 403) {
         return {

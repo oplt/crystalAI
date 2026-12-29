@@ -28,6 +28,11 @@ export const formGridClass = {
 } as const;
 
 export const splitRatioClass = {
+    "6-6": {
+        md: "@min-[640px]/page-content:[grid-template-columns:minmax(0,1fr)_minmax(0,1fr)]",
+        lg: "@min-[960px]/page-content:[grid-template-columns:minmax(0,1fr)_minmax(0,1fr)]",
+        xl: "@min-[1200px]/page-content:[grid-template-columns:minmax(0,1fr)_minmax(0,1fr)]",
+    },
     "8-4": {
         md: "@min-[640px]/page-content:[grid-template-columns:minmax(0,2fr)_minmax(280px,1fr)]",
         lg: "@min-[960px]/page-content:[grid-template-columns:minmax(0,2fr)_minmax(280px,1fr)]",

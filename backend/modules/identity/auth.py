@@ -2,9 +2,9 @@ import hashlib
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
+from email.message import EmailMessage
 
+import aiosmtplib
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,9 +47,6 @@ async def _queue_email(
         return
 
     try:
-        import aiosmtplib
-        from email.message import EmailMessage
-
         msg = EmailMessage()
         msg["From"] = settings.SMTP_FROM
         msg["To"] = to

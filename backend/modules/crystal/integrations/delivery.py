@@ -34,8 +34,11 @@ CAPABILITY_TTL_SECONDS = 300.0
 
 
 class ConnectionEvidence(Protocol):
-    last_report_at: datetime | None
-    capability_json: dict
+    @property
+    def last_report_at(self) -> datetime | None: ...
+
+    @property
+    def capability_json(self) -> dict: ...
 
 
 @dataclass(frozen=True)
@@ -130,10 +133,11 @@ def resolve_trigger_expiry(
 
 def trigger_is_expired(trigger: CrystalIndustrialTrigger, *, now: datetime | None = None) -> bool:
     expires_at = getattr(trigger, "expires_at", None)
-    if expires_at is None:
+    expires = _as_utc(expires_at)
+    if expires is None:
         return False
     moment = _as_utc(now) or datetime.now(UTC)
-    return moment >= _as_utc(expires_at)
+    return moment >= expires
 
 
 def apply_capability_report(  # noqa: PLR0913 - explicit observed connector fields

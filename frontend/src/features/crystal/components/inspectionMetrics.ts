@@ -1,6 +1,6 @@
 import type { InspectionStatusResponse } from "@/lib/generated/types";
 
-export type InspectionSummary = {
+type InspectionSummary = {
     total: number;
     passed: number;
     failed: number;

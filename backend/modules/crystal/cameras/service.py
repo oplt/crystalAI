@@ -6,7 +6,6 @@ import binascii
 import contextlib
 import hashlib
 import hmac
-import ipaddress
 import json
 import logging
 import secrets
@@ -15,7 +14,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 from uuid import uuid4
 
 from fastapi import HTTPException
@@ -28,6 +26,7 @@ from backend.core.config import settings
 from backend.core.storage import ObjectStorage
 from backend.modules.crystal.analytics.models import CrystalTrackingEvent
 from backend.modules.crystal.calibration import service as calibration_service
+from backend.modules.crystal.cameras.health import camera_connection_state
 from backend.modules.crystal.cameras.models import (
     CameraSourceType,
     CameraStatus,
@@ -35,6 +34,11 @@ from backend.modules.crystal.cameras.models import (
     CrystalCameraEvent,
 )
 from backend.modules.crystal.cameras.repository import CameraRepository
+from backend.modules.crystal.cameras.rtsp_policy import (
+    RTSPPolicyUnavailable,
+    RTSPValidationError,
+    validate_rtsp_source,
+)
 from backend.modules.crystal.cameras.schemas import (
     MAX_PREVIEW_BYTES,
     CameraHealthResponse,
@@ -91,6 +95,10 @@ _CAMERA_COUNTER_METRICS = {
 }
 
 
+def _health_count(value: Any) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+
 @dataclass(frozen=True)
 class _RecipeContext:
     station: Any
@@ -120,7 +128,7 @@ def hash_runtime_token(token: str) -> str:
 def runtime_deployment_generation(deployment: Any, recipe_version: Any, model_version: Any) -> str:
     """Build an opaque generation token without adding a database column."""
     activated_at = getattr(deployment, "activated_at", None)
-    if hasattr(activated_at, "isoformat"):
+    if activated_at is not None and hasattr(activated_at, "isoformat"):
         activated_at = activated_at.isoformat()
     payload = {
         "deployment_id": deployment.id,
@@ -247,7 +255,7 @@ def _camera_status_from_runtime(value: str | None) -> str:
     normalized = str(value or "").strip().lower()
     if normalized in {"error", "failed"}:
         return CameraStatus.ERROR.value
-    if normalized in {"offline", "reconnecting", "disconnected"}:
+    if normalized in {"offline", "reconnecting", "disconnected", "stopped"}:
         return CameraStatus.OFFLINE.value
     if normalized in {"running", "idle", "active", "connected"}:
         return CameraStatus.ACTIVE.value
@@ -272,7 +280,7 @@ def _source_config(value: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _camera_source_config(  # noqa: C901
+def _camera_source_config(
     source_type: str | CameraSourceType, value: dict[str, Any]
 ) -> dict[str, Any]:
     config = _source_config(value)
@@ -288,39 +296,17 @@ def _camera_source_config(  # noqa: C901
                 status_code=422, detail="USB camera device index must be between 0 and 255."
             )
     elif kind == CameraSourceType.RTSP:
-        url = str(config.get("url", "")).strip()
-        parsed = urlparse(url)
-        if parsed.scheme not in {"rtsp", "rtsps"} or not parsed.hostname:
-            raise HTTPException(status_code=422, detail="RTSP source must use rtsp:// or rtsps://.")
-        if parsed.username or parsed.password:
-            raise HTTPException(
-                status_code=422, detail="RTSP credentials must not be embedded in the URL."
-            )
         try:
-            address = ipaddress.ip_address(parsed.hostname)
-        except ValueError:
-            address = None
-        hostname = parsed.hostname.lower().rstrip(".")
-        private_hostname = "." not in hostname or hostname.endswith(
-            (".local", ".lan", ".internal", ".home", ".test")
-        )
-        if address is not None and not (
-            address.is_loopback or address.is_private or address.is_link_local
-        ):
-            raise HTTPException(
-                status_code=422, detail="RTSP source must remain on an approved private network."
+            return validate_rtsp_source(
+                config,
+                allowed_endpoints=settings.CRYSTAL_RUNTIME_RTSP_ALLOWED_ENDPOINTS,
+                allowed_ips=settings.CRYSTAL_RUNTIME_RTSP_ALLOWED_IPS,
+                egress_policy=settings.CRYSTAL_RUNTIME_RTSP_EGRESS_POLICY,
             )
-        if address is None and not private_hostname:
-            raise HTTPException(
-                status_code=422, detail="RTSP source must remain on an approved private network."
-            )
-        raise HTTPException(
-            status_code=501,
-            detail=(
-                "Live RTSP acquisition is unavailable until endpoint, DNS and redirect "
-                "restrictions can be enforced by a confined connector."
-            ),
-        )
+        except RTSPPolicyUnavailable as exc:
+            raise HTTPException(status_code=501, detail=str(exc)) from exc
+        except RTSPValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     elif kind == CameraSourceType.MP4:
         path = str(config.get("path", "")).strip()
         if not path or "\x00" in path or ".." in Path(path).parts:
@@ -589,6 +575,7 @@ class CameraService:
             name=name,
             source_type=_source_type(source_type).value,
             source_config_json=_camera_source_config(source_type, source_config),
+            status=CameraStatus.OFFLINE.value,
             created_by_id=user_id,
         )
         self.db.add(entity)
@@ -616,16 +603,56 @@ class CameraService:
         name: str,
         source_type: str | CameraSourceType,
         source_config: dict[str, Any],
+        camera_id: str | None = None,
     ) -> tuple[CrystalCamera, str]:
         await authorize_crystal_operator(self.db, user_id, editor=True)
         await self._station_for_project(station_id)
         token = secrets.token_urlsafe(32)
         now = datetime.now(UTC)
+        normalized_type = _source_type(source_type).value
+        normalized_config = _camera_source_config(source_type, source_config)
+        if camera_id is not None:
+            entity = await self.repo.get_by_id(camera_id)
+            if entity is None or entity.created_by_id != user_id:
+                raise HTTPException(status_code=404, detail="Camera not found.")
+            if entity.status == CameraStatus.INACTIVE.value:
+                raise HTTPException(status_code=409, detail="Camera is inactive.")
+            if (
+                entity.station_id != station_id
+                or entity.name != name
+                or entity.source_type != normalized_type
+                or entity.source_config_json != normalized_config
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Camera registration does not match the existing camera configuration.",
+                )
+            entity.token_hash = hash_runtime_token(token)
+            entity.token_created_at = now
+            entity.updated_at = now
+            try:
+                await self.db.flush()
+                await AuditRepository(self.db).log(
+                    "crystal.camera.runtime_registered",
+                    user_id=user_id,
+                    resource_type="crystal_camera",
+                    resource_id=entity.id,
+                    metadata={"station_id": station_id, "attached": True},
+                )
+                await self.db.commit()
+                await self.db.refresh(entity)
+                return entity, token
+            except IntegrityError as exc:
+                await self.db.rollback()
+                raise HTTPException(
+                    status_code=409, detail="Camera could not be registered."
+                ) from exc
         entity = CrystalCamera(
             station_id=station_id,
             name=name,
-            source_type=_source_type(source_type).value,
-            source_config_json=_camera_source_config(source_type, source_config),
+            source_type=normalized_type,
+            source_config_json=normalized_config,
+            status=CameraStatus.OFFLINE.value,
             token_hash=hash_runtime_token(token),
             token_created_at=now,
             created_by_id=user_id,
@@ -784,15 +811,19 @@ class CameraService:
         """Deliver only an approved artifact referenced by the active recipe."""
 
         context = await self._active_recipe(camera, required=True)
+        if context is None:
+            raise HTTPException(status_code=404, detail="No active recipe.")
         allowed = {context.model_version.id}
         allowed.update(
             artifact.get("model_version_id")
-            for artifact in self._runtime_stage_values(context, "artifacts")
+            for artifact in self._runtime_stage_values(context, "artifacts") or []
             if artifact.get("model_version_id")
         )
         if model_version_id not in allowed:
             raise HTTPException(status_code=403, detail="Artifact is not in the active recipe.")
         loaded = await self._load_model(model_version_id, required=True)
+        if loaded is None:
+            raise HTTPException(status_code=404, detail="Model artifact not found.")
         version, _model = loaded
         content = await load_model_artifact(version.storage_key)
         return version, content
@@ -801,9 +832,11 @@ class CameraService:
         """Deliver an approved calibration referenced by the active recipe."""
 
         context = await self._active_recipe(camera, required=True)
+        if context is None:
+            raise HTTPException(status_code=404, detail="No active recipe.")
         allowed = {
             value.get("calibration_version_id") or value.get("id")
-            for value in self._runtime_stage_values(context, "calibration")
+            for value in self._runtime_stage_values(context, "calibration") or []
         }
         if calibration_id not in allowed:
             raise HTTPException(status_code=403, detail="Calibration is not in the active recipe.")
@@ -814,12 +847,7 @@ class CameraService:
     async def get_health(self, camera: CrystalCamera) -> CameraHealthResponse:
         metrics = dict(camera.health_json or {})
         last_heartbeat = camera.last_heartbeat_at
-        stale = last_heartbeat is None
-        if last_heartbeat is not None:
-            stale_before = datetime.now(UTC) - timedelta(
-                seconds=getattr(settings, "CRYSTAL_CAMERA_HEALTH_STALE_SECONDS", 120)
-            )
-            stale = _as_utc(last_heartbeat) < stale_before
+        connection_status, stale = camera_connection_state(camera.status, last_heartbeat)
         get_latest_event: Callable[[str], Awaitable[CrystalCameraEvent | None]] | None = getattr(
             self.repo, "get_latest_event", None
         )
@@ -829,16 +857,20 @@ class CameraService:
             if latest_event is not None
             else None
         )
+        preview_matches_result = bool(
+            latest_event is not None
+            and camera.preview_updated_at is not None
+            and _as_utc(latest_event.acquired_at) == _as_utc(camera.preview_updated_at)
+        )
         return CameraHealthResponse(
             camera_id=camera.id,
-            status=CameraStatus.OFFLINE.value
-            if stale
-            else str(metrics.get("status") or camera.status),
+            status=connection_status,
             last_heartbeat_at=last_heartbeat,
             metrics=metrics,
             stale=stale,
             latest_frame_number=latest_event.frame_number if latest_event is not None else None,
             latest_result=latest_result,
+            preview_matches_result=preview_matches_result,
         )
 
     async def _discard_unreferenced_preview(self, key: str | None) -> None:
@@ -860,6 +892,99 @@ class CameraService:
         if not camera.preview_storage_key:
             raise HTTPException(status_code=404, detail="Camera preview is not available.")
         return await _storage_get(self.storage, camera.preview_storage_key)
+
+    async def store_live_preview(
+        self,
+        camera_id: str,
+        content: bytes,
+        frame_number: int,
+        *,
+        user_id: str,
+        session_id: str,
+    ) -> bool:
+        """Persist a sampled browser-driven frame without creating inspection results."""
+        await authorize_crystal_operator(self.db, user_id)
+        camera = await self.repo.get_by_id(camera_id)
+        if camera is None or camera.status == CameraStatus.INACTIVE.value:
+            return False
+        now = datetime.now(UTC)
+        key = f"crystal/camera-previews/{camera.id}/{uuid4()}.jpg"
+        await _storage_put(self.storage, key, content, content_type="image/jpeg")
+        old_key = camera.preview_storage_key
+        camera.preview_storage_key = key
+        camera.preview_checksum = hashlib.sha256(content).hexdigest()
+        camera.preview_content_type = "image/jpeg"
+        camera.preview_updated_at = now
+        camera.updated_at = now
+
+        heartbeat = camera.last_heartbeat_at
+        heartbeat_fresh = heartbeat is not None and _as_utc(heartbeat) >= now - timedelta(
+            seconds=settings.CRYSTAL_CAMERA_HEALTH_STALE_SECONDS
+        )
+        previous = dict(camera.health_json or {})
+        preview_owned = previous.get("preview_session_id") == session_id
+        preview_reconnected = previous.get("provider") == "preview" and (
+            frame_number == 1
+            or camera.status != CameraStatus.ACTIVE.value
+            or previous.get("status") != "running"
+        )
+        if not heartbeat_fresh or preview_owned or preview_reconnected:
+            started_at = now
+            if preview_owned and isinstance(previous.get("preview_started_at"), str):
+                with contextlib.suppress(ValueError):
+                    started_at = _as_utc(datetime.fromisoformat(previous["preview_started_at"]))
+            elapsed = max((now - started_at).total_seconds(), 0.001)
+            previous.update(
+                {
+                    "status": "running",
+                    "provider": "preview",
+                    "preview_session_id": session_id,
+                    "preview_started_at": started_at.isoformat(),
+                    "frames_acquired": max(
+                        frame_number, _health_count(previous.get("frames_acquired"))
+                    ),
+                    "frames_inferred": _health_count(previous.get("frames_inferred")),
+                    "frames_dropped": _health_count(previous.get("frames_dropped")),
+                    "missed_triggers": _health_count(previous.get("missed_triggers")),
+                    "trigger_timeouts": _health_count(previous.get("trigger_timeouts")),
+                    "fps": min(1000.0, max(0, frame_number - 1) / elapsed),
+                    "last_frame_at": now.isoformat(),
+                    "last_error": None,
+                }
+            )
+            camera.health_json = previous
+            camera.status = CameraStatus.ACTIVE.value
+            camera.last_heartbeat_at = now
+        try:
+            await self.db.flush()
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            await _storage_delete(self.storage, key)
+            raise
+        if old_key != key:
+            await self._discard_unreferenced_preview(old_key)
+        return True
+
+    async def stop_live_preview(self, camera_id: str, *, user_id: str, session_id: str) -> None:
+        """Stop health owned by this browser preview without touching other runtimes."""
+        await authorize_crystal_operator(self.db, user_id)
+        camera = await self.repo.get_by_id(camera_id)
+        if (
+            camera is None
+            or camera.status == CameraStatus.INACTIVE.value
+            or (camera.health_json or {}).get("preview_session_id") != session_id
+        ):
+            return
+        now = datetime.now(UTC)
+        health = dict(camera.health_json or {})
+        health["status"] = "stopped"
+        health["fps"] = 0.0
+        camera.health_json = health
+        camera.status = CameraStatus.OFFLINE.value
+        camera.last_heartbeat_at = now
+        camera.updated_at = now
+        await self.db.commit()
 
     async def _load_explicit_event_context(
         self, _camera: CrystalCamera, event: RuntimeEventRequest, inspection: Any
@@ -1264,14 +1389,24 @@ class CameraService:
                 deployment,
             ) = await self._prepare_event_inspection(camera, event, preview_content)
             preview_key = await self._store_event_preview(camera, preview_content)
-            if inspection is None and preview_content is not None and model_version is not None:
+            if (
+                inspection is None
+                and preview_content is not None
+                and evidence_key is not None
+                and model_version is not None
+            ):
                 evidence_key = await store_runtime_evidence(self.storage, preview_content)
             # Do not hold the event's camera foreign-key lock during storage I/O.
             # The unique constraint still serializes competing event identities.
             event_entity = self._camera_event_entity(camera, event, None, payload_hash)
             self.db.add(event_entity)
             await self.db.flush()
-            if inspection is None and preview_content is not None and model_version is not None:
+            if (
+                inspection is None
+                and preview_content is not None
+                and evidence_key is not None
+                and model_version is not None
+            ):
                 inspection = await self._create_runtime_inspection(
                     camera,
                     event,

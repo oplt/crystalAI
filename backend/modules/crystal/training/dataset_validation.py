@@ -33,8 +33,14 @@ def validate_training_snapshot(
 
 
 def _validate_classes(classes: list) -> set[int]:
-    ids = [entry.get("id") if isinstance(entry, dict) else None for entry in classes]
-    if any(type(value) is not int for value in ids) or sorted(ids) != list(range(len(ids))):
+    ids = [
+        value
+        for entry in classes
+        if isinstance(entry, dict)
+        for value in [entry.get("id")]
+        if type(value) is int
+    ]
+    if len(ids) != len(classes) or sorted(ids) != list(range(len(ids))):
         raise ValueError("Dataset class IDs must be unique and contiguous from zero.")
     if any(
         not isinstance(entry.get("name"), str) or not entry["name"].strip() for entry in classes
@@ -116,8 +122,14 @@ def _validate_box_annotation(
         type(annotation.get("track_id")) is not int or annotation["track_id"] < 0
     ):
         raise ValueError("MOT annotation requires a non-negative integer track_id.")
-    values = [annotation.get(key) for key in ("x", "y", "width", "height")]
-    if any(type(value) not in (int, float) or not math.isfinite(value) for value in values):
+    keys = ("x", "y", "width", "height")
+    values: list[int | float] = [
+        v
+        for key in keys
+        for v in [annotation.get(key)]
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    ]
+    if len(values) != len(keys):
         raise ValueError("Dataset annotation bounds must be finite numbers.")
     x, y, width, height = values
     if not (
