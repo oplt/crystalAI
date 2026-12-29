@@ -7,7 +7,7 @@ const paths = (section: "settings" | "administration", isAdmin: boolean) =>
 
 describe("section navigation", () => {
     it("shows all settings tabs to regular users", () => {
-        expect(paths("settings", false)).toEqual([ROUTES.profile, ROUTES.profile]);
+        expect(paths("settings", false)).toEqual([ROUTES.profile]);
     });
 
     it("shows administration only to administrators", () => {

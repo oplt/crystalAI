@@ -13,14 +13,40 @@ export default defineConfig({
         },
     },
     test: {
-        environment: "jsdom",
         globals: true,
-        setupFiles: ["./src/test/setup.ts"],
-        exclude: ["e2e/**", "node_modules/**"],
+        maxWorkers: 4,
+
+        exclude: ["e2e/**", "node_modules/**", "scripts/**/*.test.mjs"],
+
         coverage: {
             provider: "v8",
             reporter: ["text", "lcov"],
             exclude: ["src/test/**", "src/**/*.stories.*"],
         },
+
+        projects: [
+            {
+                // Node project - pure TypeScript logic tests
+                test: {
+                    name: "node",
+                    environment: "node",
+                    pool: "vmThreads",
+                    isolate: true,
+                    setupFiles: ["./src/test/setup.node.ts"],
+                    include: ["src/**/*.test.ts"],
+                },
+            },
+            {
+                // DOM project - React components, hooks, browser APIs
+                test: {
+                    name: "dom",
+                    environment: "jsdom",
+                    pool: "vmThreads",
+                    isolate: true,
+                    setupFiles: ["./src/test/setup.dom.ts"],
+                    include: ["src/**/*.test.tsx"],
+                },
+            },
+        ],
     },
 });

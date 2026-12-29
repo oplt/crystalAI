@@ -1,6 +1,5 @@
 """Celery entry points for asynchronous Crystal inspection execution."""
 
-import asyncio
 import logging
 from typing import Any
 
@@ -32,17 +31,15 @@ def execute_inspection_sync(*, inspection_id: str) -> Any:
         from backend.modules.crystal.inspections.service import InspectionService  # noqa: PLC0415
 
         async with SessionLocal() as db:
-            return await InspectionService(db).execute_inspection(inspection_id)
+            outcome = await InspectionService(db).execute_inspection(inspection_id)
+            if outcome.retry_delay_seconds is not None:
+                await queue_inspection(
+                    inspection_id=inspection_id,
+                    countdown=outcome.retry_delay_seconds,
+                )
+            return outcome
 
-    outcome = run_async_in_sync_context(_run())
-    if outcome.retry_delay_seconds is not None:
-        asyncio.run(
-            queue_inspection(
-                inspection_id=inspection_id,
-                countdown=outcome.retry_delay_seconds,
-            )
-        )
-    return outcome
+    return run_async_in_sync_context(_run())
 
 
 async def recover_inspections(*, limit: int = 100) -> int:

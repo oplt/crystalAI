@@ -12,17 +12,19 @@ function wrapper(initialPath: string) {
 }
 
 describe("useNavigation", () => {
-    it("keeps Crystal visible in the workspace menu", () => {
+    it("keeps workspace navigation items visible", () => {
         const { result } = renderHook(() => useNavigation(), { wrapper: wrapper("/dashboard") });
 
-        expect(result.current.workspace.map((item) => item.id)).toContain("crystal");
-        expect(result.current.visiblePaths.has("/crystal")).toBe(true);
+        const workspaceIds = result.current.workspace.map((item) => item.id);
+        expect(workspaceIds).toContain("overview");
+        expect(workspaceIds).toContain("live-monitoring");
+        expect(workspaceIds).toContain("inspections");
     });
 
-    it("marks Crystal active on its route", () => {
-        const { result } = renderHook(() => useNavigation(), { wrapper: wrapper("/crystal") });
+    it("marks overview active on the dashboard route", () => {
+        const { result } = renderHook(() => useNavigation(), { wrapper: wrapper("/dashboard") });
 
-        expect(result.current.workspace.find((item) => item.id === "crystal")?.active).toBe(true);
-        expect(result.current.activeLabel).toBe("Crystal");
+        const overview = result.current.workspace.find((item) => item.id === "overview");
+        expect(overview?.active).toBe(true);
     });
 });

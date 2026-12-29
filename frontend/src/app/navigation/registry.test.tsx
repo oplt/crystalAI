@@ -4,13 +4,8 @@ import { NAVIGATION_REGISTRY, navigationByGroup } from "./registry";
 
 describe("navigation registry", () => {
     it("keeps the two-level sidebar groups ordered", () => {
-        expect(navigationByGroup("workspace").map((item) => item.id)).toEqual(["overview", "crystal"]);
-        expect(navigationByGroup("management").map((item) => item.id)).toEqual(["administration"]);
-    });
-
-    it("keeps the Crystal module ordered with analytics, robotics and integrations", () => {
-        const crystal = NAVIGATION_REGISTRY.find((item) => item.id === "crystal");
-        expect(crystal?.children?.map((item) => item.id)).toEqual([
+        expect(navigationByGroup("workspace").map((item) => item.id)).toEqual([
+            "overview",
             "live-monitoring",
             "inspections",
             "stations",
@@ -20,7 +15,11 @@ describe("navigation registry", () => {
             "industrial-integrations",
             "vision-studio",
         ]);
-        const visionStudio = crystal?.children?.find((item) => item.id === "vision-studio");
+        expect(navigationByGroup("management").map((item) => item.id)).toEqual(["administration"]);
+    });
+
+    it("keeps the vision-studio module ordered with its children", () => {
+        const visionStudio = NAVIGATION_REGISTRY.find((item) => item.id === "vision-studio");
         expect(visionStudio?.children?.map((item) => item.id)).toEqual([
             "datasets",
             "models",

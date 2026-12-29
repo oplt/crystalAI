@@ -1,6 +1,9 @@
 import hashlib
+import logging
 import secrets
 from datetime import UTC, datetime, timedelta
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +19,8 @@ from backend.core.security import (
 from backend.modules.identity.models import User
 from backend.modules.identity.repository import IdentityRepository
 
+logger = logging.getLogger(__name__)
+
 
 def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
@@ -28,7 +33,42 @@ async def _queue_email(
     html_body: str,
     text_body: str | None = None,
 ) -> None:
-    del to, subject, html_body, text_body
+    """Send an email via SMTP using aiosmtplib.
+
+    If SMTP_HOST is not configured, logs a warning and skips sending
+    (useful for local development).
+    """
+    if not settings.SMTP_HOST:
+        logger.warning(
+            "SMTP_HOST not configured; skipping email to %s (subject: %s)",
+            to,
+            subject,
+        )
+        return
+
+    try:
+        import aiosmtplib
+        from email.message import EmailMessage
+
+        msg = EmailMessage()
+        msg["From"] = settings.SMTP_FROM
+        msg["To"] = to
+        msg["Subject"] = subject
+        msg.set_content(text_body or html_body)
+        msg.add_alternative(html_body, subtype="html")
+
+        await aiosmtplib.send(
+            msg,
+            hostname=settings.SMTP_HOST,
+            port=settings.SMTP_PORT,
+            username=settings.SMTP_USER or None,
+            password=settings.SMTP_PASSWORD or None,
+            start_tls=settings.SMTP_TLS,
+            timeout=10,
+        )
+        logger.info("Email sent to %s (subject: %s)", to, subject)
+    except Exception:
+        logger.exception("Failed to send email to %s (subject: %s)", to, subject)
 
 
 class IdentityService:
