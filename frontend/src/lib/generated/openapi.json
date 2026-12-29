@@ -1218,6 +1218,18 @@
             "title": "File",
             "type": "string"
           },
+          "metadata": {
+            "anyOf": [
+              {
+                "maxLength": 32768,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata"
+          },
           "model_id": {
             "anyOf": [
               {
@@ -1281,6 +1293,18 @@
             "contentMediaType": "application/octet-stream",
             "title": "File",
             "type": "string"
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "maxLength": 32768,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata"
           },
           "model_id": {
             "anyOf": [
@@ -1346,7 +1370,10 @@
           "source_format": {
             "enum": [
               "mvtec",
-              "mot"
+              "visa",
+              "mot",
+              "coco",
+              "yolo"
             ],
             "title": "Source Format",
             "type": "string"
@@ -11698,8 +11725,17 @@
                   "yolo11s.pt",
                   "yolo11m.pt",
                   "yolo11l.pt",
-                  "yolo11x.pt"
+                  "yolo11x.pt",
+                  "yolo26n.pt",
+                  "yolo26s.pt",
+                  "yolo26m.pt",
+                  "yolo26l.pt",
+                  "yolo26x.pt"
                 ],
+                "type": "string"
+              },
+              {
+                "const": "crystal_conv_autoencoder",
                 "type": "string"
               },
               {
@@ -11736,16 +11772,29 @@
       "TrainingJobCreate": {
         "properties": {
           "base_model": {
-            "default": "yolo11n.pt",
-            "enum": [
-              "yolo11n.pt",
-              "yolo11s.pt",
-              "yolo11m.pt",
-              "yolo11l.pt",
-              "yolo11x.pt"
+            "anyOf": [
+              {
+                "enum": [
+                  "yolo11n.pt",
+                  "yolo11s.pt",
+                  "yolo11m.pt",
+                  "yolo11l.pt",
+                  "yolo11x.pt",
+                  "yolo26n.pt",
+                  "yolo26s.pt",
+                  "yolo26m.pt",
+                  "yolo26l.pt",
+                  "yolo26x.pt"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "crystal_conv_autoencoder",
+                "type": "string"
+              }
             ],
-            "title": "Base Model",
-            "type": "string"
+            "default": "yolo11n.pt",
+            "title": "Base Model"
           },
           "batch_size": {
             "default": 16,
@@ -12086,6 +12135,20 @@
       },
       "TrainingProviderCapabilityResponse": {
         "properties": {
+          "base_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Base Models",
+            "type": "array"
+          },
+          "devices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -12100,7 +12163,10 @@
           },
           "supported_tasks": {
             "items": {
-              "const": "object_detection",
+              "enum": [
+                "object_detection",
+                "anomaly"
+              ],
               "type": "string"
             },
             "title": "Supported Tasks",
@@ -12119,6 +12185,32 @@
       "TrainingQualityGates": {
         "additionalProperties": false,
         "properties": {
+          "accuracy": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy"
+          },
+          "f1": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F1"
+          },
           "map50": {
             "anyOf": [
               {
@@ -18914,6 +19006,71 @@
       }
     },
     "/api/v1/crystal/models/{model_id}": {
+      "delete": {
+        "operationId": "delete_model_api_v1_crystal_models__model_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "model_id",
+            "required": true,
+            "schema": {
+              "title": "Model Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Model",
+        "tags": [
+          "crystal"
+        ]
+      },
       "get": {
         "operationId": "get_model_api_v1_crystal_models__model_id__get",
         "parameters": [

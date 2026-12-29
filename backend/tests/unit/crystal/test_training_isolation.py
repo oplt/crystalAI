@@ -216,15 +216,14 @@ def test_output_byte_limit_stops_child(tmp_path: Path) -> None:
     assert _wait_gone(proc.pid)
 
 
-def test_input_byte_limit_rejects_oversized_snapshot(tmp_path: Path, monkeypatch) -> None:
+def test_input_byte_limit_rejects_oversized_snapshot(tmp_path: Path) -> None:
     image_bytes = b"x" * 2048
     storage_key = "crystal/test/frame.png"
-    storage_root = tmp_path / "storage"
-    target = storage_root / storage_key
-    target.parent.mkdir(parents=True)
-    target.write_bytes(image_bytes)
-    monkeypatch.setattr(providers.settings, "STORAGE_LOCAL_ROOT", str(storage_root))
-    fake_storage = SimpleNamespace(is_configured=False)
+
+    def download_bytes_sync(_key):
+        return image_bytes
+
+    fake_storage = SimpleNamespace(download_bytes_sync=download_bytes_sync)
     manifest = {
         "classes": [{"id": 0, "name": "defect"}],
         "items": [

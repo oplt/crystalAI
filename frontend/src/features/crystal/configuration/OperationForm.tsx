@@ -25,6 +25,7 @@ export function OperationForm<T, TResult>({
     label,
     children,
     disabled = false,
+    submitDisabled = false,
     onSuccess,
 }: {
     schema: z.ZodType<T>;
@@ -33,6 +34,7 @@ export function OperationForm<T, TResult>({
     label: string;
     children: ReactNode;
     disabled?: boolean;
+    submitDisabled?: boolean;
     onSuccess?: (result: TResult) => void;
 }) {
     const client = useQueryClient();
@@ -49,7 +51,8 @@ export function OperationForm<T, TResult>({
         },
     });
     const forbidden = mutation.error instanceof ApiError && mutation.error.status === 403;
-    const blocked = disabled || mutation.isPending || forbidden;
+    const blocked = [disabled, mutation.isPending, forbidden].some(Boolean);
+    const submitBlocked = blocked || submitDisabled;
     const error = mutation.error ? crystalErrorPresentation(mutation.error, "Operation failed", "Try again.") : null;
     return (
         <form
@@ -57,7 +60,7 @@ export function OperationForm<T, TResult>({
             aria-label={label}
             onSubmit={(event) => {
                 event.preventDefault();
-                if (mutation.isPending || forbidden || disabled) return;
+                if (submitBlocked) return;
                 setSaved(false);
                 const result = schema.safeParse(readFormValues(event.currentTarget));
                 setValidation(result.success ? null : (result.error.issues[0]?.message ?? "Check the form."));
@@ -72,7 +75,7 @@ export function OperationForm<T, TResult>({
                     </p>
                 ) : null}
                 <ActionBar align="end">
-                    <Button type="submit" disabled={blocked}>
+                    <Button type="submit" disabled={submitBlocked}>
                         {label}
                     </Button>
                 </ActionBar>
@@ -102,18 +105,20 @@ export function RecordSelect({
     name,
     label,
     options,
+    placeholder = "Choose…",
     ...props
 }: {
     name: string;
     label: string;
     options: { id: string; name: string }[];
+    placeholder?: string | null;
 } & Omit<React.ComponentProps<typeof NativeSelect>, "name">) {
     const id = useId();
     return (
         <Field>
             <FieldLabel htmlFor={id}>{label}</FieldLabel>
             <NativeSelect id={id} name={name} required {...props}>
-                <option value="">Choose…</option>
+                {placeholder !== null ? <option value="">{placeholder}</option> : null}
                 {options.map((item) => (
                     <option key={item.id} value={item.id}>
                         {item.name}

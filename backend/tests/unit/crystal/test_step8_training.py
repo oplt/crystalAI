@@ -8,7 +8,7 @@ from backend.modules.crystal.training.providers import (
     ExternalTrainingProvider,
     LocalTrainingProvider,
 )
-from backend.modules.crystal.training.schemas import TrainingJobCreate
+from backend.modules.crystal.training.schemas import TrainingJobCreate, normalize_training_config
 from fastapi import HTTPException
 
 
@@ -98,3 +98,34 @@ def test_submission_schema_accepts_supported_providers(provider):
         idempotency_key="test-key",
     )
     assert payload.provider == provider
+
+
+def test_job_config_can_be_normalized_again_without_rejecting_controls() -> None:
+    options = {
+        "epochs": 10,
+        "batch_size": 16,
+        "image_size": 640,
+        "learning_rate": 0.001,
+        "seed": 42,
+        "base_model": "yolo11n.pt",
+        "device": "cpu",
+        "quality_gates": None,
+    }
+    normalized = normalize_training_config({}, **options)
+
+    result = normalize_training_config(
+        normalized,
+        **options,
+        allow_validated_controlled=True,
+    )
+
+    assert result == {
+        "epochs": 10,
+        "batch_size": 16,
+        "image_size": 640,
+        "learning_rate": 0.001,
+        "seed": 42,
+        "base_model": "yolo11n.pt",
+        "device": "cpu",
+        "quality_gates": None,
+    }

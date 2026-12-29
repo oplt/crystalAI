@@ -43,6 +43,11 @@ async def get_model(db: AsyncSession, model_id: str) -> CrystalModel | None:
     return result.scalar_one_or_none()
 
 
+async def delete_model(db: AsyncSession, model: CrystalModel) -> None:
+    await db.delete(model)
+    await db.flush()
+
+
 async def list_models(db: AsyncSession, *, limit: int = 100) -> list[CrystalModel]:
     stmt = workspace_select(CrystalModel).order_by(CrystalModel.created_at.desc()).limit(limit)
     result = await db.execute(stmt)

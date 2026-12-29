@@ -14,5 +14,10 @@ export const resourceSchema = z.object({
     name: z.string().trim().min(1, "Name is required.").max(128),
     description: z.string().trim().max(2000),
 });
+export const modelSchema = z.object({
+    name: z.string().trim().min(1, "Name is required.").max(128),
+    task_type: z.string().trim().min(1, "Task type is required."),
+    description: z.string().trim().max(2000).optional(),
+});
 export const versionTag = z.string().trim().min(1, "Version is required.").max(64);
 export const recordId = z.string().min(1, "Choose a record.").max(36);

@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.modules.crystal.permissions import authorize_crystal_operator
+from backend.modules.crystal.training.readiness import ready_training_workers
+from backend.modules.crystal.training.schemas import APPROVED_BASE_MODELS, APPROVED_DEVICES
 
 CrystalModuleKey = Literal[
     "stations",
@@ -31,21 +33,36 @@ class TrainingProviderCapability:
     ready: bool
     reason: str
     supported_tasks: tuple[str, ...] = ("object_detection",)
+    base_models: tuple[str, ...] = ()
+    devices: tuple[str, ...] = ()
 
 
 def training_provider_capabilities() -> dict[str, TrainingProviderCapability]:
-    # API-host files cannot establish worker health, dependencies, storage or GPU readiness.
+    workers = ready_training_workers()
+    local_ready = bool(workers)
     return {
         "local": TrainingProviderCapability(
-            enabled=False,
-            ready=False,
-            reason="Local training is unavailable: fresh ai-batch worker health, installed "
-            "dependencies, approved weights, storage and device readiness are not verified.",
+            supported_tasks=("object_detection", "anomaly"),
+            enabled=local_ready,
+            ready=local_ready,
+            base_models=tuple(
+                sorted({model for worker in workers for model in worker["base_models"]})
+            ),
+            devices=tuple(sorted({device for worker in workers for device in worker["devices"]})),
+            reason=(
+                "Local isolated trainer is ready on a healthy ai-batch worker."
+                if local_ready
+                else "Local training is unavailable: fresh ai-batch worker health, installed "
+                "dependencies, approved weights and device readiness are not verified."
+            ),
         ),
         "external": TrainingProviderCapability(
             enabled=True,
             ready=True,
             reason="External package export/import is available; jobs wait for ONNX import.",
+            base_models=tuple(sorted(APPROVED_BASE_MODELS)),
+            devices=tuple(sorted(APPROVED_DEVICES)),
+            supported_tasks=("object_detection", "anomaly"),
         ),
     }
 
@@ -67,6 +84,16 @@ class CrystalOverview:
 
 
 def _training_capability() -> CrystalModuleAvailability:
+    providers = training_provider_capabilities()
+    if providers["local"].ready:
+        return CrystalModuleAvailability(
+            key="training",
+            providers=providers,
+            available=True,
+            state="available",
+            eligible_for_production=False,
+            reason="Local isolated training and external package export/import are available.",
+        )
     configured_python = (getattr(settings, "CRYSTAL_TRAINING_PYTHON", "") or "").strip()
     weights_dir = (getattr(settings, "CRYSTAL_TRAINING_WEIGHTS_DIR", "") or "").strip()
     python_ready = bool(
@@ -78,7 +105,7 @@ def _training_capability() -> CrystalModuleAvailability:
     if python_ready and weights_ready:
         return CrystalModuleAvailability(
             key="training",
-            providers=training_provider_capabilities(),
+            providers=providers,
             available=True,
             state="unvalidated",
             eligible_for_production=False,
@@ -90,7 +117,7 @@ def _training_capability() -> CrystalModuleAvailability:
         )
     return CrystalModuleAvailability(
         key="training",
-        providers=training_provider_capabilities(),
+        providers=providers,
         available=True,
         state="degraded",
         eligible_for_production=False,

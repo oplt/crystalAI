@@ -233,6 +233,7 @@ export type ApiPaths = {
     post: {"operationId":"create_model_api_v1_crystal_models_post","tags":["crystal"]};
   };
   "/api/v1/crystal/models/{model_id}": {
+    delete: {"operationId":"delete_model_api_v1_crystal_models__model_id__delete","tags":["crystal"]};
     get: {"operationId":"get_model_api_v1_crystal_models__model_id__get","tags":["crystal"]};
   };
   "/api/v1/crystal/models/{model_id}/versions": {
@@ -672,6 +673,7 @@ export type Body_import_external_training_api_v1_crystal_training_jobs__job_id__
     "dataset_checksum": string;
     "evaluation": string;
     "file": string;
+    "metadata"?: string | null;
     "model_id"?: string | null;
     "model_name"?: string | null;
     "version"?: string | null;
@@ -681,6 +683,7 @@ export type Body_import_external_training_api_v1_crystal_training_jobs__job_id__
     "dataset_checksum": string;
     "evaluation": string;
     "file": string;
+    "metadata"?: string | null;
     "model_id"?: string | null;
     "model_name"?: string | null;
     "version"?: string | null;
@@ -689,7 +692,7 @@ export type Body_import_external_training_api_v1_crystal_training_jobs__job_id__
 export type Body_import_native_dataset_api_v1_crystal_datasets__dataset_id__import_post = {
     "file": string;
     "license_metadata"?: string;
-    "source_format": "mvtec" | "mot";
+    "source_format": "mvtec" | "visa" | "mot" | "coco" | "yolo";
     "version": string;
   };
 
@@ -2318,13 +2321,13 @@ export type TrackingMetrics = {
   };
 
 export type TrainingConfig = {
-    "base_model"?: "yolo11n.pt" | "yolo11s.pt" | "yolo11m.pt" | "yolo11l.pt" | "yolo11x.pt" | null;
+    "base_model"?: "yolo11n.pt" | "yolo11s.pt" | "yolo11m.pt" | "yolo11l.pt" | "yolo11x.pt" | "yolo26n.pt" | "yolo26s.pt" | "yolo26m.pt" | "yolo26l.pt" | "yolo26x.pt" | string | null;
     "device"?: string | null;
     "quality_gates"?: TrainingQualityGates | null;
   };
 
 export type TrainingJobCreate = {
-    "base_model"?: "yolo11n.pt" | "yolo11s.pt" | "yolo11m.pt" | "yolo11l.pt" | "yolo11x.pt";
+    "base_model"?: "yolo11n.pt" | "yolo11s.pt" | "yolo11m.pt" | "yolo11l.pt" | "yolo11x.pt" | "yolo26n.pt" | "yolo26s.pt" | "yolo26m.pt" | "yolo26l.pt" | "yolo26x.pt" | string;
     "batch_size"?: number;
     "config"?: TrainingConfig;
     "dataset_version_id": string;
@@ -2375,13 +2378,17 @@ export type TrainingJobResponse = {
   };
 
 export type TrainingProviderCapabilityResponse = {
+    "base_models"?: Array<string>;
+    "devices"?: Array<string>;
     "enabled": boolean;
     "ready": boolean;
     "reason": string;
-    "supported_tasks": Array<string>;
+    "supported_tasks": Array<"object_detection" | "anomaly">;
   };
 
 export type TrainingQualityGates = {
+    "accuracy"?: number | null;
+    "f1"?: number | null;
     "map50"?: number | null;
     "map50_95"?: number | null;
     "precision"?: number | null;

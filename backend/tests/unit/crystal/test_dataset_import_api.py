@@ -6,7 +6,6 @@ import json
 import stat
 import zipfile
 from dataclasses import replace
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -90,20 +89,34 @@ def anomaly_archive(*, invalid_mask=False):
     return buffer.getvalue()
 
 
+class _MemoryObjectStorage:
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+
+    async def upload_bytes(self, *, object_key, body, content_type, cache_control=None):
+        assert content_type
+        assert cache_control == "private, max-age=3600"
+        self.objects[object_key] = body
+
+    async def download_bytes(self, object_key):
+        return self.objects[object_key]
+
+    async def delete_object(self, object_key):
+        self.objects.pop(object_key, None)
+
+
+def _install_memory_storage(monkeypatch) -> _MemoryObjectStorage:
+    storage = _MemoryObjectStorage()
+    for module in (import_service.service, import_service, export_service):
+        monkeypatch.setattr(module, "ObjectStorage", lambda: storage)
+    return storage
+
+
 @pytest.mark.asyncio
-async def test_import_persists_mask_after_temporary_upload_cleanup_and_exports(
-    tmp_path, monkeypatch
-):
+async def test_import_persists_mask_after_temporary_upload_cleanup_and_exports(monkeypatch):
     monkeypatch.setattr(import_service, "authorize_crystal_operator", AsyncMock())
     monkeypatch.setattr(import_service.service, "get_dataset", AsyncMock())
-    monkeypatch.setattr(import_service.settings, "STORAGE_LOCAL_ROOT", str(tmp_path))
-
-    def local():
-        return SimpleNamespace(is_configured=False)
-
-    monkeypatch.setattr(import_service.service, "ObjectStorage", local)
-    monkeypatch.setattr(import_service, "ObjectStorage", local)
-    monkeypatch.setattr(export_service, "ObjectStorage", local)
+    storage = _install_memory_storage(monkeypatch)
     db = Mock(flush=AsyncMock(), commit=AsyncMock(), refresh=AsyncMock(), rollback=AsyncMock())
     entity = await import_service.import_version(
         db,
@@ -118,12 +131,8 @@ async def test_import_persists_mask_after_temporary_upload_cleanup_and_exports(
     assert manifest["license_metadata"] == {"license": "fixture"}
     held_out = next(entry for entry in manifest["items"] if entry["split"] == "test")
     mask = held_out["annotations"][0]["mask"]
-    assert (tmp_path / mask["storage_key"]).is_file()
-    assert (
-        hashlib.sha256((tmp_path / mask["storage_key"]).read_bytes()).hexdigest()
-        == mask["checksum"]
-    )
-    assert (tmp_path / held_out["storage_key"]).is_file()
+    assert hashlib.sha256(storage.objects[mask["storage_key"]]).hexdigest() == mask["checksum"]
+    assert held_out["storage_key"] in storage.objects
     entity.status = "published"
     monkeypatch.setattr(export_service, "authorize_crystal_operator", AsyncMock())
     monkeypatch.setattr(export_service, "workspace_get", AsyncMock(return_value=entity))
@@ -135,16 +144,10 @@ async def test_import_persists_mask_after_temporary_upload_cleanup_and_exports(
 
 
 @pytest.mark.asyncio
-async def test_invalid_mask_rolls_back_and_removes_staged_storage(tmp_path, monkeypatch):
+async def test_invalid_mask_rolls_back_and_removes_staged_storage(monkeypatch):
     monkeypatch.setattr(import_service, "authorize_crystal_operator", AsyncMock())
     monkeypatch.setattr(import_service.service, "get_dataset", AsyncMock())
-    monkeypatch.setattr(import_service.settings, "STORAGE_LOCAL_ROOT", str(tmp_path))
-
-    def local():
-        return SimpleNamespace(is_configured=False)
-
-    monkeypatch.setattr(import_service.service, "ObjectStorage", local)
-    monkeypatch.setattr(import_service, "ObjectStorage", local)
+    storage = _install_memory_storage(monkeypatch)
     db = Mock(rollback=AsyncMock(), commit=AsyncMock())
     with pytest.raises(HTTPException) as error:
         await import_service.import_version(
@@ -157,7 +160,7 @@ async def test_invalid_mask_rolls_back_and_removes_staged_storage(tmp_path, monk
             license_metadata={},
         )
     assert error.value.status_code == 422
-    assert not list(tmp_path.rglob("*.png"))
+    assert not storage.objects
     db.rollback.assert_awaited_once()
     db.commit.assert_not_awaited()
 

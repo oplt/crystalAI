@@ -18,6 +18,8 @@ def fit_normal_calibration(
     height: int,
     dependency_versions: dict[str, str],
     target_fpr: float = 0.05,
+    model_family: str = "crystal_conv_autoencoder",
+    aggregation: str = "mean_squared_reconstruction_error",
 ) -> tuple[dict, dict]:
     if split not in {"validation", "calibration"}:
         raise ValueError("Calibration cannot use test or production data.")
@@ -37,7 +39,9 @@ def fit_normal_calibration(
         raise ValueError("Target false-positive rate must be between zero and one.")
     ordered = sorted(scores)
     low, high = float(ordered[0]), float(ordered[-1])
-    if not 0 <= low < high <= 1:
+    if not low < high or (
+        model_family == "crystal_conv_autoencoder" and not 0 <= low < high <= 1
+    ):
         raise ValueError("Calibration range is degenerate.")
     threshold = ordered[math.ceil((1 - target_fpr) * (len(scores) - 1))]
     report = {
@@ -67,7 +71,7 @@ def fit_normal_calibration(
         "calibration_dataset_checksum": dataset_checksum,
         "split": split,
         "sample_count": len(scores),
-        "aggregation": "mean_squared_reconstruction_error",
+        "aggregation": aggregation,
         "preprocessing": {
             "input_width": width,
             "input_height": height,
@@ -78,7 +82,7 @@ def fit_normal_calibration(
             "mean": [0.0, 0.0, 0.0],
             "std": [255.0, 255.0, 255.0],
         },
-        "model_family": "crystal_conv_autoencoder",
+        "model_family": model_family,
         "model_version": "1",
         "dependency_versions": dependency_versions,
         "source_checkpoint_checksum": checkpoint_checksum,

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, CircleAlert, Factory } from "lucide-react";
+import { Camera, ChevronRight, CircleAlert, CircleX, Eye, Factory } from "lucide-react";
 import {
     crystalApi,
     type CrystalCamera,
@@ -48,13 +48,24 @@ function shouldLoadPreviewFallback(cameraEnabled: boolean, streamLoading: boolea
     return !cameraEnabled || streamLoading;
 }
 
+function sentenceCase(value: string): string {
+    const text = value.replaceAll("_", " ");
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function previewPlaceholder(enabled: boolean, offline: boolean, connecting: boolean): string {
+    if (!enabled) return "Camera is inactive";
+    if (offline) return "Camera is offline";
+    return connecting ? "Connecting to camera…" : "No image yet";
+}
+
 function stationPreviewStatus(
     stream: { frame?: Blob; error?: unknown; isLoading: boolean },
     cameraStatus: string,
 ): { live: boolean; label: string } {
     const live = Boolean(stream.frame) && !stream.error && !stream.isLoading;
     const status = stream.error ? "offline" : stream.isLoading ? "connecting" : cameraStatus;
-    return { live, label: live ? "Live" : status };
+    return { live, label: live ? "Live" : sentenceCase(status) };
 }
 
 function StationPreview({ camera, stationName }: { camera: CrystalCamera; stationName: string }) {
@@ -82,14 +93,24 @@ function StationPreview({ camera, stationName }: { camera: CrystalCamera; statio
                 </span>
             </CardHeader>
             <CardContent className="pt-0">
-                <div className="grid aspect-[16/9] overflow-hidden rounded-sm border border-border bg-muted">
+                <div className="relative grid aspect-[16/9] overflow-hidden rounded-sm border border-border bg-muted">
                     {imageUrl ? (
-                        <img src={imageUrl} alt={`${camera.name} live preview`} className="size-full object-cover" />
+                        <img
+                            src={imageUrl}
+                            alt={`${live ? "Live view" : "Last image"} from ${camera.name}`}
+                            className="size-full object-cover"
+                        />
                     ) : (
-                        <div className="grid place-items-center text-muted-foreground">
+                        <div className="grid place-content-center justify-items-center gap-2 text-sm text-muted-foreground">
                             <Camera aria-hidden="true" className="size-8" />
+                            <span>{previewPlaceholder(enabled, Boolean(stream.error), stream.isLoading)}</span>
                         </div>
                     )}
+                    {imageUrl && !live ? (
+                        <Badge variant="warning" className="absolute left-2 top-2">
+                            Saved image, not live
+                        </Badge>
+                    ) : null}
                 </div>
                 <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
                     <span>{camera.name}</span>
@@ -101,6 +122,7 @@ function StationPreview({ camera, stationName }: { camera: CrystalCamera; statio
 }
 
 function StationSection({ stations, cameras }: { stations: CrystalStation[]; cameras: CrystalCamera[] }) {
+    const total = stations.length || cameras.length;
     const cameraStations = stations.length
         ? stations.slice(0, 2).map((station) => ({
               station,
@@ -113,11 +135,11 @@ function StationSection({ stations, cameras }: { stations: CrystalStation[]; cam
                 <CardContent className="py-8">
                     <EmptyState
                         icon={<Factory aria-hidden="true" />}
-                        title="No stations configured"
-                        description="Add an inspection station and camera to populate the live operations view."
+                        title="Set up your first station"
+                        description="Add a station and connect a camera to see live images and results here."
                         action={
                             <Button render={<Link to={ROUTES.crystalStations} />} nativeButton={false}>
-                                Configure stations
+                                Add station
                             </Button>
                         }
                     />
@@ -126,75 +148,96 @@ function StationSection({ stations, cameras }: { stations: CrystalStation[]; cam
         );
     }
     return (
-        <ResponsiveCardGrid columns={2}>
-            {cameraStations.map(({ station, camera }) =>
-                camera ? (
-                    <StationPreview key={camera.id} camera={camera} stationName={station?.name ?? camera.name} />
-                ) : (
-                    <Card key={station?.id}>
-                        <CardHeader className="flex-row items-center justify-between">
-                            <CardTitle as="h3" className="text-base">
-                                {station?.name}
-                            </CardTitle>
-                            <Badge variant="outline">{station?.status}</Badge>
-                        </CardHeader>
-                        <CardContent>
-                            <div className="grid aspect-[16/9] place-items-center rounded-sm border border-border bg-muted text-muted-foreground">
-                                <Camera aria-hidden="true" className="size-8" />
-                            </div>
-                        </CardContent>
-                    </Card>
-                ),
-            )}
-        </ResponsiveCardGrid>
+        <section aria-label="Stations" className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-semibold">Stations</h2>
+                <Button variant="ghost" size="sm" render={<Link to={ROUTES.crystalStations} />} nativeButton={false}>
+                    {total > cameraStations.length ? `View all ${total}` : "Manage stations"}
+                </Button>
+            </div>
+            <ResponsiveCardGrid columns={2}>
+                {cameraStations.map(({ station, camera }) =>
+                    camera ? (
+                        <StationPreview key={camera.id} camera={camera} stationName={station?.name ?? camera.name} />
+                    ) : (
+                        <Card key={station?.id}>
+                            <CardHeader className="flex-row items-center justify-between">
+                                <CardTitle as="h3" className="text-base">
+                                    {station?.name}
+                                </CardTitle>
+                                <Badge variant="outline">{sentenceCase(station?.status ?? "")}</Badge>
+                            </CardHeader>
+                            <CardContent>
+                                <div className="grid aspect-[16/9] place-items-center rounded-sm border border-border bg-muted text-sm text-muted-foreground">
+                                    No camera assigned
+                                </div>
+                            </CardContent>
+                        </Card>
+                    ),
+                )}
+            </ResponsiveCardGrid>
+        </section>
     );
 }
 
-function attentionLabel(decision: CrystalInspectionStatus["decision"]): string {
-    if (decision === "FAIL") return "Rejected (FAIL)";
-    if (decision === "REVIEW") return "Manual review";
-    return "Processing error";
-}
+const ATTENTION = {
+    FAIL: { label: "Rejected", icon: CircleX, tone: "text-destructive-deep" },
+    REVIEW: { label: "Needs manual review", icon: Eye, tone: "text-foreground" },
+    ERROR: { label: "Inspection error", icon: CircleAlert, tone: "text-muted-foreground" },
+};
 
-function RecentAttention({ inspections }: { inspections: CrystalInspectionStatus[] }) {
+function RecentAttention({ inspections, period }: { inspections: CrystalInspectionStatus[]; period: AnalyticsPeriod }) {
     return (
-        <Card>
+        <Card className="min-w-0">
             <CardHeader className="flex-row items-center justify-between">
-                <CardTitle as="h3">Recent completed exceptions</CardTitle>
-                <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    render={<Link to={ROUTES.crystalHistory} />}
-                    nativeButton={false}
-                >
-                    View history
+                <CardTitle as="h3">Recent failures and reviews</CardTitle>
+                <Button variant="ghost" size="sm" render={<Link to={ROUTES.crystalHistory} />} nativeButton={false}>
+                    View all history
                 </Button>
             </CardHeader>
             <CardContent>
                 {inspections.length ? (
-                    <div className="divide-y divide-border">
-                        {inspections.map((inspection) => (
-                            <Link
-                                key={inspection.id}
-                                to={inspectionPath(inspection.id)}
-                                className="flex items-center gap-3 py-3 text-sm hover:text-link-text"
-                            >
-                                <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-destructive-deep" />
-                                <span className="min-w-0 flex-1 truncate">{attentionLabel(inspection.decision)}</span>
-                                <span className="shrink-0 text-muted-foreground">
-                                    {new Date(inspection.created_at).toLocaleTimeString([], {
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                        second: "2-digit",
-                                    })}
-                                </span>
-                            </Link>
-                        ))}
-                    </div>
+                    <ul className="divide-y divide-border">
+                        {inspections.map((inspection) => {
+                            const {
+                                label,
+                                icon: Icon,
+                                tone,
+                            } = inspection.decision === "FAIL"
+                                ? ATTENTION.FAIL
+                                : inspection.decision === "REVIEW"
+                                  ? ATTENTION.REVIEW
+                                  : ATTENTION.ERROR;
+                            return (
+                                <li key={inspection.id}>
+                                    <Link
+                                        to={inspectionPath(inspection.id)}
+                                        className="flex items-center gap-3 rounded-sm py-3 text-sm hover:text-link-text focus-visible:outline-2 focus-visible:outline-offset-2"
+                                    >
+                                        <Icon aria-hidden="true" className={`size-4 shrink-0 ${tone}`} />
+                                        <span className="min-w-0 flex-1 truncate">{label}</span>
+                                        <time
+                                            dateTime={inspection.created_at}
+                                            className="shrink-0 text-muted-foreground"
+                                        >
+                                            {new Date(inspection.created_at).toLocaleString([], {
+                                                ...(period === "today" ? {} : { month: "short", day: "numeric" }),
+                                                hour: "2-digit",
+                                                minute: "2-digit",
+                                            })}
+                                        </time>
+                                        <ChevronRight
+                                            aria-hidden="true"
+                                            className="size-4 shrink-0 text-muted-foreground"
+                                        />
+                                    </Link>
+                                </li>
+                            );
+                        })}
+                    </ul>
                 ) : (
                     <p className="py-4 text-sm text-muted-foreground">
-                        No completed failures, reviews, or errors in this window.
+                        Nothing to check. No failures, reviews or errors in this period.
                     </p>
                 )}
             </CardContent>
@@ -205,21 +248,31 @@ function RecentAttention({ inspections }: { inspections: CrystalInspectionStatus
 function AnalyticsKpiGrid({ analytics }: { analytics: CrystalInspectionAnalyticsSummary | undefined }) {
     const counts = analytics?.counts ?? ZERO_COUNTS;
     const yieldPct = analytics?.operational_yield_pct ?? null;
+    const excluded = [
+        counts.review ? `${counts.review.toLocaleString()} in review` : "",
+        counts.error ? `${counts.error.toLocaleString()} with errors` : "",
+        counts.pending ? `${counts.pending.toLocaleString()} pending` : "",
+    ].filter(Boolean);
     const cards = [
-        ["Inspections", counts.total.toLocaleString()],
-        ["Operational yield", yieldPct == null ? "—" : `${yieldPct.toFixed(1)}%`],
-        ["Rejected (FAIL)", counts.failed.toLocaleString()],
-        ["Latency", formatLatency(analytics?.average_inference_ms)],
+        ["Inspections", counts.total.toLocaleString(), `${counts.completed.toLocaleString()} completed`],
+        [
+            "Pass rate",
+            yieldPct == null ? "—" : `${yieldPct.toFixed(1)}%`,
+            excluded.length ? `Not counted: ${excluded.join(", ")}` : "Passed vs. rejected",
+        ],
+        ["Rejected", counts.failed.toLocaleString(), `${counts.passed.toLocaleString()} passed`],
+        ["Avg. analysis time", formatLatency(analytics?.average_inference_ms), "Per inspection"],
     ] as const;
     return (
-        <div className="grid w-full min-w-0 grid-cols-1 items-stretch gap-[var(--layout-gap,0.75rem)] @min-[640px]/page-content:grid-cols-4">
-            {cards.map(([label, value]) => (
+        <div className="grid w-full min-w-0 grid-cols-2 items-stretch gap-[var(--layout-gap,0.75rem)] @min-[640px]/page-content:grid-cols-4">
+            {cards.map(([label, value, hint]) => (
                 <Card key={label} className="min-h-28">
                     <CardContent className="py-5">
                         <p className="text-sm text-muted-foreground">{label}</p>
                         <p className="mt-2 text-2xl/8 font-semibold tracking-[-0.48px] [font-variant-numeric:tabular-nums]">
                             {value}
                         </p>
+                        <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
                     </CardContent>
                 </Card>
             ))}
@@ -229,28 +282,26 @@ function AnalyticsKpiGrid({ analytics }: { analytics: CrystalInspectionAnalytics
 
 function OverviewToolbar(props: {
     readinessStatus: string | undefined;
-    counts: typeof ZERO_COUNTS;
     stationId: string;
     stations: CrystalStation[];
     period: AnalyticsPeriod;
     onStationChange: (value: string) => void;
     onPeriodChange: (value: AnalyticsPeriod) => void;
 }) {
-    const { readinessStatus, counts, stationId, stations, period, onStationChange, onPeriodChange } = props;
+    const { readinessStatus, stationId, stations, period, onStationChange, onPeriodChange } = props;
     return (
         <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
+                <h1 className="text-xl font-semibold">Inspection overview</h1>
                 {readinessStatus ? (
-                    <Badge variant={readinessStatus === "hardened" ? "success" : "warning"}>{readinessStatus}</Badge>
+                    <Badge variant={readinessStatus === "hardened" ? "success" : "warning"}>
+                        System: {sentenceCase(readinessStatus)}
+                    </Badge>
                 ) : null}
-                <span className="text-xs text-muted-foreground">
-                    Excluded: {counts.review.toLocaleString()} review · {counts.error.toLocaleString()} error ·{" "}
-                    {counts.pending.toLocaleString()} pending
-                </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
                 <NativeSelect
-                    aria-label="Station filter"
+                    aria-label="Station"
                     className="h-9 w-40"
                     value={stationId}
                     onChange={(event) => onStationChange(event.target.value)}
@@ -263,12 +314,12 @@ function OverviewToolbar(props: {
                     ))}
                 </NativeSelect>
                 <NativeSelect
-                    aria-label="Dashboard period"
+                    aria-label="Time period"
                     className="h-9 w-32"
                     value={period}
                     onChange={(event) => onPeriodChange(event.target.value as AnalyticsPeriod)}
                 >
-                    <option value="today">Last 24h</option>
+                    <option value="today">Last 24 hours</option>
                     <option value="week">Last 7 days</option>
                     <option value="month">Last 30 days</option>
                 </NativeSelect>
@@ -316,7 +367,6 @@ function OverviewDashboard({
         <>
             <OverviewToolbar
                 readinessStatus={readinessQuery.data?.status}
-                counts={analytics?.counts ?? ZERO_COUNTS}
                 stationId={stationId}
                 stations={stations}
                 period={period}
@@ -324,17 +374,22 @@ function OverviewDashboard({
                 onPeriodChange={setPeriod}
             />
             <AnalyticsKpiGrid analytics={analytics} />
-            <StationSection stations={stations} cameras={camerasQuery.data ?? []} />
-            <LineChartCard
-                title="Operational yield"
-                description="accepted / (accepted + rejected); excludes review, error, and pending"
-                data={buildChartData(analytics, period)}
-                xKey="time"
-                series={[{ dataKey: "yield", label: "Operational yield (%)", color: "var(--success)" }]}
-                height={220}
-                className="min-w-0"
+            <StationSection
+                stations={stationId ? stations.filter((station) => String(station.id) === stationId) : stations}
+                cameras={camerasQuery.data ?? []}
             />
-            <RecentAttention inspections={analytics?.recent_attention ?? []} />
+            <div className="grid min-w-0 gap-[var(--layout-gap,0.75rem)] @min-[960px]/page-content:grid-cols-[2fr_1fr]">
+                <LineChartCard
+                    title="Pass rate over time"
+                    description="Share of passed among passed and rejected inspections. Reviews, errors and pending are not counted."
+                    data={buildChartData(analytics, period)}
+                    xKey="time"
+                    series={[{ dataKey: "yield", label: "Pass rate (%)", color: "var(--success)" }]}
+                    height={220}
+                    className="min-w-0"
+                />
+                <RecentAttention inspections={analytics?.recent_attention ?? []} period={period} />
+            </div>
         </>
     );
 }
@@ -347,8 +402,8 @@ export default function DashboardPage() {
     const dataQueries = [overviewQuery, stationsQuery, camerasQuery, analyticsQuery];
     const overviewError = crystalErrorPresentation(
         overviewQuery.error ?? analyticsQuery.error,
-        "Crystal workspace unavailable",
-        "Could not load the Crystal workspace.",
+        "Dashboard didn’t load",
+        "Check your connection, then try again.",
     );
 
     return (
@@ -360,7 +415,7 @@ export default function DashboardPage() {
                     error={dataQueries.find((query) => query.error)?.error}
                     errorTitle={overviewError.title}
                     errorDescription={overviewError.description}
-                    onRetry={() => void analyticsQuery.refetch()}
+                    onRetry={() => dataQueries.forEach((query) => void query.refetch())}
                 >
                     <OverviewDashboard
                         period={period}

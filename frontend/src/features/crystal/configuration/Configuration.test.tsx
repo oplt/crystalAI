@@ -63,11 +63,120 @@ const trainingJobFixture = {
 beforeEach(() => vi.restoreAllMocks());
 
 describe("configuration mutations", () => {
+    it("uses server-provided training bases including YOLO26 and the anomaly trainer", async () => {
+        vi.spyOn(crystalApi, "overview").mockResolvedValue({
+            role: "editor",
+            modules: [
+                {
+                    key: "training",
+                    available: true,
+                    providers: {
+                        external: {
+                            enabled: true,
+                            ready: true,
+                            reason: "Ready",
+                            supported_tasks: ["object_detection", "anomaly"],
+                            base_models: ["yolo26n.pt", "crystal_conv_autoencoder"],
+                            devices: ["cpu"],
+                        },
+                    },
+                },
+            ],
+        });
+        vi.spyOn(crystalApi, "listTrainingJobs").mockResolvedValue([]);
+        vi.spyOn(crystalApi, "listDatasets").mockResolvedValue([
+            {
+                id: "dataset",
+                name: "Inspection dataset",
+                description: null,
+                created_by_id: "user",
+                created_at: "2026-12-29T00:00:00Z",
+                updated_at: "2026-12-29T00:00:00Z",
+            },
+        ]);
+        const datasetVersion = {
+            dataset_id: "dataset",
+            version: "v1",
+            status: "published",
+            train_count: 176,
+            validation_count: 33,
+            test_count: 83,
+            checksum: "a".repeat(64),
+            created_at: "2026-12-29T00:00:00Z",
+            created_by_id: "user",
+            published_at: "2026-12-29T00:00:00Z",
+            published_by_id: "user",
+            validation_error: null,
+        };
+        vi.spyOn(crystalApi, "listDatasetVersions").mockResolvedValue([
+            { ...datasetVersion, id: "detection-version", manifest_json: { task_type: "detection" } },
+            { ...datasetVersion, id: "mvtec-version", version: "bottle-v1", manifest_json: { task_type: "anomaly" } },
+        ]);
+        const create = vi.spyOn(crystalApi, "createTrainingJob").mockResolvedValue(trainingJobFixture);
+        mount(<CrystalTrainingPage />);
+        await userEvent.click(await screen.findByRole("button", { name: "New training job" }));
+        const base = await screen.findByLabelText("Base model");
+        await waitFor(() => expect(base).toHaveValue("yolo26n.pt"));
+        await userEvent.selectOptions(screen.getByLabelText("Published dataset version"), "mvtec-version");
+        expect(base).toHaveValue("crystal_conv_autoencoder");
+        expect(screen.getByLabelText("Image size")).toHaveValue(64);
+        await userEvent.type(screen.getByLabelText("Job name"), "Bottle anomaly");
+        fireEvent.submit(screen.getByRole("form", { name: "Create training package" }));
+        await waitFor(() =>
+            expect(create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    base_model: "crystal_conv_autoencoder",
+                    image_size: 64,
+                    dataset_version_id: "mvtec-version",
+                }),
+            ),
+        );
+    });
+
+    it("imports anomaly metrics and calibration metadata without requiring detection metrics", async () => {
+        vi.spyOn(crystalApi, "overview").mockResolvedValue({
+            role: "editor",
+            modules: [{ key: "training", available: true }],
+        });
+        vi.spyOn(crystalApi, "listTrainingJobs").mockResolvedValue([
+            {
+                ...trainingJobFixture,
+                provider: "external",
+                status: "waiting_import",
+                dataset_snapshot_json: { task_type: "anomaly" },
+            },
+        ]);
+        const importJob = vi.spyOn(crystalApi, "importTrainingJob").mockResolvedValue(trainingJobFixture);
+        mount(<CrystalTrainingPage />);
+        await userEvent.click(await screen.findByRole("button", { name: "View Nightly detector" }));
+        await userEvent.click(screen.getByRole("button", { name: "Import result" }));
+        const file = new File(["model"], "score.onnx", { type: "application/octet-stream" });
+        await userEvent.upload(await screen.findByLabelText("ONNX model artifact"), file);
+        expect(screen.queryByLabelText("mAP50")).not.toBeInTheDocument();
+        for (const label of ["Precision", "Recall", "F1", "Accuracy"]) {
+            fireEvent.change(screen.getByLabelText(label), { target: { value: "0.8" } });
+        }
+        fireEvent.change(screen.getByLabelText("Calibration metadata JSON"), {
+            target: { value: '{"task":"anomaly"}' },
+        });
+        fireEvent.submit(screen.getByRole("form", { name: "Import model for Nightly detector" }));
+        await waitFor(() =>
+            expect(importJob).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    file,
+                    evaluation: { precision: 0.8, recall: 0.8, f1: 0.8, accuracy: 0.8 },
+                    metadata: { task: "anomaly" },
+                }),
+            ),
+        );
+    });
     it("requires a production run with a dataset image", async () => {
         vi.spyOn(crystalApi, "listDatasetItems").mockResolvedValue([]);
+        vi.spyOn(crystalApi, "listDatasetVersions").mockResolvedValue([]);
         mount(<DatasetImages datasetId="dataset" />);
-        expect(await screen.findByLabelText("Production run")).toBeRequired();
-        expect(screen.getByText(/same run identifier/)).toBeInTheDocument();
+        await userEvent.click(await screen.findByRole("button", { name: "Upload image" }));
+        expect(screen.getByLabelText("Production run")).toBeRequired();
+        expect(screen.getByText(/same ID/)).toBeInTheDocument();
     });
 
     it("validates trimmed names before sending a request", async () => {
@@ -217,6 +326,7 @@ describe("unavailable operations and pagination", () => {
         mount(<CrystalTrainingPage />);
         expect(await screen.findByText("Nightly detector")).toBeInTheDocument();
         expect(screen.getByText("Not production eligible")).toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: "View Nightly detector" }));
         await userEvent.click(screen.getByRole("button", { name: "Cancel job" }));
         await waitFor(() => expect(cancel).toHaveBeenCalledWith("job-1"));
     });
@@ -237,7 +347,7 @@ describe("unavailable operations and pagination", () => {
         vi.spyOn(crystalApi, "listTrainingJobs").mockResolvedValue([]);
         const create = vi.spyOn(crystalApi, "createTrainingJob");
         mount(<CrystalTrainingPage />);
-        expect(await screen.findByText("No training jobs submitted yet.")).toBeInTheDocument();
+        expect(await screen.findByText(/No training jobs submitted yet/)).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Start training" })).not.toBeInTheDocument();
         expect(create).not.toHaveBeenCalled();
     });
@@ -264,6 +374,8 @@ describe("unavailable operations and pagination", () => {
             status: "completed",
         });
         mount(<CrystalTrainingPage />);
+        await userEvent.click(await screen.findByRole("button", { name: "View Nightly detector" }));
+        await userEvent.click(screen.getByRole("button", { name: "Import result" }));
         const file = new File(["model"], "model.onnx", { type: "application/octet-stream" });
         await userEvent.upload(await screen.findByLabelText("ONNX model artifact"), file);
         for (const [label, value] of [

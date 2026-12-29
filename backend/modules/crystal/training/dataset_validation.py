@@ -30,6 +30,31 @@ def validate_training_snapshot(
         expected_format=expected_format,
         require_training_partitions=require_training_partitions,
     )
+    if task_type == "anomaly" and require_training_partitions:
+        _validate_anomaly_partitions(items)
+
+
+def _validate_anomaly_partitions(items: list[dict]) -> None:
+    normal_validation = 0
+    test_labels = set()
+    for item in items:
+        annotations = item["annotations"]
+        if len(annotations) != 1 or item.get("metadata", {}).get("unlabeled"):
+            raise ValueError("Anomaly training requires one explicit image label per image.")
+        abnormal = annotations[0]["is_anomaly"]
+        if item["split"] in {"train", "validation"}:
+            if abnormal or item.get("metadata", {}).get("source_split") == "test":
+                raise ValueError(
+                    "Anomaly fitting and calibration require normal source training images only."
+                )
+            normal_validation += int(item["split"] == "validation")
+        else:
+            test_labels.add(abnormal)
+    minimum_calibration_samples = 2
+    if normal_validation < minimum_calibration_samples:
+        raise ValueError("Anomaly calibration requires at least two normal validation images.")
+    if test_labels != {False, True}:
+        raise ValueError("Anomaly evaluation requires normal and anomalous held-out test images.")
 
 
 def _validate_classes(classes: list) -> set[int]:

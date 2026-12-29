@@ -1,7 +1,5 @@
-"""Camera configuration boundaries and nonblocking local preview writes."""
+"""Camera configuration boundaries and S3 preview writes."""
 
-import threading
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -30,20 +28,18 @@ def test_rtsp_configuration_does_not_claim_enforced_connectivity(url, code, monk
 
 
 @pytest.mark.asyncio
-async def test_local_camera_preview_write_runs_outside_api_thread(tmp_path, monkeypatch):
-    monkeypatch.setattr(service, "_LOCAL_PREVIEW_FALLBACK_DIR", tmp_path)
-    original = Path.write_bytes
-    threads = []
+async def test_camera_preview_write_uses_s3():
+    upload = AsyncMock()
+    storage = SimpleNamespace(upload_bytes=upload)
 
-    def write(path, content):
-        threads.append(threading.get_ident())
-        return original(path, content)
+    await service._storage_put(storage, "preview.jpg", b"jpeg", content_type="image/jpeg")
 
-    monkeypatch.setattr(Path, "write_bytes", write)
-    await service._storage_put(
-        SimpleNamespace(is_configured=False), "preview.jpg", b"jpeg", content_type="image/jpeg"
+    upload.assert_awaited_once_with(
+        object_key="preview.jpg",
+        body=b"jpeg",
+        content_type="image/jpeg",
+        cache_control="private, max-age=300",
     )
-    assert threads and threads[0] != threading.get_ident()
 
 
 @pytest.mark.asyncio

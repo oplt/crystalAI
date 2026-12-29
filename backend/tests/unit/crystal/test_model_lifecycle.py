@@ -1,14 +1,12 @@
 """Model-version lifecycle recovery regressions."""
 
-import asyncio
 import hashlib
-import threading
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from backend.core.storage import ObjectStorageError
 from backend.modules.crystal.model_registry import service
 from backend.modules.crystal.model_registry.validation import ArtifactValidationResult
 from fastapi import HTTPException
@@ -74,32 +72,18 @@ async def test_active_validation_is_not_replaced(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_local_artifact_read_does_not_block_event_loop(tmp_path, monkeypatch):
-    entered, release = threading.Event(), threading.Event()
-    original = Path.read_bytes
-    target = tmp_path / "model.onnx"
-    target.write_bytes(b"model")
+async def test_artifact_read_uses_s3(monkeypatch):
+    download = AsyncMock(return_value=b"model")
+    monkeypatch.setattr(service, "ObjectStorage", lambda: SimpleNamespace(download_bytes=download))
 
-    def blocked_read(path):
-        entered.set()
-        assert release.wait(5)
-        return original(path)
-
-    monkeypatch.setattr(service, "_LOCAL_FALLBACK_DIR", tmp_path)
-    monkeypatch.setattr(service, "ObjectStorage", lambda: SimpleNamespace(is_configured=False))
-    monkeypatch.setattr(Path, "read_bytes", blocked_read)
-    task = asyncio.create_task(service._load_artifact("model.onnx"))
-    try:
-        assert await asyncio.to_thread(entered.wait, 1)
-    finally:
-        release.set()
-    assert await task == b"model"
+    assert await service._load_artifact("model.onnx") == b"model"
+    download.assert_awaited_once_with("model.onnx")
 
 
 @pytest.mark.asyncio
-async def test_missing_local_artifact_returns_not_found(tmp_path, monkeypatch):
-    monkeypatch.setattr(service, "_LOCAL_FALLBACK_DIR", tmp_path)
-    monkeypatch.setattr(service, "ObjectStorage", lambda: SimpleNamespace(is_configured=False))
-    with pytest.raises(HTTPException) as error:
+async def test_missing_s3_artifact_propagates_storage_error(monkeypatch):
+    download = AsyncMock(side_effect=ObjectStorageError("missing"))
+    monkeypatch.setattr(service, "ObjectStorage", lambda: SimpleNamespace(download_bytes=download))
+
+    with pytest.raises(ObjectStorageError, match="missing"):
         await service._load_artifact("missing.onnx")
-    assert error.value.status_code == 404

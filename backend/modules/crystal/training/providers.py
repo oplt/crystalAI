@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import signal
@@ -20,7 +21,7 @@ import yaml
 
 from backend.core.config import settings
 from backend.core.storage import ObjectStorage
-from backend.modules.crystal.training.schemas import ValidatedTrainingConfig
+from backend.modules.crystal.training.schemas import ANOMALY_BASE_MODELS, ValidatedTrainingConfig
 
 _POLL_INTERVAL_SECONDS = 0.25
 _MAX_RESULT_BYTES = 64 * 1024
@@ -174,15 +175,7 @@ def _process_group_rss_bytes(root_pid: int) -> int:
 
 
 def _snapshot_bytes(storage: ObjectStorage, item: dict) -> bytes:
-    key = item["storage_key"]
-    if storage.is_configured:
-        content = storage.download_bytes_sync(key)
-    else:
-        root = Path(settings.STORAGE_LOCAL_ROOT).resolve()
-        target = (root / key).resolve()
-        if not target.is_relative_to(root) or not target.is_file():
-            raise RuntimeError("Dataset snapshot item is unavailable.")
-        content = target.read_bytes()
+    content = storage.download_bytes_sync(item["storage_key"])
     if hashlib.sha256(content).hexdigest() != item["checksum"]:
         raise RuntimeError("Dataset snapshot checksum mismatch.")
     return content
@@ -266,8 +259,20 @@ def _start_training(
     weights_dir = (getattr(settings, "CRYSTAL_TRAINING_WEIGHTS_DIR", "") or "").strip()
     if weights_dir:
         env["CRYSTAL_TRAINING_WEIGHTS_DIR"] = weights_dir
-    return subprocess.Popen(  # noqa: S603 - fixed interpreter and local script
+    command = (
         [
+            trainer_python,
+            "-I",
+            str(root / "train_anomaly.py"),
+            "--package",
+            str(root),
+            "--output",
+            str(output_dir),
+            "--result",
+            str(result_path),
+        ]
+        if config.get("base_model") in ANOMALY_BASE_MODELS
+        else [
             trainer_python,
             "-I",
             str(script),
@@ -275,7 +280,10 @@ def _start_training(
             str(output_dir),
             str(result_path),
             json.dumps(config, sort_keys=True),
-        ],
+        ]
+    )
+    return subprocess.Popen(  # noqa: S603 - fixed interpreter and local script
+        command,
         cwd=str(root),
         env=env,
         stdout=subprocess.PIPE,
@@ -440,14 +448,9 @@ def _publish_export(  # noqa: PLR0913
         storage_key = f"crystal/training/{job_id}/model.onnx"
     else:
         storage_key = f"crystal/training/{job_id}/attempt-{attempt_count}/model.onnx"
-    if storage.is_configured:
-        storage.upload_bytes_sync(
-            object_key=storage_key, body=onnx_bytes, content_type="application/octet-stream"
-        )
-    else:
-        target = Path(settings.STORAGE_LOCAL_ROOT) / storage_key
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(onnx_bytes)
+    storage.upload_bytes_sync(
+        object_key=storage_key, body=onnx_bytes, content_type="application/octet-stream"
+    )
     del stdout, stderr
     metrics = payload["metrics"]
     return TrainingProviderResult(
@@ -459,6 +462,7 @@ def _publish_export(  # noqa: PLR0913
             "seed": payload["seed"],
             "dependencies": payload["dependencies"],
             "evaluation": metrics,
+            "metadata": payload.get("metadata"),
             "pytorch_evaluation": metrics.get("pytorch_test"),
             "onnx_evaluation": metrics.get("onnx_test"),
         },
@@ -510,7 +514,17 @@ class LocalTrainingProvider:
             output_dir = root / "output"
             output_dir.mkdir(parents=True)
             result_path = root / "result.json"
-            data_yaml = _write_snapshot(root, manifest, storage, max_input_bytes=input_limit)
+            if manifest.get("task_type") == "anomaly":
+                from backend.modules.crystal.training.anomaly_package import anomaly_package  # noqa: PLC0415
+
+                package = anomaly_package(dataset_version, config, storage)
+                if len(package) > input_limit:
+                    raise ValueError("Anomaly package exceeds training input byte limit.")
+                with zipfile.ZipFile(io.BytesIO(package)) as archive:
+                    archive.extractall(root)
+                data_yaml = root / "manifest.json"
+            else:
+                data_yaml = _write_snapshot(root, manifest, storage, max_input_bytes=input_limit)
             proc = _start_training(
                 root,
                 data_yaml,
@@ -559,6 +573,26 @@ class ExternalTrainingProvider:
         manifest = getattr(dataset_version, "manifest_json", {})
         if len(manifest.get("items", [])) > max_items:
             raise ValueError("Dataset exceeds the training item limit.")
+        if manifest.get("task_type") == "anomaly":
+            from backend.modules.crystal.training.anomaly_package import anomaly_package  # noqa: PLC0415
+
+            storage = ObjectStorage()
+            package = anomaly_package(dataset_version, config, storage)
+            key = f"crystal/training/{job_id}/external-import.zip"
+            storage.upload_bytes_sync(object_key=key, body=package, content_type="application/zip")
+            return TrainingProviderResult(
+                metrics={"held_out_evaluation": None, "accuracy_claim": "not_measured"},
+                logs=["Waiting for measured anomaly ONNX artifact, evaluation and metadata."],
+                portable_export={
+                    "workflow": "external_import",
+                    "task": "anomaly",
+                    "package_format": "crystal-external-training-v1",
+                    "dataset_version_checksum": getattr(dataset_version, "checksum", None),
+                    "config": config,
+                },
+                export_checksum=hashlib.sha256(package).hexdigest(),
+                export_storage_key=key,
+            )
         classes = sorted(manifest.get("classes", []), key=lambda entry: entry["id"])
         manifest = dict(manifest)
         manifest["classes"] = classes
@@ -674,16 +708,11 @@ class ExternalTrainingProvider:
             package_bytes = _read_bounded_package(package)
             package.close()
         storage_key = f"crystal/training/{job_id}/external-import.zip"
-        if storage.is_configured:
-            storage.upload_bytes_sync(
-                object_key=storage_key,
-                body=package_bytes,
-                content_type="application/zip",
-            )
-        else:
-            target = Path(settings.STORAGE_LOCAL_ROOT) / storage_key
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(package_bytes)
+        storage.upload_bytes_sync(
+            object_key=storage_key,
+            body=package_bytes,
+            content_type="application/zip",
+        )
         return TrainingProviderResult(
             metrics={"held_out_evaluation": None, "accuracy_claim": "not_measured"},
             logs=["Waiting for manually imported and measured ONNX artifact."],

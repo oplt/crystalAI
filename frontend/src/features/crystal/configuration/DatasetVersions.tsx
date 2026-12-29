@@ -1,146 +1,140 @@
-import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
+import type { CrystalDatasetVersion } from "@/api/crystal";
 import { crystalApi } from "@/api/crystal";
+import { Inline, Stack } from "@/components/PageLayout";
 import { SectionCard } from "@/components/Section";
 import { queryKeys } from "@/lib/queryKeys";
+import { CreateDatasetVersion } from "./CreateDatasetVersion";
+import { DatasetActionDialog, DatasetRecords, DatasetStatus } from "./DatasetPresentation";
+import { useDatasetVersions } from "./datasetQueries";
 import { NativeDatasetImport } from "./NativeDatasetImport";
-import { OperationForm, RecordSelect, TextField } from "./OperationForm";
-import { versionTag } from "./validation";
-import { DatasetImages } from "./DatasetImages";
-import { ResourceBoundary, ResourceList } from "./ResourceView";
+import { OperationForm } from "./OperationForm";
+import { ResourceBoundary } from "./ResourceView";
 
-const splitRatio = z.coerce.number().gt(0).lt(1);
-const versionSchema = z
-    .object({
-        version: versionTag,
-        train_ratio: splitRatio,
-        validation_ratio: splitRatio,
-        test_ratio: splitRatio,
-        split_policy: z.enum(["group_hash", "preserve_source"]).default("group_hash"),
-    })
-    .refine(
-        (value) => Math.abs(value.train_ratio + value.validation_ratio + value.test_ratio - 1) < 0.000001,
-        "Split ratios must sum to 1.",
-    );
-
-export function DatasetVersions({ datasetId }: { datasetId: string }) {
-    const versions = useQuery({
-        queryKey: queryKeys.crystal.datasetVersions(datasetId),
-        queryFn: ({ signal }) => crystalApi.listDatasetVersions(datasetId, signal),
-    });
-    const classes = useQuery({
-        queryKey: queryKeys.crystal.datasetClasses(datasetId),
-        queryFn: ({ signal }) => crystalApi.listDatasetClasses(datasetId, signal),
-    });
+function DatasetVersionRecord({
+    version,
+    canWrite,
+    selected,
+}: {
+    version: CrystalDatasetVersion;
+    canWrite: boolean;
+    selected: boolean;
+}) {
     return (
-        <>
-            <SectionCard title="Dataset classes">
-                <ResourceBoundary query={classes}>
-                    <ResourceList
-                        items={classes.data ?? []}
-                        render={(item) => (
-                            <p>
-                                {item.class_id}: {item.name}
-                            </p>
-                        )}
-                    />
-                    <OperationForm
-                        schema={z.object({
-                            class_id: z.coerce.number().int().min(0),
-                            name: z.string().trim().min(1).max(128),
-                        })}
-                        mutationFn={(input) => crystalApi.createDatasetClass(datasetId, input)}
-                        invalidate={[queryKeys.crystal.datasetClasses(datasetId)]}
-                        label="Add class"
-                    >
-                        <TextField name="class_id" label="Class ID" type="number" min={0} step={1} required />
-                        <TextField name="name" label="Class name" required maxLength={128} />
-                    </OperationForm>
-                </ResourceBoundary>
-            </SectionCard>
-            <DatasetImages datasetId={datasetId} />
-            <NativeDatasetImport datasetId={datasetId} />
-            <SectionCard title="Create dataset version">
+        <article className="space-y-4 rounded-sm border border-border p-4" aria-label={version.version}>
+            <Inline justify="between">
+                <h3 className="text-base font-medium">{version.version}</h3>
+                <DatasetStatus status={version.status} />
+            </Inline>
+            <Inline gap="lg">
+                <p>Training: {version.train_count}</p>
+                <p>Validation: {version.validation_count}</p>
+                <p>Test: {version.test_count}</p>
+            </Inline>
+            {version.validation_error ? (
+                <p role="alert" className="text-sm text-destructive">
+                    {version.validation_error}
+                </p>
+            ) : null}
+            <details open={selected || undefined} className="text-sm">
+                <summary className="cursor-pointer font-medium">Version details</summary>
+                <dl className="mt-3 space-y-3 break-all">
+                    <div>
+                        <dt className="text-muted-foreground">Version ID</dt>
+                        <dd>{version.id}</dd>
+                    </div>
+                    <div>
+                        <dt className="text-muted-foreground">Checksum</dt>
+                        <dd>{version.checksum}</dd>
+                    </div>
+                    <div>
+                        <dt className="text-muted-foreground">Created</dt>
+                        <dd>{new Date(version.created_at).toLocaleString()}</dd>
+                    </div>
+                </dl>
+            </details>
+            {version.status === "published" ? (
+                <p className="text-sm text-muted-foreground">
+                    Published and immutable. Use this version ID when creating a training job for a supported task.
+                </p>
+            ) : canWrite && version.status === "validated" ? (
                 <OperationForm
-                    schema={versionSchema}
-                    mutationFn={(input) => crystalApi.createDatasetVersion(datasetId, input)}
-                    invalidate={[queryKeys.crystal.datasetVersions(datasetId)]}
-                    label="Create dataset version"
+                    schema={z.object({})}
+                    mutationFn={() => crystalApi.publishDatasetVersion(version.id)}
+                    invalidate={[queryKeys.crystal.datasetVersions(version.dataset_id)]}
+                    label={`Publish dataset ${version.version}`}
                 >
-                    <TextField name="version" label="Dataset version" required maxLength={64} />
-                    <RecordSelect
-                        name="split_policy"
-                        label="Split policy"
-                        defaultValue="group_hash"
-                        options={[
-                            { id: "group_hash", name: "Split by production group" },
-                            { id: "preserve_source", name: "Preserve source assignments" },
-                        ]}
-                    />
-                    <TextField
-                        name="train_ratio"
-                        label="Training fraction"
-                        type="number"
-                        min={0.01}
-                        max={0.99}
-                        step={0.01}
-                        defaultValue="0.70"
-                        required
-                    />
-                    <TextField
-                        name="validation_ratio"
-                        label="Validation fraction"
-                        type="number"
-                        min={0.01}
-                        max={0.99}
-                        step={0.01}
-                        defaultValue="0.15"
-                        required
-                    />
-                    <TextField
-                        name="test_ratio"
-                        label="Test fraction"
-                        type="number"
-                        min={0.01}
-                        max={0.99}
-                        step={0.01}
-                        defaultValue="0.15"
-                        required
-                    />
                     <p className="text-sm text-muted-foreground">
-                        Fractions must total 1. Dataset versions snapshot images and labels with a reproducible split.
+                        Publish this validated snapshot to make it available for training. Published versions are
+                        immutable.
                     </p>
                 </OperationForm>
-            </SectionCard>
-            <SectionCard title="Dataset versions">
-                <ResourceBoundary query={versions}>
-                    <ResourceList
-                        items={versions.data ?? []}
-                        render={(version) => (
-                            <>
-                                <p>
-                                    {version.version} — {version.status}
-                                </p>
-                                <p className="text-sm">
-                                    Train {version.train_count}, validation {version.validation_count}, test{" "}
-                                    {version.test_count}
-                                </p>
-                                {version.validation_error ? <p role="alert">{version.validation_error}</p> : null}
-                                {version.status !== "published" && version.status !== "rejected" ? (
-                                    <OperationForm
-                                        schema={z.object({})}
-                                        mutationFn={() => crystalApi.publishDatasetVersion(version.id)}
-                                        invalidate={[queryKeys.crystal.datasetVersions(datasetId)]}
-                                        label={`Publish dataset ${version.version}`}
-                                    >
-                                        <p className="text-sm">Publish this immutable dataset snapshot.</p>
-                                    </OperationForm>
-                                ) : null}
-                            </>
+            ) : (
+                <p className="text-sm text-muted-foreground">This version has not been published.</p>
+            )}
+        </article>
+    );
+}
+
+export function DatasetVersions({
+    datasetId,
+    canWrite = true,
+    selectedVersionId = null,
+}: {
+    datasetId: string;
+    canWrite?: boolean;
+    selectedVersionId?: string | null;
+}) {
+    const versions = useDatasetVersions(datasetId);
+    const sorted = [...(versions.data ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const ordered = selectedVersionId
+        ? [
+              ...sorted.filter((item) => item.id === selectedVersionId),
+              ...sorted.filter((item) => item.id !== selectedVersionId),
+          ]
+        : sorted;
+    return (
+        <SectionCard
+            title="Versions"
+            description="Reproducible snapshots keep their own images, labels and split assignments."
+            action={
+                canWrite ? (
+                    <Inline>
+                        <DatasetActionDialog
+                            title="Import native dataset"
+                            description="Import a labeled source archive as a new immutable version."
+                            variant="outline"
+                        >
+                            {(close) => <NativeDatasetImport datasetId={datasetId} onSuccess={close} />}
+                        </DatasetActionDialog>
+                        <CreateDatasetVersion datasetId={datasetId} />
+                    </Inline>
+                ) : undefined
+            }
+        >
+            <ResourceBoundary query={versions}>
+                {ordered.length ? (
+                    <DatasetRecords items={ordered}>
+                        {(visible) => (
+                            <Stack gap="md">
+                                {visible.map((version) => (
+                                    <DatasetVersionRecord
+                                        key={version.id}
+                                        version={version}
+                                        canWrite={canWrite}
+                                        selected={selectedVersionId === version.id}
+                                    />
+                                ))}
+                            </Stack>
                         )}
-                    />
-                </ResourceBoundary>
-            </SectionCard>
-        </>
+                    </DatasetRecords>
+                ) : (
+                    <p className="text-sm text-muted-foreground">
+                        No versions yet. Create a version from editable data, or import a native dataset with existing
+                        labels.
+                    </p>
+                )}
+            </ResourceBoundary>
+        </SectionCard>
     );
 }

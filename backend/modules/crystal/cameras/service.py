@@ -1,6 +1,5 @@
 """Camera management and standalone-runtime control-plane use cases."""
 
-import asyncio
 import base64
 import binascii
 import contextlib
@@ -85,7 +84,6 @@ _PRIVATE_CACHE_CONTROL = "private, max-age=300"
 _MIN_JPEG_BYTES = 4
 _MAX_USB_DEVICE_INDEX = 255
 _MAX_RUNTIME_TOKEN_LENGTH = 256
-_LOCAL_PREVIEW_FALLBACK_DIR = Path(settings.STORAGE_LOCAL_ROOT) / "crystal-camera-previews"
 _CAMERA_COUNTER_METRICS = {
     "frames_acquired": "crystal_camera_frames_acquired_total",
     "frames_inferred": "crystal_camera_frames_inferred_total",
@@ -184,15 +182,6 @@ def _validate_storage_key(storage_key: str) -> None:
         raise ValueError("Invalid storage key.")
 
 
-def _local_path(storage_key: str) -> Path:
-    _validate_storage_key(storage_key)
-    root = _LOCAL_PREVIEW_FALLBACK_DIR.resolve()
-    target = (root / storage_key).resolve()
-    if root not in target.parents:
-        raise ValueError("Invalid storage key.")
-    return target
-
-
 async def _storage_put(
     storage: Any, storage_key: str, content: bytes, *, content_type: str
 ) -> None:
@@ -201,21 +190,12 @@ async def _storage_put(
     if putter is not None:
         await putter(storage_key, content, content_type=content_type)
         return
-    if getattr(storage, "is_configured", False):
-        await storage.upload_bytes(
-            object_key=storage_key,
-            body=content,
-            content_type=content_type,
-            cache_control=_PRIVATE_CACHE_CONTROL,
-        )
-        return
-    target = _local_path(storage_key)
-
-    def write() -> None:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(content)
-
-    await asyncio.to_thread(write)
+    await storage.upload_bytes(
+        object_key=storage_key,
+        body=content,
+        content_type=content_type,
+        cache_control=_PRIVATE_CACHE_CONTROL,
+    )
 
 
 async def _storage_get(storage: Any, storage_key: str) -> bytes:
@@ -223,12 +203,7 @@ async def _storage_get(storage: Any, storage_key: str) -> bytes:
     getter = getattr(storage, "get_bytes", None)
     if getter is not None:
         return await getter(storage_key)
-    if getattr(storage, "is_configured", False):
-        return await storage.download_bytes(storage_key)
-    target = _local_path(storage_key)
-    if not target.exists():
-        raise HTTPException(status_code=404, detail="Camera preview not found.")
-    return await asyncio.to_thread(target.read_bytes)
+    return await storage.download_bytes(storage_key)
 
 
 async def _storage_delete(storage: Any, storage_key: str | None) -> None:
@@ -241,14 +216,6 @@ async def _storage_delete(storage: Any, storage_key: str | None) -> None:
         )
         if deleter is not None:
             await deleter(storage_key)
-            return
-        if getattr(storage, "is_configured", False):
-            delete_or_raise = getattr(storage, "delete_object_or_raise", None)
-            if delete_or_raise is not None:
-                await delete_or_raise(storage_key)
-            return
-        with contextlib.suppress(FileNotFoundError):
-            await asyncio.to_thread(_local_path(storage_key).unlink)
 
 
 def _camera_status_from_runtime(value: str | None) -> str:

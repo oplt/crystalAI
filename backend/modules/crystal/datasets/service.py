@@ -9,7 +9,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.audit import AuditRepository
-from backend.core.config import settings
 from backend.core.storage import ObjectStorage
 from backend.modules.crystal.datasets.models import (
     CrystalDataset,
@@ -26,20 +25,21 @@ ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 
 
 async def _put(storage_key: str, content: bytes, content_type: str) -> None:
-    storage = ObjectStorage()
-    if storage.is_configured:
-        await storage.upload_bytes(object_key=storage_key, body=content, content_type=content_type)
-        return
     if (
-        storage_key.startswith("/")
+        not storage_key
+        or storage_key.startswith("/")
         or "\\" in storage_key
         or "\x00" in storage_key
         or any(part in {"", ".", ".."} for part in storage_key.split("/"))
     ):
         raise ValueError("Invalid dataset storage key.")
-    target = Path(settings.STORAGE_LOCAL_ROOT) / storage_key
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(content)
+    storage = ObjectStorage()
+    await storage.upload_bytes(
+        object_key=storage_key,
+        body=content,
+        content_type=content_type,
+        cache_control="private, max-age=3600",
+    )
 
 
 async def list_datasets(db: AsyncSession, *, user_id: str) -> list[CrystalDataset]:

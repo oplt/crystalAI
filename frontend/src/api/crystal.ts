@@ -177,12 +177,10 @@ export interface CrystalTrainingJobImportInput {
     jobId: string;
     file: File;
     datasetChecksum: string;
-    evaluation: {
-        map50: number;
-        map50_95: number;
-        precision: number;
-        recall: number;
-    };
+    evaluation: { precision: number; recall: number } & (
+        { map50: number; map50_95: number } | { f1: number; accuracy: number }
+    );
+    metadata?: object;
     modelName?: string;
     version?: string;
 }
@@ -293,7 +291,7 @@ export const crystalApi = {
         datasetId: string,
         input: {
             file: File;
-            source_format: "mvtec" | "mot";
+            source_format: "mvtec" | "visa" | "mot" | "coco" | "yolo";
             version: string;
             license_metadata: string;
         },
@@ -338,6 +336,7 @@ export const crystalApi = {
         body.append("file", input.file);
         body.append("dataset_checksum", input.datasetChecksum);
         body.append("evaluation", JSON.stringify(input.evaluation));
+        if (input.metadata) body.append("metadata", JSON.stringify(input.metadata));
         if (input.modelName) body.append("model_name", input.modelName);
         if (input.version) body.append("version", input.version);
         return apiFetch<CrystalTrainingJob>(`/crystal/training/jobs/${encodeURIComponent(input.jobId)}/import`, {
@@ -411,6 +410,10 @@ export const crystalApi = {
         apiFetch<CrystalModelDetail>(`/crystal/models/${encodeURIComponent(modelId)}`, {
             signal,
             cache: "no-store",
+        }),
+    deleteModel: (modelId: string) =>
+        apiFetch<void>(`/crystal/models/${encodeURIComponent(modelId)}`, {
+            method: "DELETE",
         }),
     uploadModelVersion: (modelId: string, formData: FormData) =>
         apiFetch<CrystalModelVersion>(`/crystal/models/${encodeURIComponent(modelId)}/versions`, {

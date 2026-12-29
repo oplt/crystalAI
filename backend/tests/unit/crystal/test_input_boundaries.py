@@ -72,19 +72,37 @@ async def test_model_version_rejects_path_traversal(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_model_local_storage_rejects_traversal(monkeypatch, tmp_path) -> None:
-    root = tmp_path / "artifacts"
-    monkeypatch.setattr(service, "_LOCAL_FALLBACK_DIR", root)
+async def test_model_storage_rejects_traversal_before_s3_upload(monkeypatch) -> None:
+    upload = AsyncMock()
     monkeypatch.setattr(
         service,
         "ObjectStorage",
-        lambda: SimpleNamespace(is_configured=False),
+        lambda: SimpleNamespace(upload_bytes=upload),
     )
 
     with pytest.raises(ValueError, match="storage key"):
         await service._store_artifact("../escape.bin", b"bad")
 
-    assert not (tmp_path / "escape.bin").exists()
+    upload.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_model_artifact_save_uses_s3_instead_of_local_fallback(monkeypatch) -> None:
+    upload = AsyncMock()
+    monkeypatch.setattr(
+        service,
+        "ObjectStorage",
+        lambda: SimpleNamespace(is_configured=False, upload_bytes=upload),
+    )
+
+    await service._store_artifact("crystal/models/model.onnx", b"model")
+
+    upload.assert_awaited_once_with(
+        object_key="crystal/models/model.onnx",
+        body=b"model",
+        content_type="application/octet-stream",
+        cache_control="private, max-age=3600",
+    )
 
 
 @pytest.mark.asyncio

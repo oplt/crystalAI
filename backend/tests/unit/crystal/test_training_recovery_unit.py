@@ -78,8 +78,7 @@ async def test_dispatch_forwards_attempt_and_fences_ack(monkeypatch):
     failed.assert_not_awaited()
 
 
-def test_export_keys_are_attempt_scoped(monkeypatch, tmp_path):
-    monkeypatch.setattr(providers.settings, "STORAGE_LOCAL_ROOT", str(tmp_path))
+def test_export_keys_are_attempt_scoped(tmp_path):
     output_dir = tmp_path / "output"
     output_dir.mkdir()
     first_artifact = output_dir / "first.onnx"
@@ -87,7 +86,13 @@ def test_export_keys_are_attempt_scoped(monkeypatch, tmp_path):
     first_artifact.write_bytes(b"first")
     second_artifact.write_bytes(b"second")
     dataset = SimpleNamespace(checksum="a" * 64)
-    storage = SimpleNamespace(is_configured=False)
+    uploads = {}
+
+    def upload_bytes_sync(*, object_key, body, content_type):
+        assert content_type == "application/octet-stream"
+        uploads[object_key] = body
+
+    storage = SimpleNamespace(upload_bytes_sync=upload_bytes_sync)
 
     def payload(path):
         return {
@@ -123,5 +128,5 @@ def test_export_keys_are_attempt_scoped(monkeypatch, tmp_path):
     assert first.export_storage_key.endswith("/attempt-2/model.onnx")
     assert second.export_storage_key.endswith("/attempt-3/model.onnx")
     assert first.export_storage_key != second.export_storage_key
-    assert (tmp_path / first.export_storage_key).read_bytes() == b"first"
-    assert (tmp_path / second.export_storage_key).read_bytes() == b"second"
+    assert uploads[first.export_storage_key] == b"first"
+    assert uploads[second.export_storage_key] == b"second"

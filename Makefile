@@ -156,7 +156,7 @@ dev-full: _dev-prereqs ## Restart with Celery workers, Beat and observability
 _dev-service:
 	$(COMPOSE) up -d --wait --wait-timeout 90 postgres redis
 	@"$(PYTHON)" -c 'from backend.core.config import settings; from redis import Redis; r=Redis.from_url(str(settings.REDIS_URL),socket_connect_timeout=5); assert r.ping(); r.close()'
-	@if "$(PYTHON)" -c 'import sys; from urllib.parse import urlsplit; from backend.core.config import settings; u=urlsplit(settings.STORAGE_ENDPOINT_URL); sys.exit(0 if settings.STORAGE_PROVIDER == "s3" and settings.STORAGE_REQUIRED and settings.STORAGE_BUCKET and u.hostname in {"127.0.0.1", "localhost", "::1"} and u.port == int(sys.argv[1]) else 1)' "$(MINIO_API_PORT)"; then \
+	@if "$(PYTHON)" -c 'import sys; from urllib.parse import urlsplit; from backend.core.config import settings; u=urlsplit(settings.STORAGE_ENDPOINT_URL); sys.exit(0 if settings.STORAGE_REQUIRED and settings.STORAGE_BUCKET and u.hostname in {"127.0.0.1", "localhost", "::1"} and u.port == int(sys.argv[1]) else 1)' "$(MINIO_API_PORT)"; then \
 	  $(COMPOSE) --profile storage up -d --wait minio; \
 	fi
 	@case "$(DEV_STACK_MODE)" in \

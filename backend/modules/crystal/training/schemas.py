@@ -1,12 +1,25 @@
 import math
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-APPROVED_BASE_MODELS = frozenset(
-    {"yolo11n.pt", "yolo11s.pt", "yolo11m.pt", "yolo11l.pt", "yolo11x.pt"}
-)
+DetectionBaseModel = Literal[
+    "yolo11n.pt",
+    "yolo11s.pt",
+    "yolo11m.pt",
+    "yolo11l.pt",
+    "yolo11x.pt",
+    "yolo26n.pt",
+    "yolo26s.pt",
+    "yolo26m.pt",
+    "yolo26l.pt",
+    "yolo26x.pt",
+]
+AnomalyBaseModel = Literal["crystal_conv_autoencoder", "efficientad", "patchcore"]
+ANOMALY_BASE_MODELS = frozenset(get_args(AnomalyBaseModel))
+TrainingBaseModel = DetectionBaseModel | AnomalyBaseModel
+APPROVED_BASE_MODELS = frozenset(get_args(DetectionBaseModel)) | ANOMALY_BASE_MODELS
 APPROVED_DEVICES = frozenset({"cpu", "cuda:0", "cuda:1", "cuda:2", "cuda:3"})
 
 
@@ -17,8 +30,10 @@ class TrainingQualityGates(BaseModel):
     map50_95: float | None = Field(default=None, ge=0.0, le=1.0)
     precision: float | None = Field(default=None, ge=0.0, le=1.0)
     recall: float | None = Field(default=None, ge=0.0, le=1.0)
+    f1: float | None = Field(default=None, ge=0.0, le=1.0)
+    accuracy: float | None = Field(default=None, ge=0.0, le=1.0)
 
-    @field_validator("map50", "map50_95", "precision", "recall")
+    @field_validator("map50", "map50_95", "precision", "recall", "f1", "accuracy")
     @classmethod
     def finite_gate(cls, value: float | None) -> float | None:
         if value is not None and not math.isfinite(value):
@@ -28,7 +43,15 @@ class TrainingQualityGates(BaseModel):
     @model_validator(mode="after")
     def at_least_one_gate(self) -> "TrainingQualityGates":
         if not any(
-            value is not None for value in (self.map50, self.map50_95, self.precision, self.recall)
+            value is not None
+            for value in (
+                self.map50,
+                self.map50_95,
+                self.precision,
+                self.recall,
+                self.f1,
+                self.accuracy,
+            )
         ):
             raise ValueError("Quality gates require at least one metric threshold.")
         return self
@@ -37,16 +60,7 @@ class TrainingQualityGates(BaseModel):
 class TrainingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    base_model: (
-        Literal[
-            "yolo11n.pt",
-            "yolo11s.pt",
-            "yolo11m.pt",
-            "yolo11l.pt",
-            "yolo11x.pt",
-        ]
-        | None
-    ) = None
+    base_model: TrainingBaseModel | None = None
     device: str | None = None
     quality_gates: TrainingQualityGates | None = None
 
@@ -68,7 +82,7 @@ class ValidatedTrainingConfig(BaseModel):
     image_size: int = Field(ge=32, le=4096)
     learning_rate: float = Field(gt=0.0, le=1.0, allow_inf_nan=False)
     seed: int = Field(ge=0, le=2**31 - 1)
-    base_model: Literal["yolo11n.pt", "yolo11s.pt", "yolo11m.pt", "yolo11l.pt", "yolo11x.pt"]
+    base_model: TrainingBaseModel
     device: Literal["cpu", "cuda:0", "cuda:1", "cuda:2", "cuda:3"]
     quality_gates: TrainingQualityGates | None = None
 
@@ -94,11 +108,19 @@ class HeldOutEvaluation(BaseModel):
         return value
 
 
+class AnomalyEvaluation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    precision: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
+    recall: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
+    f1: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
+    accuracy: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
+
+
 class ExternalTrainingImport(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     dataset_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
-    evaluation: HeldOutEvaluation
+    evaluation: HeldOutEvaluation | AnomalyEvaluation
     model_name: str | None = Field(default=None, min_length=1, max_length=128)
     model_id: str | None = Field(default=None, min_length=1, max_length=36)
     version: str | None = Field(default=None, min_length=1, max_length=64)
@@ -115,13 +137,7 @@ class TrainingJobCreate(BaseModel):
     learning_rate: float = Field(default=0.001, gt=0.0, le=1.0)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
     config: TrainingConfig = Field(default_factory=TrainingConfig)
-    base_model: Literal[
-        "yolo11n.pt",
-        "yolo11s.pt",
-        "yolo11m.pt",
-        "yolo11l.pt",
-        "yolo11x.pt",
-    ] = "yolo11n.pt"
+    base_model: TrainingBaseModel = "yolo11n.pt"
     device: str = "cpu"
     quality_gates: TrainingQualityGates | None = None
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
@@ -259,7 +275,9 @@ def normalize_training_config(  # noqa: PLR0913
                 raise ValueError("Nested training config cannot override top-level limits: " + key)
             if raw[key] != validated_values[key]:
                 raise ValueError("Nested training config cannot override top-level limits: " + key)
-    nested = TrainingConfig.model_validate(raw)
+    nested = TrainingConfig.model_validate(
+        {key: value for key, value in raw.items() if key not in controlled}
+    )
     gates = (
         quality_gates
         if isinstance(quality_gates, TrainingQualityGates)

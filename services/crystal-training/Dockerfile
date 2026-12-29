@@ -21,6 +21,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 FROM trainer-builder AS trainer-weights
 ARG PREINSTALL_WEIGHTS="yolo11n.pt"
 ENV CRYSTAL_TRAINING_WEIGHTS_DIR=/opt/crystal-training/weights \
+    XDG_CACHE_HOME=/opt/crystal-training/cache \
+    HF_HOME=/opt/crystal-training/cache/huggingface \
+    TORCH_HOME=/opt/crystal-training/cache/torch \
     ULTRALYTICS_CONFIG_DIR=/tmp/ultralytics
 RUN mkdir -p "${CRYSTAL_TRAINING_WEIGHTS_DIR}" "${ULTRALYTICS_CONFIG_DIR}" \
     && /opt/crystal-training/.venv/bin/python -c "\
@@ -33,6 +36,8 @@ assert approved, 'PREINSTALL_WEIGHTS must list at least one approved base weight
 missing = [w for w in approved if not (target / w).is_file() or (target / w).stat().st_size == 0]; \
 assert not missing, f'Missing preinstalled weights: {missing}'" \
     && chmod -R a+rX "${CRYSTAL_TRAINING_WEIGHTS_DIR}"
+RUN /opt/crystal-training/.venv/bin/python -c "from anomalib.models import EfficientAd, Patchcore; from pathlib import Path; Patchcore(); EfficientAd().prepare_pretrained_model(); Path('/opt/crystal-training/cache/anomalib-models-ready').touch()" \
+    && chmod -R a+rX /opt/crystal-training/cache
 
 # ---------------------------------------------------------------------------
 # Stage 3: Standalone trainer image (useful for isolated batch execution or
@@ -44,6 +49,9 @@ ENV PYTHONUNBUFFERED=1 \
     PATH="/opt/crystal-training/.venv/bin:$PATH" \
     CRYSTAL_TRAINING_PYTHON=/opt/crystal-training/.venv/bin/python \
     CRYSTAL_TRAINING_WEIGHTS_DIR=/opt/crystal-training/weights \
+    XDG_CACHE_HOME=/opt/crystal-training/cache \
+    HF_HOME=/opt/crystal-training/cache/huggingface \
+    TORCH_HOME=/opt/crystal-training/cache/torch \
     YOLO_OFFLINE=true \
     ULTRALYTICS_OFFLINE=true \
     ULTRALYTICS_AUTOUPDATE=false \
@@ -56,6 +64,7 @@ RUN apt-get update \
     && useradd --uid 10001 --gid 10001 --create-home crystalai
 COPY --from=trainer-builder /opt/crystal-training/.venv /opt/crystal-training/.venv
 COPY --from=trainer-weights /opt/crystal-training/weights /opt/crystal-training/weights
+COPY --from=trainer-weights /opt/crystal-training/cache /opt/crystal-training/cache
 USER 10001:10001
 WORKDIR /opt/crystal-training
 ENTRYPOINT ["/opt/crystal-training/.venv/bin/python"]
@@ -89,6 +98,9 @@ ENV PYTHONPATH=/app \
     LOG_FORMAT=json \
     CRYSTAL_TRAINING_PYTHON=/opt/crystal-training/.venv/bin/python \
     CRYSTAL_TRAINING_WEIGHTS_DIR=/opt/crystal-training/weights \
+    XDG_CACHE_HOME=/opt/crystal-training/cache \
+    HF_HOME=/opt/crystal-training/cache/huggingface \
+    TORCH_HOME=/opt/crystal-training/cache/torch \
     YOLO_OFFLINE=true \
     ULTRALYTICS_OFFLINE=true \
     ULTRALYTICS_AUTOUPDATE=false \
@@ -100,7 +112,10 @@ RUN apt-get update \
 COPY --from=backend-builder /app/backend/.venv /app/backend/.venv
 COPY --from=trainer-builder /opt/crystal-training/.venv /opt/crystal-training/.venv
 COPY --from=trainer-weights /opt/crystal-training/weights /opt/crystal-training/weights
+COPY --from=trainer-weights /opt/crystal-training/cache /opt/crystal-training/cache
 COPY backend /app/backend
+COPY services/crystal-training/exporters /app/services/crystal-training/exporters
+COPY services/crystal-training/scripts /app/services/crystal-training/scripts
 RUN groupadd --gid 10001 crystalai \
     && useradd --uid 10001 --gid 10001 --create-home crystalai \
     && chown 10001:10001 /app

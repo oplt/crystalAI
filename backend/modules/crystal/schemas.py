@@ -26,7 +26,9 @@ class TrainingProviderCapabilityResponse(BaseModel):
     enabled: bool
     ready: bool
     reason: str
-    supported_tasks: list[Literal["object_detection"]]
+    supported_tasks: list[Literal["object_detection", "anomaly"]]
+    base_models: list[str] = Field(default_factory=list)
+    devices: list[str] = Field(default_factory=list)
 
 
 class CrystalModuleResponse(BaseModel):

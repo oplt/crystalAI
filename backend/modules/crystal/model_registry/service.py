@@ -5,13 +5,13 @@ import contextlib
 import hashlib
 import re
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from uuid import uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.core.audit import AuditRepository
 from backend.core.config import settings
 from backend.core.storage import ObjectStorage
 from backend.modules.crystal.model_registry import repository
@@ -32,7 +32,6 @@ from backend.modules.crystal.model_registry.validation import (
 )
 from backend.modules.crystal.permissions import authorize_crystal_operator
 
-_LOCAL_FALLBACK_DIR = Path(settings.STORAGE_LOCAL_ROOT) / "crystal-model-artifacts"
 _SAFE_STORAGE_COMPONENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
@@ -57,54 +56,27 @@ def _validate_storage_key(storage_key: str) -> None:
         raise ValueError("Invalid storage key.")
 
 
-def _local_artifact_path(storage_key: str) -> Path:
-    _validate_storage_key(storage_key)
-    root = _LOCAL_FALLBACK_DIR.resolve()
-    target = (root / storage_key).resolve()
-    if root not in target.parents:
-        raise ValueError("Invalid storage key.")
-    return target
-
-
 async def _store_artifact(storage_key: str, content: bytes) -> None:
     _validate_storage_key(storage_key)
     storage = ObjectStorage()
-    if storage.is_configured:
-        await storage.upload_bytes(
-            object_key=storage_key,
-            body=content,
-            content_type="application/octet-stream",
-            cache_control="private, max-age=3600",
-        )
-        return
-    target = _local_artifact_path(storage_key)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(content)
+    await storage.upload_bytes(
+        object_key=storage_key,
+        body=content,
+        content_type="application/octet-stream",
+        cache_control="private, max-age=3600",
+    )
 
 
 async def _delete_artifact(storage_key: str) -> None:
     _validate_storage_key(storage_key)
     storage = ObjectStorage()
-    if storage.is_configured:
-        await storage.delete_object(storage_key)
-        return
-    target = _local_artifact_path(storage_key)
-    with contextlib.suppress(FileNotFoundError):
-        target.unlink()
+    await storage.delete_object(storage_key)
 
 
 async def _load_artifact(storage_key: str) -> bytes:
     _validate_storage_key(storage_key)
     storage = ObjectStorage()
-    if storage.is_configured:
-        return await storage.download_bytes(storage_key)
-    target = _local_artifact_path(storage_key)
-    try:
-        return await asyncio.to_thread(target.read_bytes)
-    except FileNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Model artifact not found in storage."
-        ) from exc
+    return await storage.download_bytes(storage_key)
 
 
 async def load_model_artifact(storage_key: str) -> bytes:
@@ -157,6 +129,25 @@ async def get_model(
     if model is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found.")
     return model
+
+
+async def delete_model(db: AsyncSession, *, user_id: str, model_id: str) -> None:
+    await authorize_crystal_operator(db, user_id, editor=True)
+    model = await repository.get_model(db, model_id)
+    if model is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found.")
+    # Delete artifacts from storage (best-effort; DB deletion should still proceed)
+    for version in model.versions:
+        with contextlib.suppress(Exception):
+            await _delete_artifact(version.storage_key)
+    await repository.delete_model(db, model)
+    await AuditRepository(db).log(
+        "crystal.model.deleted",
+        user_id=user_id,
+        resource_type="crystal_model",
+        resource_id=model.id,
+    )
+    await db.commit()
 
 
 async def upload_model_version(  # noqa: PLR0913

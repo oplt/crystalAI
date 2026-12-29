@@ -1,7 +1,6 @@
 import asyncio
 import hashlib
 import json
-import math
 import re
 from datetime import UTC, datetime
 from inspect import isawaitable
@@ -33,10 +32,52 @@ from backend.modules.crystal.training.models import (
 )
 from backend.modules.crystal.training.providers import get_training_provider
 from backend.modules.crystal.training.schemas import (
+    ANOMALY_BASE_MODELS,
+    AnomalyEvaluation,
+    HeldOutEvaluation,
     TrainingExecutionLimits,
     ValidatedTrainingConfig,
     normalize_training_config,
 )
+
+_MAX_ANOMALY_IMAGE_SIZE = 1024
+_ANOMALY_LEARNING_RATE = 0.001
+
+
+def training_inference_metadata(
+    job: Any, metadata: dict | None, *, manifest: dict | None = None
+) -> dict:
+    manifest = manifest if manifest is not None else job.dataset_snapshot_json
+    size = job.config_json.get("image_size", 640)
+    if manifest.get("task_type", "detection") != "anomaly":
+        return parse_model_inference_metadata(
+            {
+                "task": "object_detection",
+                "input_width": size,
+                "input_height": size,
+                "class_names": [
+                    item["name"]
+                    for item in sorted(manifest.get("classes", []), key=lambda item: item["id"])
+                ],
+                "output_format": "nms_free"
+                if job.config_json.get("base_model", "").startswith("yolo26")
+                else "yolo_v8",
+            }
+        )
+    try:
+        parsed = parse_model_inference_metadata(metadata or {})
+        calibration = (parsed.get("signature") or {}).get("calibration") or {}
+        if (
+            parsed.get("task") != "anomaly"
+            or calibration.get("calibration_dataset_checksum") != job.dataset_checksum
+            or calibration.get("calibration_dataset_version_id") != job.dataset_version_id
+            or calibration.get("preprocessing", {}).get("input_width") != size
+            or calibration.get("preprocessing", {}).get("input_height") != size
+        ):
+            raise ValueError("Anomaly calibration must match the job dataset and image size.")
+        return parsed
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 async def list_jobs(db: AsyncSession, *, user_id: str) -> list[CrystalTrainingJob]:
@@ -63,6 +104,7 @@ async def _complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
     dataset_checksum: str,
     evaluation: dict[str, Any],
     staged_artifacts: list[str],
+    metadata_json: dict[str, Any] | None = None,
     model_name: str | None = None,
     model_id: str | None = None,
     version: str | None = None,
@@ -99,20 +141,17 @@ async def _complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
             detail="Dataset checksum must be 64 hexadecimal characters.",
         )
 
-    required = ("map50", "map50_95", "precision", "recall")
-    if not isinstance(evaluation, dict) or any(
-        key not in evaluation
-        or isinstance(evaluation[key], bool)
-        or not isinstance(evaluation[key], (int, float))
-        or not math.isfinite(float(evaluation[key]))
-        or not 0.0 <= float(evaluation[key]) <= 1.0
-        for key in required
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail="Held-out evaluation is incomplete or contains nonfinite metrics.",
+    task = "anomaly" if validated_config.base_model in ANOMALY_BASE_MODELS else "detection"
+    try:
+        measured = (
+            (AnomalyEvaluation if task == "anomaly" else HeldOutEvaluation)
+            .model_validate(evaluation)
+            .model_dump()
         )
-    measured = {key: float(evaluation[key]) for key in required}
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail="Held-out evaluation is invalid for this task."
+        ) from exc
     quality_gates = (
         validated_config.quality_gates.model_dump(exclude_none=True)
         if validated_config.quality_gates
@@ -148,17 +187,26 @@ async def _complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    if dataset_version.manifest_json.get("task_type", "detection") != task:
+        raise HTTPException(status_code=409, detail="Training task does not match the dataset.")
+    inference_metadata = training_inference_metadata(
+        job, metadata_json, manifest=dataset_version.manifest_json
+    )
     target_model_id = model_id or job.model_id
     if target_model_id is not None:
         model = await registry_repository.get_model(db, target_model_id)
         if model is None:
             raise HTTPException(status_code=404, detail="Model not found.")
+        if model.task_type != inference_metadata["task"]:
+            raise HTTPException(
+                status_code=422, detail="Target model task does not match the dataset."
+            )
     else:
         model = await registry_service.create_model(
             db,
             user_id=user_id,
             name=model_name or f"{job.name}-external",
-            task_type="object_detection",
+            task_type=inference_metadata["task"],
             description="Registered from a measured external training import.",
             license=None,
             commit=False,
@@ -172,10 +220,6 @@ async def _complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
         "dependency_versions": job.dependency_versions_json or {},
         "held_out_evaluation": measured,
     }
-    classes = sorted(
-        dataset_version.manifest_json.get("classes", []),
-        key=lambda entry: entry["id"],
-    )
     try:
         ready = await registry_service.upload_model_version(
             db,
@@ -185,12 +229,7 @@ async def _complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
             model_format="onnx",
             filename=filename,
             content=content,
-            metadata_json={
-                "task": "object_detection",
-                "input_width": job.config_json.get("image_size", 640),
-                "input_height": job.config_json.get("image_size", 640),
-                "class_names": [item["name"] for item in classes],
-            },
+            metadata_json=inference_metadata,
             provenance_json=provenance,
             commit=False,
         )
@@ -282,13 +321,10 @@ async def _published_training_dataset(
         raise HTTPException(
             status_code=409, detail="Training requires a published immutable dataset version."
         )
-    if dataset_version.manifest_json.get("task_type", "detection") != "detection":
+    if dataset_version.manifest_json.get("task_type", "detection") not in {"detection", "anomaly"}:
         raise HTTPException(
             status_code=409,
-            detail=(
-                "Training jobs currently support detection only. Use the explicit anomaly exporter "
-                "and registry upload until task-specific job import is available."
-            ),
+            detail=("Training jobs support detection and anomaly datasets."),
         )
     try:
         validate_training_snapshot(dataset_version.manifest_json, dataset_version.checksum)
@@ -309,6 +345,60 @@ def _require_provider_ready(provider: str) -> None:
     capability = training_provider_capabilities()[provider]
     if not capability.enabled or not capability.ready:
         raise HTTPException(status_code=503, detail=capability.reason)
+
+
+async def _validate_training_choices(
+    db: AsyncSession, manifest: dict, config: dict, provider: str, model_id: str | None
+) -> None:
+    task = manifest.get("task_type", "detection")
+    anomaly = config["base_model"] in ANOMALY_BASE_MODELS
+    if (task == "anomaly") != anomaly:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Choose an anomaly model for anomaly datasets "
+                "and a YOLO checkpoint for detection datasets."
+            ),
+        )
+    if anomaly and (
+        config["device"] != "cpu"
+        or config["image_size"] > _MAX_ANOMALY_IMAGE_SIZE
+        or config["learning_rate"] != _ANOMALY_LEARNING_RATE
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Anomaly training uses CPU, full batches, learning rate 0.001 "
+                "and image sizes up to 1024; use 64 for MVTec."
+            ),
+        )
+    gates = config.get("quality_gates") or {}
+    required_metrics = (
+        {"precision", "recall", "f1", "accuracy"}
+        if anomaly
+        else {"map50", "map50_95", "precision", "recall"}
+    )
+    if set(gates) - required_metrics:
+        raise HTTPException(status_code=422, detail="Quality gates do not match the dataset task.")
+    if provider == "local":
+        from backend.modules.crystal.training.readiness import ready_training_workers  # noqa: PLC0415
+
+        if not any(
+            config["base_model"] in w["base_models"] and config["device"] in w["devices"]
+            for w in ready_training_workers()
+        ):
+            raise HTTPException(
+                status_code=503, detail="No ready worker has the requested base model and device."
+            )
+    if model_id:
+        target = await registry_repository.get_model(db, model_id)
+        expected_task = "anomaly" if anomaly else "object_detection"
+        if target is None:
+            raise HTTPException(status_code=404, detail="Target model not found.")
+        if target.task_type != expected_task:
+            raise HTTPException(
+                status_code=422, detail="Target model task does not match the dataset."
+            )
 
 
 async def create_job(  # noqa: PLR0913
@@ -355,6 +445,9 @@ async def create_job(  # noqa: PLR0913
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     dataset_version = await _published_training_dataset(db, dataset_version_id, max_items)
+    await _validate_training_choices(
+        db, dataset_version.manifest_json, normalized_config, provider, model_id
+    )
 
     payload = {
         "dataset_version_id": dataset_version_id,
@@ -499,12 +592,15 @@ async def _register_trained_model(
     """Register a model without committing beyond the attempt fence."""
     if not await _attempt_active(db, attempt):
         raise _StaleTrainingAttempt
+    inference_metadata = training_inference_metadata(
+        claimed, result.portable_export.get("metadata"), manifest=dataset_version.manifest_json
+    )
     model = await registry_repository.get_model(db, claimed.model_id) if claimed.model_id else None
     if model is None:
         model = await registry_repository.create_model(
             db,
             name=f"{claimed.name}-trained",
-            task_type="object_detection",
+            task_type=inference_metadata["task"],
             description="Registered from a measured held-out training evaluation.",
             created_by_id=claimed.created_by_id,
         )
@@ -517,20 +613,7 @@ async def _register_trained_model(
         model_format="onnx",
         storage_key=result.export_storage_key,
         checksum=result.export_checksum,
-        metadata_json=parse_model_inference_metadata(
-            {
-                "task": "object_detection",
-                "input_width": claimed.config_json.get("image_size", 640),
-                "input_height": claimed.config_json.get("image_size", 640),
-                "class_names": [
-                    item["name"]
-                    for item in sorted(
-                        dataset_version.manifest_json.get("classes", []),
-                        key=lambda entry: entry["id"],
-                    )
-                ],
-            }
-        ),
+        metadata_json=inference_metadata,
         provenance_json=parse_training_provenance(
             {
                 "job_id": claimed.id,
@@ -572,16 +655,15 @@ async def _complete_local_training(
         return
 
     test_metrics = result.metrics.get("test", {})
-    required = ("map50", "map50_95", "precision", "recall")
-    if not isinstance(test_metrics, dict) or any(
-        key not in test_metrics
-        or not isinstance(test_metrics[key], (int, float))
-        or not math.isfinite(float(test_metrics[key]))
-        or not 0.0 <= float(test_metrics[key]) <= 1.0
-        for key in required
-    ):
-        raise RuntimeError("Held-out test metrics are incomplete or nonfinite.")
-    test_metrics = {key: float(test_metrics[key]) for key in required}
+    evaluation_schema = (
+        AnomalyEvaluation
+        if dataset_version.manifest_json.get("task_type") == "anomaly"
+        else HeldOutEvaluation
+    )
+    try:
+        test_metrics = evaluation_schema.model_validate(test_metrics).model_dump()
+    except ValueError as exc:
+        raise RuntimeError("Held-out test metrics are invalid for this task.") from exc
     quality_gates = claimed.config_json.get("quality_gates")
     if quality_gates:
         for key, threshold in quality_gates.items():

@@ -29,8 +29,8 @@ class AnomalyCalibrationMetadata(BaseModel):
     schema_version: Literal[1] = 1
     method: Literal["normal_quantile_minmax"]
     raw_score_direction: Literal["higher_is_anomalous"]
-    raw_low: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
-    raw_high: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
+    raw_low: float = Field(strict=True, allow_inf_nan=False)
+    raw_high: float = Field(strict=True, allow_inf_nan=False)
     threshold_normalized: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
     threshold_selection_method: Literal["normal_only_upper_quantile"]
     target_false_positive_rate: float = Field(gt=0, lt=1, strict=True, allow_inf_nan=False)
@@ -38,9 +38,11 @@ class AnomalyCalibrationMetadata(BaseModel):
     calibration_dataset_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
     split: Literal["validation", "calibration"]
     sample_count: int = Field(ge=2, strict=True)
-    aggregation: Literal["mean_squared_reconstruction_error"]
+    aggregation: Literal[
+        "mean_squared_reconstruction_error", "patch_feature_distance", "student_teacher_discrepancy"
+    ]
     preprocessing: AnomalyPreprocessing
-    model_family: Literal["crystal_conv_autoencoder"]
+    model_family: Literal["crystal_conv_autoencoder", "patchcore", "efficientad"]
     model_version: Literal["1"]
     dependency_versions: dict[str, str]
     source_checkpoint_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -52,6 +54,18 @@ class AnomalyCalibrationMetadata(BaseModel):
     def validate_range(self):
         if not math.isfinite(self.raw_high - self.raw_low) or self.raw_high <= self.raw_low:
             raise ValueError("Calibration range must be nondegenerate.")
+        if (
+            self.model_family == "crystal_conv_autoencoder"
+            and not 0 <= self.raw_low < self.raw_high <= 1
+        ):
+            raise ValueError("Autoencoder calibration scores must lie in [0, 1].")
+        expected = {
+            "crystal_conv_autoencoder": "mean_squared_reconstruction_error",
+            "patchcore": "patch_feature_distance",
+            "efficientad": "student_teacher_discrepancy",
+        }
+        if self.aggregation != expected[self.model_family]:
+            raise ValueError("Calibration aggregation does not match model family.")
         return self
 
     def validate_signature(

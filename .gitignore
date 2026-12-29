@@ -412,4 +412,11 @@ test-results/
 # Local AI models
 /backend/models/*
 !/backend/models/.gitkeep
-.vercel
+.vercel/
+.crystal-data/
+.benchmarks/
+.github/
+.venv-vision/
+.venv-anomalib/
+runs/
+results/

@@ -23,11 +23,16 @@ from backend.modules.crystal.datasets.importers import (
     import_anomaly_folder_dataset,
     import_detection_mot_dataset,
 )
+from backend.modules.crystal.datasets.importers.detection_native import (
+    import_coco_dataset,
+    import_yolo_dataset,
+)
+from backend.modules.crystal.datasets.importers.visa import import_visa_dataset
 from backend.modules.crystal.datasets.models import CrystalDatasetVersion, DatasetVersionStatus
 from backend.modules.crystal.permissions import authorize_crystal_operator
 from backend.modules.crystal.training.dataset_validation import validate_training_snapshot
 
-NativeFormat = Literal["mvtec", "mot"]
+NativeFormat = Literal["mvtec", "visa", "mot", "coco", "yolo"]
 
 
 def parse_archive(content: bytes, root: Path, source_format: NativeFormat, license_metadata: dict):
@@ -43,6 +48,12 @@ def parse_archive(content: bytes, root: Path, source_format: NativeFormat, licen
         return import_detection_mot_dataset(
             root, source_name="uploaded-mot", license_metadata=license_metadata
         )
+    if source_format == "visa":
+        return import_visa_dataset(root, license_metadata=license_metadata)
+    if source_format == "coco":
+        return import_coco_dataset(root, license_metadata=license_metadata)
+    if source_format == "yolo":
+        return import_yolo_dataset(root, license_metadata=license_metadata)
     raise ValueError("Unsupported native import format.")
 
 
@@ -77,10 +88,7 @@ async def _store_manifest_files(root: Path, manifest: dict, prefix: str, staged:
 async def _remove_staged(keys: list[str]) -> None:
     storage = ObjectStorage()
     for key in keys:
-        if storage.is_configured:
-            await storage.delete_object(key)
-        else:
-            (Path(settings.STORAGE_LOCAL_ROOT) / key).unlink(missing_ok=True)
+        await storage.delete_object(key)
 
 
 async def import_version(  # noqa: PLR0913

@@ -1,9 +1,7 @@
-from pathlib import Path
-
 import pytest
 from backend.modules.admin.analytics import sanitize_properties
 from backend.modules.integrations.service import IntegrationSecretCipher, OutboundUrlPolicy
-from backend.modules.integrations.storage import LocalStorageProvider
+from backend.modules.integrations.storage import S3StorageProvider, StorageService
 from backend.modules.integrations.webhook_jobs import sign_webhook_payload, verify_webhook_signature
 
 
@@ -32,11 +30,8 @@ async def test_outbound_policy_rejects_private_ip() -> None:
         await OutboundUrlPolicy.validate("https://127.0.0.1")
 
 
-@pytest.mark.asyncio
-async def test_local_storage_rejects_path_escape(tmp_path: Path) -> None:
-    provider = LocalStorageProvider(str(tmp_path))
-    with pytest.raises(ValueError):
-        provider._path("../../outside")
+def test_storage_service_defaults_to_s3() -> None:
+    assert isinstance(StorageService(db=object()).provider, S3StorageProvider)
 
 
 def test_webhook_signature_is_versioned_and_replay_limited() -> None:

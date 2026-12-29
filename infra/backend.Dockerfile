@@ -45,6 +45,8 @@ RUN apt-get update \
 COPY --from=builder /app/backend/.venv /app/backend/.venv
 COPY --from=crystal-runtime-builder /app/runtime/.venv /app/runtime/.venv
 COPY backend /app/backend
+COPY services/crystal-training/exporters /app/services/crystal-training/exporters
+COPY services/crystal-training/scripts /app/services/crystal-training/scripts
 RUN groupadd --gid 10001 crystalai \
     && useradd --uid 10001 --gid 10001 --create-home crystalai \
     && chown 10001:10001 /app \

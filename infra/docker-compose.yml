@@ -6,7 +6,7 @@ x-db-budget-environment: &db-budget-environment
   DB_RESERVED_CONNECTIONS: ${DB_RESERVED_CONNECTIONS:-5}
 
 x-storage-environment: &storage-environment
-  STORAGE_BUCKET: ${STORAGE_BUCKET:-}
+  STORAGE_BUCKET: ${STORAGE_BUCKET:-crystal}
   STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
   STORAGE_ENDPOINT_URL: ${STORAGE_ENDPOINT_URL:-http://minio:9000}
   STORAGE_ACCESS_KEY: ${MINIO_ROOT_USER:-}
@@ -15,7 +15,6 @@ x-storage-environment: &storage-environment
   STORAGE_FORCE_PATH_STYLE: "true"
   STORAGE_AUTO_CREATE_BUCKET: ${STORAGE_AUTO_CREATE_BUCKET:-true}
   STORAGE_REQUIRED: ${STORAGE_REQUIRED:-false}
-  STORAGE_LOCAL_ROOT: ${STORAGE_LOCAL_ROOT:-var/storage}
 
 x-crystal-environment: &crystal-environment
   CELERY_CRYSTAL_INFERENCE_QUEUE: ${CELERY_CRYSTAL_INFERENCE_QUEUE:-crystal-inference}
@@ -269,8 +268,6 @@ services:
       LOG_FORMAT: ${LOG_FORMAT:-json}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
-    volumes:
-      - crystal_storage:/app/var/storage
     stop_grace_period: 40s
     depends_on:
       postgres:
@@ -300,8 +297,6 @@ services:
       LOG_FORMAT: ${LOG_FORMAT:-json}
       AI_ENABLED: ${AI_ENABLED:-false}
       AI_COMPATIBLE_BASE_URL: ${AI_COMPATIBLE_BASE_URL:-}
-    volumes:
-      - crystal_storage:/app/var/storage
     command: ["python", "-m", "backend.workers.run_worker", "--profile", "general"]
     stop_grace_period: 31m
     healthcheck:
@@ -342,6 +337,8 @@ services:
     command: ["python", "-m", "backend.workers.run_worker", "--profile", "crystal-inference"]
   worker-ai-batch:
     <<: *celery-worker
+    volumes:
+      - ${CRYSTAL_TRAINING_HOST_WEIGHTS_DIR:-../.crystal-data/weights}:/opt/crystal-training/weights:ro
     build:
       context: ..
       dockerfile: services/crystal-training/Dockerfile
@@ -403,6 +400,5 @@ volumes:
   postgres_data:
   redis_data:
   object_data:
-  crystal_storage:
   prometheus_data:
   grafana_data:

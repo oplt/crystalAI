@@ -219,7 +219,7 @@ async def publish_version(
 )
 async def import_native_dataset(  # noqa: PLR0913, PLR0917
     dataset_id: str,
-    source_format: Literal["mvtec", "mot"] = Form(...),
+    source_format: Literal["mvtec", "visa", "mot", "coco", "yolo"] = Form(...),
     version: str = Form(..., min_length=1, max_length=64),
     license_metadata: str = Form(default="{}", max_length=16384),
     file: UploadFile = File(...),

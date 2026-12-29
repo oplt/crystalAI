@@ -268,8 +268,6 @@ class Settings(BaseSettings):
     STORAGE_REQUIRED: bool = False
     STORAGE_AVATAR_MAX_BYTES: int = 5 * 1024 * 1024
     STORAGE_MAX_OBJECT_BYTES: int = 100 * 1024 * 1024
-    STORAGE_PROVIDER: str = "s3"
-    STORAGE_LOCAL_ROOT: str = "var/storage"
     STORAGE_QUOTA_BYTES_PER_USER: int = 1 * 1024 * 1024 * 1024
     STORAGE_SIGNED_URL_TTL_SECONDS: int = 300
 
@@ -305,6 +303,7 @@ class Settings(BaseSettings):
     )
     CRYSTAL_CAMERA_PREVIEW_CACHE_SECONDS: int = Field(default=300, ge=0, le=3600)
     CRYSTAL_CAMERA_HEALTH_STALE_SECONDS: int = Field(default=120, ge=5, le=3600)
+    CRYSTAL_TRAINING_SOURCE_DIR: str = ""
     CRYSTAL_TRAINING_PYTHON: str = ""
     CRYSTAL_TRAINING_WEIGHTS_DIR: str = ""
     CRYSTAL_TRAINING_MAX_INPUT_BYTES: int = Field(

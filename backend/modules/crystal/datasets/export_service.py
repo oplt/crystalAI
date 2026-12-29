@@ -1,6 +1,5 @@
 """Task-aware export of immutable managed snapshots, including anomaly masks."""
 
-import asyncio
 import hashlib
 import json
 import tempfile
@@ -17,20 +16,9 @@ from backend.modules.crystal.permissions import authorize_crystal_operator
 from backend.modules.crystal.repository import workspace_get
 
 
-def _load_local(key: str) -> bytes:
-    root = Path(settings.STORAGE_LOCAL_ROOT).resolve()
-    path = (root / key).resolve()
-    if not path.is_relative_to(root):
-        raise ValueError("Invalid dataset storage key.")
-    return path.read_bytes()
-
-
 async def _load_verified(key: str, checksum: str) -> bytes:
     storage = ObjectStorage()
-    if storage.is_configured:
-        content = await storage.download_bytes(key)
-    else:
-        content = await asyncio.to_thread(_load_local, key)
+    content = await storage.download_bytes(key)
     if hashlib.sha256(content).hexdigest() != checksum:
         raise ValueError("Dataset object checksum mismatch.")
     return content

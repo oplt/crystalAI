@@ -1,53 +1,59 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Database } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { crystalApi } from "@/api/crystal";
-import { ResponsiveCardGrid, SectionCard } from "@/components/Section";
+import { PageShell } from "@/components/PageLayout";
+import { Button } from "@/components/ui/button";
 import { queryKeys } from "@/lib/queryKeys";
-import { DatasetVersions } from "../configuration/DatasetVersions";
-import { OperationForm, RecordSelect, ResourceFields } from "../configuration/OperationForm";
-import { resourceSchema } from "../configuration/validation";
-import { ResourceBoundary, ResourceList, ResourcePage } from "../configuration/ResourceView";
+import { DatasetCatalog } from "../configuration/DatasetCatalog";
+import { DatasetWorkspace } from "../configuration/DatasetWorkspace";
+import { ResourceBoundary } from "../configuration/ResourceView";
 
 export default function CrystalDatasetsPage() {
-    const [selected, setSelected] = useState("");
+    const [params, setParams] = useSearchParams();
     const datasets = useQuery({
         queryKey: queryKeys.crystal.datasets,
         queryFn: ({ signal }) => crystalApi.listDatasets(signal),
     });
-    const activeId = datasets.data?.some((item) => item.id === selected) ? selected : (datasets.data?.[0]?.id ?? "");
+    const overview = useQuery({
+        queryKey: queryKeys.crystal.overview(),
+        queryFn: ({ signal }) => crystalApi.overview(signal),
+    });
+    const selected = datasets.data?.find((dataset) => dataset.id === params.get("dataset"));
+    const canWrite = overview.data?.role === "owner" || overview.data?.role === "editor";
+    function openDataset(id: string) {
+        setParams({ dataset: id });
+    }
     return (
-        <ResourcePage
-            title="Datasets"
-            description="Collect inspection images, define classes and publish reproducible dataset snapshots."
-            icon={Database}
-        >
-            <ResourceBoundary query={datasets}>
-                <ResponsiveCardGrid columns={2}>
-                    <SectionCard title="Create dataset">
-                        <OperationForm
-                            schema={resourceSchema}
-                            mutationFn={crystalApi.createDataset}
-                            invalidate={[queryKeys.crystal.datasets]}
-                            label="Create dataset"
-                            onSuccess={(dataset) => setSelected(dataset.id)}
-                        >
-                            <ResourceFields />
-                        </OperationForm>
-                    </SectionCard>
-                    <SectionCard title="Dataset catalog">
-                        <ResourceList items={datasets.data ?? []} render={(dataset) => <p>{dataset.name}</p>} />
-                        <RecordSelect
-                            name="dataset"
-                            label="Dataset to configure"
-                            options={datasets.data ?? []}
-                            value={activeId}
-                            onChange={(event) => setSelected(event.target.value)}
+        <PageShell width="wide">
+            <ResourceBoundary query={overview}>
+                <ResourceBoundary query={datasets}>
+                    {selected ? (
+                        <DatasetWorkspace
+                            key={selected.id}
+                            dataset={selected}
+                            canWrite={canWrite}
+                            tab={params.get("tab") ?? "overview"}
+                            versionId={params.get("version")}
+                            onBack={() => setParams({})}
+                            onTab={(tab, versionId) =>
+                                setParams({ dataset: selected.id, tab, ...(versionId ? { version: versionId } : {}) })
+                            }
                         />
-                    </SectionCard>
-                </ResponsiveCardGrid>
-                {activeId ? <DatasetVersions key={activeId} datasetId={activeId} /> : null}
+                    ) : params.has("dataset") ? (
+                        <div className="space-y-4">
+                            <h1 className="text-xl font-semibold">Dataset not found</h1>
+                            <p className="text-sm text-muted-foreground">
+                                This dataset may have been removed or is unavailable in this workspace.
+                            </p>
+                            <Button variant="outline" onClick={() => setParams({})}>
+                                Back to datasets
+                            </Button>
+                        </div>
+                    ) : (
+                        <DatasetCatalog datasets={datasets.data ?? []} canWrite={canWrite} onOpen={openDataset} />
+                    )}
+                </ResourceBoundary>
             </ResourceBoundary>
-        </ResourcePage>
+        </PageShell>
     );
 }

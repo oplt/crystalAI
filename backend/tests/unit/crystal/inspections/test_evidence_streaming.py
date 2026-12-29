@@ -1,12 +1,11 @@
 """Unit tests for bounded inspection evidence streaming."""
 
 from datetime import UTC, datetime
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from backend.core.storage import ObjectStorage, ObjectTooLargeError
+from backend.core.storage import ObjectStorage, ObjectStorageError, ObjectTooLargeError
 from backend.modules.crystal.inspections import service
 from fastapi import HTTPException
 
@@ -25,15 +24,22 @@ async def _collect(stream) -> list[bytes]:
 
 
 @pytest.mark.asyncio
-async def test_stream_evidence_reads_local_file_in_bounded_chunks(monkeypatch, tmp_path: Path):
+async def test_stream_evidence_reads_s3_in_bounded_chunks(monkeypatch):
     payload = b"x" * 150_000
-    target = tmp_path / "evidence.png"
-    target.write_bytes(payload)
-    monkeypatch.setattr(service, "_local_path", lambda _key: target)
+
+    async def get_object(_key, *, chunk_size, max_bytes):
+        assert max_bytes == service.settings.STORAGE_MAX_OBJECT_BYTES
+
+        async def chunks():
+            for offset in range(0, len(payload), chunk_size):
+                yield payload[offset : offset + chunk_size]
+
+        return len(payload), chunks()
+
     monkeypatch.setattr(service, "authorize_crystal_operator", AsyncMock())
     insp = _inspection("evidence.png")
     repo = SimpleNamespace(get_by_id=AsyncMock(return_value=insp))
-    storage = SimpleNamespace(is_configured=False)
+    storage = SimpleNamespace(get_object_size_and_stream=AsyncMock(side_effect=get_object))
     svc = service.InspectionService(db=object(), storage=storage)
     svc.repo = repo
 
@@ -47,12 +53,15 @@ async def test_stream_evidence_reads_local_file_in_bounded_chunks(monkeypatch, t
     assert len(chunks) == 3
     assert max(len(chunk) for chunk in chunks) <= 64 * 1024
     assert b"".join(chunks) == payload
+    storage.get_object_size_and_stream.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_stream_evidence_rejects_expired_and_missing_files(monkeypatch, tmp_path: Path):
+async def test_stream_evidence_rejects_expired_and_missing_objects(monkeypatch):
     monkeypatch.setattr(service, "authorize_crystal_operator", AsyncMock())
-    storage = SimpleNamespace(is_configured=False)
+    storage = SimpleNamespace(
+        get_object_size_and_stream=AsyncMock(side_effect=ObjectStorageError("missing"))
+    )
     svc = service.InspectionService(db=object(), storage=storage)
 
     expired = _inspection("evidence.png", deleted_at=datetime.now(UTC))
@@ -60,24 +69,23 @@ async def test_stream_evidence_rejects_expired_and_missing_files(monkeypatch, tm
     with pytest.raises(HTTPException) as expired_err:
         await svc.stream_evidence(user_id="user-1", inspection_id="insp-1")
     assert expired_err.value.status_code == 404
+    storage.get_object_size_and_stream.assert_not_awaited()
 
     missing = _inspection("missing.png")
-    monkeypatch.setattr(service, "_local_path", lambda _key: tmp_path / "missing.png")
     svc.repo = SimpleNamespace(get_by_id=AsyncMock(return_value=missing))
-    with pytest.raises(HTTPException) as missing_err:
+    with pytest.raises(ObjectStorageError, match="missing"):
         await svc.stream_evidence(user_id="user-1", inspection_id="insp-1")
-    assert missing_err.value.status_code == 404
 
 
 @pytest.mark.asyncio
-async def test_stream_evidence_rejects_oversized_local_file(monkeypatch, tmp_path: Path):
-    target = tmp_path / "huge.png"
-    target.write_bytes(b"0" * 1024)
-    monkeypatch.setattr(service, "_local_path", lambda _key: target)
+async def test_stream_evidence_rejects_oversized_s3_object(monkeypatch):
     monkeypatch.setattr(service, "authorize_crystal_operator", AsyncMock())
     monkeypatch.setattr(service.settings, "STORAGE_MAX_OBJECT_BYTES", 512)
     insp = _inspection("huge.png")
-    svc = service.InspectionService(db=object(), storage=SimpleNamespace(is_configured=False))
+    storage = SimpleNamespace(
+        get_object_size_and_stream=AsyncMock(side_effect=ObjectTooLargeError("too large"))
+    )
+    svc = service.InspectionService(db=object(), storage=storage)
     svc.repo = SimpleNamespace(get_by_id=AsyncMock(return_value=insp))
 
     with pytest.raises(HTTPException) as err:

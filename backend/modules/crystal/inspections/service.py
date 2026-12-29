@@ -1,6 +1,5 @@
 """Application services for Crystal inspection creation and execution."""
 
-import asyncio
 import base64
 import binascii
 import contextlib
@@ -56,8 +55,6 @@ _CONTENT_TYPES = {
     ".bmp": "image/bmp",
     ".webp": "image/webp",
 }
-_LOCAL_IMAGE_FALLBACK_DIR = Path(settings.STORAGE_LOCAL_ROOT) / "crystal-inspection-images"
-_LOCAL_MODEL_FALLBACK_DIR = Path(settings.STORAGE_LOCAL_ROOT) / "crystal-model-artifacts"
 _PRIVATE_CACHE_CONTROL = "private, max-age=3600"
 _WEBP_HEADER_SIZE = 12
 _MAX_IDEMPOTENCY_KEY_LENGTH = 128
@@ -99,19 +96,6 @@ def _validate_storage_key(storage_key: str) -> None:
         raise ValueError("Invalid storage key.")
 
 
-def _local_path(storage_key: str) -> Path:
-    _validate_storage_key(storage_key)
-    root = (
-        _LOCAL_MODEL_FALLBACK_DIR
-        if storage_key.startswith("crystal/models/")
-        else _LOCAL_IMAGE_FALLBACK_DIR
-    )
-    target = (root / storage_key).resolve()
-    if root.resolve() not in target.parents:
-        raise ValueError("Invalid storage key.")
-    return target
-
-
 async def _storage_put(
     storage: Any, storage_key: str, content: bytes, *, content_type: str
 ) -> None:
@@ -120,21 +104,12 @@ async def _storage_put(
     if putter is not None:
         await putter(storage_key, content, content_type=content_type)
         return
-    if storage.is_configured:
-        await storage.upload_bytes(
-            object_key=storage_key,
-            body=content,
-            content_type=content_type,
-            cache_control=_PRIVATE_CACHE_CONTROL,
-        )
-        return
-    target = _local_path(storage_key)
-
-    def write() -> None:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(content)
-
-    await asyncio.to_thread(write)
+    await storage.upload_bytes(
+        object_key=storage_key,
+        body=content,
+        content_type=content_type,
+        cache_control=_PRIVATE_CACHE_CONTROL,
+    )
 
 
 async def _storage_get(storage: Any, storage_key: str) -> bytes:
@@ -142,15 +117,7 @@ async def _storage_get(storage: Any, storage_key: str) -> bytes:
     getter = getattr(storage, "get_bytes", None)
     if getter is not None:
         return await getter(storage_key)
-    if storage.is_configured:
-        return await storage.download_bytes(storage_key)
-    target = _local_path(storage_key)
-    if not await asyncio.to_thread(target.exists):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Inspection evidence or model artifact not found in storage.",
-        )
-    return await asyncio.to_thread(target.read_bytes)
+    return await storage.download_bytes(storage_key)
 
 
 def _evidence_too_large() -> HTTPException:
@@ -158,33 +125,6 @@ def _evidence_too_large() -> HTTPException:
         status_code=status.HTTP_413_CONTENT_TOO_LARGE,
         detail="Inspection evidence exceeds the maximum allowed size.",
     )
-
-
-async def _stream_local_file(
-    target: Path, *, max_bytes: int, chunk_size: int
-) -> tuple[int, AsyncIterator[bytes]]:
-    if not await asyncio.to_thread(target.exists):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Inspection evidence or model artifact not found in storage.",
-        )
-    file_size = (await asyncio.to_thread(target.stat)).st_size
-    if file_size > max_bytes:
-        raise _evidence_too_large()
-
-    async def _iter_local() -> AsyncIterator[bytes]:
-        handle = await asyncio.to_thread(target.open, "rb")
-        total = 0
-        try:
-            while chunk := await asyncio.to_thread(handle.read, chunk_size):
-                total += len(chunk)
-                if total > max_bytes:
-                    raise _evidence_too_large()
-                yield chunk
-        finally:
-            await asyncio.to_thread(handle.close)
-
-    return file_size, _iter_local()
 
 
 async def _storage_stream(
@@ -207,19 +147,14 @@ async def _storage_stream(
 
         return len(data), _iter_bytes()
 
-    if storage.is_configured:
-        try:
-            return await storage.get_object_size_and_stream(
-                storage_key,
-                chunk_size=chunk_size,
-                max_bytes=max_bytes,
-            )
-        except ObjectTooLargeError as exc:
-            raise _evidence_too_large() from exc
-
-    return await _stream_local_file(
-        _local_path(storage_key), max_bytes=max_bytes, chunk_size=chunk_size
-    )
+    try:
+        return await storage.get_object_size_and_stream(
+            storage_key,
+            chunk_size=chunk_size,
+            max_bytes=max_bytes,
+        )
+    except ObjectTooLargeError as exc:
+        raise _evidence_too_large() from exc
 
 
 def _normalize_idempotency_key(value: str | None) -> str | None:
@@ -244,15 +179,6 @@ async def _storage_delete(storage: Any, storage_key: str) -> None:
     )
     if deleter is not None:
         await deleter(storage_key)
-        return
-    if getattr(storage, "is_configured", False):
-        delete_or_raise = getattr(storage, "delete_object_or_raise", None)
-        if delete_or_raise is not None:
-            await delete_or_raise(storage_key)
-        return
-    target = _local_path(storage_key)
-    with contextlib.suppress(FileNotFoundError):
-        target.unlink()
 
 
 async def _publish_inspection(inspection_id: str) -> None:

@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-import hmac
 import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Protocol
-from urllib.parse import quote
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
@@ -46,43 +43,6 @@ class S3StorageProvider:
         )
 
 
-class LocalStorageProvider:
-    def __init__(self, root: str) -> None:
-        self.root = Path(root).resolve()
-        self.root.mkdir(parents=True, exist_ok=True)
-
-    def _path(self, key: str) -> Path:
-        path = (self.root / key).resolve()
-        if self.root not in path.parents:
-            raise ValueError("storage key escapes local storage root")
-        return path
-
-    async def put(self, key: str, body: bytes, content_type: str) -> None:  # noqa: ARG002 - storage protocol
-        path = self._path(key)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(body)
-
-    async def delete(self, key: str) -> None:
-        self._path(key).unlink(missing_ok=True)
-
-    async def signed_download(self, key: str, expires_in: int) -> str:
-        expires = int(datetime.now(UTC).timestamp()) + expires_in
-        message = f"{key}:{expires}".encode()
-        signature = hmac.new(settings.JWT_SECRET.encode(), message, hashlib.sha256).hexdigest()
-        return (
-            f"/api/v1/storage/download/{quote(key, safe='')}?expires={expires}"
-            f"&signature={signature}"
-        )
-
-    async def signed_upload(self, key: str, content_type: str, expires_in: int) -> str:
-        expires = int(datetime.now(UTC).timestamp()) + expires_in
-        message = f"upload:{key}:{content_type}:{expires}".encode()
-        signature = hmac.new(settings.JWT_SECRET.encode(), message, hashlib.sha256).hexdigest()
-        return (
-            f"/api/v1/storage/upload/{quote(key, safe='')}?expires={expires}&signature={signature}"
-        )
-
-
 @dataclass(frozen=True, slots=True)
 class StorageObjectResult:
     object_id: str
@@ -95,11 +55,7 @@ class StorageObjectResult:
 class StorageService:
     def __init__(self, db: AsyncSession, provider: StorageProviderPort | None = None) -> None:
         self.db = db
-        self.provider = provider or (
-            LocalStorageProvider(settings.STORAGE_LOCAL_ROOT)
-            if settings.STORAGE_PROVIDER == "local"
-            else S3StorageProvider()
-        )
+        self.provider = provider or S3StorageProvider()
 
     async def create_object(
         self,

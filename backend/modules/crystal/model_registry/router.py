@@ -73,6 +73,15 @@ async def get_model(
     return detail
 
 
+@router.delete("/models/{model_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_model(
+    model_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+) -> None:
+    await service.delete_model(db, user_id=current_user.id, model_id=model_id)
+
+
 @router.post(
     "/models/{model_id}/versions",
     response_model=CrystalModelVersionResponse,

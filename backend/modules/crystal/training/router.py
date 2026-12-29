@@ -1,7 +1,5 @@
-import asyncio
 import hashlib
 import json
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import Response
@@ -15,7 +13,6 @@ from backend.modules.crystal.model_registry.validation import MAX_ARTIFACT_BYTES
 from backend.modules.crystal.training import service
 from backend.modules.crystal.training.schemas import (
     ExternalTrainingImport,
-    HeldOutEvaluation,
     TrainingJobCreate,
     TrainingJobResponse,
     normalize_training_config,
@@ -24,14 +21,6 @@ from backend.modules.crystal.uploads import read_bounded_upload
 from backend.modules.identity.public import Principal
 
 router = APIRouter()
-
-
-def _read_local_package(key: str) -> bytes:
-    root = Path(settings.STORAGE_LOCAL_ROOT).resolve()
-    target = (root / key).resolve()
-    if not target.is_relative_to(root) or not target.is_file():
-        raise HTTPException(status_code=404, detail="External training package not found.")
-    return target.read_bytes()
 
 
 @router.get("/training/jobs", response_model=list[TrainingJobResponse])
@@ -112,19 +101,16 @@ async def export_job(
     }
     if entity.export_storage_key:
         storage = ObjectStorage()
-        if storage.is_configured:
-            try:
-                result["download_url"] = await storage.presigned_download_url(
-                    entity.export_storage_key,
-                    expires_in=300,
-                )
-            except Exception as exc:
-                raise HTTPException(
-                    status_code=503,
-                    detail="Training package download is unavailable.",
-                ) from exc
-        else:
-            result["download_url"] = f"/api/v1/crystal/training/jobs/{job_id}/package"
+        try:
+            result["download_url"] = await storage.presigned_download_url(
+                entity.export_storage_key,
+                expires_in=300,
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Training package download is unavailable.",
+            ) from exc
     return result
 
 
@@ -139,10 +125,7 @@ async def download_training_package(
     if not key or not entity.export_checksum or not key.endswith("/external-import.zip"):
         raise HTTPException(status_code=404, detail="External training package not found.")
     storage = ObjectStorage()
-    if storage.is_configured:
-        content = await storage.download_bytes(key)
-    else:
-        content = await asyncio.to_thread(_read_local_package, key)
+    content = await storage.download_bytes(key)
     if hashlib.sha256(content).hexdigest() != entity.export_checksum:
         raise HTTPException(status_code=409, detail="External training package checksum mismatch.")
     return Response(
@@ -167,6 +150,7 @@ async def import_external_training(  # noqa: PLR0913, PLR0917
     model_name: str | None = Form(default=None, min_length=1, max_length=128),
     model_id: str | None = Form(default=None, min_length=1, max_length=36),
     version: str | None = Form(default=None, min_length=1, max_length=64),
+    metadata: str | None = Form(default=None, max_length=32 * 1024),
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
@@ -177,7 +161,7 @@ async def import_external_training(  # noqa: PLR0913, PLR0917
             raise ValueError("Evaluation must be a JSON object.")
         parsed = ExternalTrainingImport(
             dataset_checksum=dataset_checksum,
-            evaluation=HeldOutEvaluation.model_validate(evaluation_payload),
+            evaluation=evaluation_payload,
             model_name=model_name,
             model_id=model_id,
             version=version,
@@ -185,6 +169,12 @@ async def import_external_training(  # noqa: PLR0913, PLR0917
     except (json.JSONDecodeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=f"Invalid external import: {exc}") from exc
 
+    try:
+        metadata_payload = json.loads(metadata) if isinstance(metadata, str) else None
+        if metadata_payload is not None and not isinstance(metadata_payload, dict):
+            raise ValueError("Metadata must be a JSON object.")
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid model metadata.") from exc
     content = await read_bounded_upload(
         file,
         max_bytes=min(settings.STORAGE_MAX_OBJECT_BYTES, MAX_ARTIFACT_BYTES),
@@ -198,6 +188,7 @@ async def import_external_training(  # noqa: PLR0913, PLR0917
         content=content,
         dataset_checksum=parsed.dataset_checksum,
         evaluation=parsed.evaluation.model_dump(mode="json"),
+        metadata_json=metadata_payload,
         model_name=parsed.model_name,
         model_id=parsed.model_id,
         version=parsed.version,

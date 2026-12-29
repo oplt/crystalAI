@@ -89,6 +89,10 @@ def clear_worker_health(**_kwargs) -> None:
         from backend.core.observability.worker_health import mark_worker_stopped  # noqa: PLC0415 - worker lifecycle
 
         mark_worker_stopped(hostname=_worker_hostname)
+    with contextlib.suppress(Exception):
+        from backend.modules.crystal.training.readiness import clear_training_readiness  # noqa: PLC0415
+
+        clear_training_readiness(_worker_hostname or "unknown")
 
 
 @celery_setup_logging.connect
@@ -106,6 +110,10 @@ def configure_worker_logging(sender=None, **_kwargs) -> None:
         from backend.core.observability.worker_health import mark_worker_ready  # noqa: PLC0415 - worker lifecycle
 
         mark_worker_ready(hostname=_worker_hostname, queues=_worker_queues)
+    with contextlib.suppress(Exception):
+        from backend.modules.crystal.training.readiness import publish_training_readiness  # noqa: PLC0415
+
+        publish_training_readiness(hostname=_worker_hostname or "unknown", queues=_worker_queues)
     logger.info("Celery worker ready queues=%s", ",".join(_worker_queues))
 
 
@@ -115,6 +123,10 @@ def refresh_worker_health(**_kwargs) -> None:
         from backend.core.observability.worker_health import mark_worker_ready  # noqa: PLC0415 - worker lifecycle
 
         mark_worker_ready(hostname=_worker_hostname, queues=_worker_queues)
+    with contextlib.suppress(Exception):
+        from backend.modules.crystal.training.readiness import publish_training_readiness  # noqa: PLC0415
+
+        publish_training_readiness(hostname=_worker_hostname or "unknown", queues=_worker_queues)
 
 
 @before_task_publish.connect

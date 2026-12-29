@@ -4,7 +4,6 @@ import hashlib
 import io
 import json
 import zipfile
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -30,6 +29,24 @@ from backend.modules.crystal.training.schemas import (
 )
 from fastapi import HTTPException
 from pydantic import ValidationError
+
+
+class _MemoryTrainingStorage:
+    def __init__(self, objects=None) -> None:
+        self.objects = dict(objects or {})
+
+    def upload_bytes_sync(self, *, object_key, body, content_type):
+        assert content_type
+        self.objects[object_key] = body
+
+    def download_bytes_sync(self, object_key):
+        return self.objects[object_key]
+
+
+def _install_training_storage(monkeypatch, objects=None) -> _MemoryTrainingStorage:
+    storage = _MemoryTrainingStorage(objects)
+    monkeypatch.setattr(providers, "ObjectStorage", lambda: storage)
+    return storage
 
 
 def test_nested_config_cannot_override_top_level_limits():
@@ -145,7 +162,8 @@ def test_worker_rejects_invalid_stored_config():
         )
 
 
-def test_external_package_is_reproducible_and_has_no_credentials():
+def test_external_package_is_reproducible_and_has_no_credentials(monkeypatch):
+    _install_training_storage(monkeypatch)
     dataset = SimpleNamespace(
         checksum="a" * 64,
         manifest_json={
@@ -183,14 +201,10 @@ def test_external_package_is_reproducible_and_has_no_credentials():
     assert first.export_storage_key.endswith("external-import.zip")
 
 
-def test_external_package_contains_ordered_classes_images_and_labels(tmp_path, monkeypatch):
-    monkeypatch.setattr(providers.settings, "STORAGE_LOCAL_ROOT", str(tmp_path))
-    monkeypatch.setattr(providers, "ObjectStorage", lambda: SimpleNamespace(is_configured=False))
+def test_external_package_contains_ordered_classes_images_and_labels(monkeypatch):
     content = b"training-image"
     key = "dataset/example.jpg"
-    source = tmp_path / key
-    source.parent.mkdir(parents=True)
-    source.write_bytes(content)
+    storage = _install_training_storage(monkeypatch, {key: content})
     dataset = SimpleNamespace(
         checksum="a" * 64,
         manifest_json={
@@ -219,7 +233,7 @@ def test_external_package_contains_ordered_classes_images_and_labels(tmp_path, m
     result = providers.ExternalTrainingProvider().execute(
         job_id="job-2", dataset_version=dataset, config=config
     )
-    package = Path(tmp_path, result.export_storage_key)
+    package = io.BytesIO(storage.objects[result.export_storage_key])
     with zipfile.ZipFile(package) as archive:
         assert archive.read("dataset/train/images/000000.jpg") == content
         assert archive.read("dataset/train/labels/000000.txt") == b"1 0.5 0.5 0.2 0.2"
@@ -231,7 +245,7 @@ def test_external_package_contains_ordered_classes_images_and_labels(tmp_path, m
 async def test_registered_training_artifact_uses_inference_metadata_and_separate_provenance(
     monkeypatch,
 ):
-    model = SimpleNamespace(id="model-1")
+    model = SimpleNamespace(id="model-1", task_type="object_detection")
     create_version = AsyncMock(return_value=SimpleNamespace(id="version-1"))
     monkeypatch.setattr(
         training_service.registry_repository, "get_model", AsyncMock(return_value=model)
@@ -350,7 +364,7 @@ async def test_external_import_requires_validated_matching_artifact(monkeypatch,
     monkeypatch.setattr(
         training_service.registry_repository,
         "get_model",
-        AsyncMock(return_value=SimpleNamespace(id="model-1")),
+        AsyncMock(return_value=SimpleNamespace(id="model-1", task_type="object_detection")),
     )
     upload = AsyncMock(return_value=SimpleNamespace(id="version-1"))
     monkeypatch.setattr(training_service.registry_service, "upload_model_version", upload)
@@ -386,15 +400,12 @@ async def test_external_import_requires_validated_matching_artifact(monkeypatch,
 
 
 @pytest.mark.asyncio
-async def test_external_package_download_checks_checksum_and_job_access(tmp_path, monkeypatch):
+async def test_external_package_download_checks_checksum_and_job_access(monkeypatch):
     content = b"package"
     key = "crystal/training/job-1/external-import.zip"
-    package = tmp_path / key
-    package.parent.mkdir(parents=True)
-    package.write_bytes(content)
-    monkeypatch.setattr(training_router.settings, "STORAGE_LOCAL_ROOT", str(tmp_path))
+    download = AsyncMock(return_value=content)
     monkeypatch.setattr(
-        training_router, "ObjectStorage", lambda: SimpleNamespace(is_configured=False)
+        training_router, "ObjectStorage", lambda: SimpleNamespace(download_bytes=download)
     )
     get_job = AsyncMock(
         return_value=SimpleNamespace(
@@ -452,7 +463,7 @@ def test_external_capability_does_not_depend_on_local_readiness():
     capabilities = training_service.training_provider_capabilities()
     assert not capabilities["local"].ready
     assert capabilities["external"].enabled and capabilities["external"].ready
-    assert capabilities["external"].supported_tasks == ("object_detection",)
+    assert capabilities["external"].supported_tasks == ("object_detection", "anomaly")
 
 
 @pytest.mark.asyncio
@@ -523,7 +534,7 @@ async def test_import_failure_rolls_back_and_compensates_staged_artifact(monkeyp
 
 
 def test_portable_package_verifies_and_resolves_paths_outside_cwd(tmp_path, monkeypatch):
-    monkeypatch.setattr(providers.settings, "STORAGE_LOCAL_ROOT", str(tmp_path / "storage"))
+    storage = _install_training_storage(monkeypatch)
     result = ExternalTrainingProvider().execute(
         job_id="portable",
         dataset_version=SimpleNamespace(
@@ -540,9 +551,7 @@ def test_portable_package_verifies_and_resolves_paths_outside_cwd(tmp_path, monk
         },
     )
     root = tmp_path / "extracted"
-    with zipfile.ZipFile(
-        io.BytesIO((tmp_path / "storage" / result.export_storage_key).read_bytes())
-    ) as archive:
+    with zipfile.ZipFile(io.BytesIO(storage.objects[result.export_storage_key])) as archive:
         archive.extractall(root)
     verify_package(root)
     monkeypatch.chdir(tmp_path)
