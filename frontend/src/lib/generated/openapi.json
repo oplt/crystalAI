@@ -158,6 +158,149 @@
         "title": "AdminUserStatusUpdate",
         "type": "object"
       },
+      "AnomalyCalibrationMetadata": {
+        "additionalProperties": false,
+        "properties": {
+          "aggregation": {
+            "const": "mean_squared_reconstruction_error",
+            "title": "Aggregation",
+            "type": "string"
+          },
+          "calibration_artifact_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Calibration Artifact Checksum",
+            "type": "string"
+          },
+          "calibration_dataset_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Calibration Dataset Checksum",
+            "type": "string"
+          },
+          "calibration_dataset_version_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Calibration Dataset Version Id",
+            "type": "string"
+          },
+          "dependency_versions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Dependency Versions",
+            "type": "object"
+          },
+          "method": {
+            "const": "normal_quantile_minmax",
+            "title": "Method",
+            "type": "string"
+          },
+          "model_family": {
+            "const": "crystal_conv_autoencoder",
+            "title": "Model Family",
+            "type": "string"
+          },
+          "model_version": {
+            "const": "1",
+            "title": "Model Version",
+            "type": "string"
+          },
+          "normalization_embedded": {
+            "const": true,
+            "default": true,
+            "title": "Normalization Embedded",
+            "type": "boolean"
+          },
+          "preprocessing": {
+            "$ref": "#/components/schemas/AnomalyPreprocessing"
+          },
+          "raw_high": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Raw High",
+            "type": "number"
+          },
+          "raw_low": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Raw Low",
+            "type": "number"
+          },
+          "raw_score_direction": {
+            "const": "higher_is_anomalous",
+            "title": "Raw Score Direction",
+            "type": "string"
+          },
+          "sample_count": {
+            "minimum": 2.0,
+            "title": "Sample Count",
+            "type": "integer"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "score_semantics": {
+            "const": "normalized_anomaly_score",
+            "default": "normalized_anomaly_score",
+            "title": "Score Semantics",
+            "type": "string"
+          },
+          "source_checkpoint_checksum": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Source Checkpoint Checksum",
+            "type": "string"
+          },
+          "split": {
+            "enum": [
+              "validation",
+              "calibration"
+            ],
+            "title": "Split",
+            "type": "string"
+          },
+          "target_false_positive_rate": {
+            "exclusiveMaximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Target False Positive Rate",
+            "type": "number"
+          },
+          "threshold_normalized": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Threshold Normalized",
+            "type": "number"
+          },
+          "threshold_selection_method": {
+            "const": "normal_only_upper_quantile",
+            "title": "Threshold Selection Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "raw_score_direction",
+          "raw_low",
+          "raw_high",
+          "threshold_normalized",
+          "threshold_selection_method",
+          "target_false_positive_rate",
+          "calibration_dataset_version_id",
+          "calibration_dataset_checksum",
+          "split",
+          "sample_count",
+          "aggregation",
+          "preprocessing",
+          "model_family",
+          "model_version",
+          "dependency_versions",
+          "source_checkpoint_checksum",
+          "calibration_artifact_checksum"
+        ],
+        "title": "AnomalyCalibrationMetadata",
+        "type": "object"
+      },
       "AnomalyMetrics": {
         "additionalProperties": false,
         "properties": {
@@ -212,14 +355,122 @@
               }
             ],
             "title": "Pixel Iou"
+          },
+          "unavailable_reasons": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Unavailable Reasons",
+            "type": "object"
           }
         },
         "title": "AnomalyMetrics",
         "type": "object"
       },
+      "AnomalyPreprocessing": {
+        "additionalProperties": false,
+        "properties": {
+          "color_order": {
+            "const": "RGB",
+            "default": "RGB",
+            "title": "Color Order",
+            "type": "string"
+          },
+          "input_height": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Input Height",
+            "type": "integer"
+          },
+          "input_range": {
+            "const": "0_1",
+            "default": "0_1",
+            "title": "Input Range",
+            "type": "string"
+          },
+          "input_width": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Input Width",
+            "type": "integer"
+          },
+          "interpolation": {
+            "const": "linear",
+            "default": "linear",
+            "title": "Interpolation",
+            "type": "string"
+          },
+          "mean": {
+            "default": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Mean",
+            "type": "array"
+          },
+          "resize": {
+            "const": "stretch",
+            "default": "stretch",
+            "title": "Resize",
+            "type": "string"
+          },
+          "std": {
+            "default": [
+              255.0,
+              255.0,
+              255.0
+            ],
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Std",
+            "type": "array"
+          }
+        },
+        "required": [
+          "input_width",
+          "input_height"
+        ],
+        "title": "AnomalyPreprocessing",
+        "type": "object"
+      },
       "AnomalySignature": {
         "additionalProperties": false,
         "properties": {
+          "calibration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnomalyCalibrationMetadata"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "input_name": {
             "maxLength": 256,
             "minLength": 1,
@@ -1077,6 +1328,42 @@
           "file"
         ],
         "title": "Body_import_external_training_api_v1_crystal_training_jobs__job_id__import_post",
+        "type": "object"
+      },
+      "Body_import_native_dataset_api_v1_crystal_datasets__dataset_id__import_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "license_metadata": {
+            "default": "{}",
+            "maxLength": 16384,
+            "title": "License Metadata",
+            "type": "string"
+          },
+          "source_format": {
+            "enum": [
+              "mvtec",
+              "mot"
+            ],
+            "title": "Source Format",
+            "type": "string"
+          },
+          "version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_format",
+          "version",
+          "file"
+        ],
+        "title": "Body_import_native_dataset_api_v1_crystal_datasets__dataset_id__import_post",
         "type": "object"
       },
       "Body_test_version_api_v1_crystal_recipe_versions__version_id__test_post": {
@@ -2550,6 +2837,20 @@
             "title": "Key",
             "type": "string"
           },
+          "providers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/TrainingProviderCapabilityResponse"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Providers"
+          },
           "reason": {
             "anyOf": [
               {
@@ -3019,6 +3320,15 @@
             "minimum": 0.0,
             "title": "Seed",
             "type": "integer"
+          },
+          "split_policy": {
+            "default": "group_hash",
+            "enum": [
+              "group_hash",
+              "preserve_source"
+            ],
+            "title": "Split Policy",
+            "type": "string"
           },
           "test_ratio": {
             "default": 0.15,
@@ -11756,6 +12066,38 @@
         "title": "TrainingJobResponse",
         "type": "object"
       },
+      "TrainingProviderCapabilityResponse": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "supported_tasks": {
+            "items": {
+              "const": "object_detection",
+              "type": "string"
+            },
+            "title": "Supported Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "ready",
+          "reason",
+          "supported_tasks"
+        ],
+        "title": "TrainingProviderCapabilityResponse",
+        "type": "object"
+      },
       "TrainingQualityGates": {
         "additionalProperties": false,
         "properties": {
@@ -15378,6 +15720,78 @@
         ]
       }
     },
+    "/api/v1/crystal/dataset-versions/{version_id}/export": {
+      "get": {
+        "operationId": "export_native_version_api_v1_crystal_dataset_versions__version_id__export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Native Version",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
     "/api/v1/crystal/dataset-versions/{version_id}/publish": {
       "post": {
         "operationId": "publish_version_api_v1_crystal_dataset_versions__version_id__publish_post",
@@ -15823,6 +16237,90 @@
           }
         },
         "summary": "Add Class",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/datasets/{dataset_id}/import": {
+      "post": {
+        "operationId": "import_native_dataset_api_v1_crystal_datasets__dataset_id__import_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_native_dataset_api_v1_crystal_datasets__dataset_id__import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetVersionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Native Dataset",
         "tags": [
           "crystal"
         ]

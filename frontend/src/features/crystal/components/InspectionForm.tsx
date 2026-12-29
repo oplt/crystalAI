@@ -42,6 +42,7 @@ export function InspectionForm(props: InspectionFormProps) {
     } = props;
     return (
         <SectionCard
+            descriptionAsTooltip
             title="Start an inspection"
             description="Choose evidence, an approved model, and optional sequential rules."
         >

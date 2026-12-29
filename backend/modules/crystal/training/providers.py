@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import io
 import json
 import os
 import signal
@@ -546,6 +545,13 @@ class LocalTrainingProvider:
             )
 
 
+def _read_bounded_package(package: IO[bytes]) -> bytes:
+    if package.tell() > settings.STORAGE_MAX_OBJECT_BYTES:
+        raise ValueError("External training package exceeds the object storage limit.")
+    package.seek(0)
+    return package.read(settings.STORAGE_MAX_OBJECT_BYTES + 1)
+
+
 class ExternalTrainingProvider:
     name = "external"
 
@@ -591,66 +597,85 @@ class ExternalTrainingProvider:
             ensure_ascii=False,
         ).encode("utf-8")
         storage = ObjectStorage()
-        package = io.BytesIO()
-        total_input_bytes = 0
-        with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            names = [entry["name"] for entry in classes]
-            data_yaml = yaml.safe_dump(
-                {
-                    "path": "dataset",
-                    "train": "train/images",
-                    "val": "validation/images",
-                    "test": "test/images",
-                    "names": names,
-                },
-                sort_keys=False,
-            ).encode()
-            for name, content in (
-                ("manifest.json", encoded_manifest),
-                (
-                    "dataset-manifest.json",
-                    json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode(),
-                ),
-                ("data.yaml", data_yaml),
-                (
-                    "README.txt",
-                    (
-                        b"CrystalAI external training package\n"
-                        b"Import the trained ONNX artifact and held-out metrics with the "
-                        b"authenticated training import endpoint.\n"
-                    ),
-                ),
-            ):
-                info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
-                info.compress_type = zipfile.ZIP_DEFLATED
-                info.external_attr = 0o600 << 16
-                archive.writestr(info, content)
-            for index, item in enumerate(manifest.get("items", [])):
-                split = item["split"]
-                suffix = Path(item["storage_key"]).suffix.lower()
-                image_name = f"dataset/{split}/images/{index:06d}{suffix}"
-                label_name = f"dataset/{split}/labels/{index:06d}.txt"
-                labels = "\n".join(
-                    " ".join(
-                        str(annotation[key]) for key in ("class_id", "x", "y", "width", "height")
-                    )
-                    for annotation in item["annotations"]
+        with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b") as package:
+            total_input_bytes = 0
+            checksums: dict[str, str] = {}
+            with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                names = [entry["name"] for entry in classes]
+                data_yaml = yaml.safe_dump(
+                    {
+                        "path": "dataset",
+                        "train": "train/images",
+                        "val": "validation/images",
+                        "test": "test/images",
+                        "names": names,
+                    },
+                    sort_keys=False,
                 ).encode()
-                image_bytes = _snapshot_bytes(storage, item)
-                total_input_bytes += len(image_bytes)
-                if total_input_bytes > settings.CRYSTAL_TRAINING_MAX_INPUT_BYTES:
-                    raise ValueError("External training package exceeds the input data limit.")
                 for name, content in (
-                    (image_name, image_bytes),
-                    (label_name, labels),
+                    (
+                        "train_external_detection.py",
+                        Path(__file__).with_name("external_runner.py").read_bytes(),
+                    ),
+                    ("training_core.py", Path(__file__).with_name("local_trainer.py").read_bytes()),
+                    ("manifest.json", encoded_manifest),
+                    (
+                        "dataset-manifest.json",
+                        json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode(),
+                    ),
+                    ("data.yaml", data_yaml),
+                    (
+                        "README.txt",
+                        (
+                            b"CrystalAI external training package\n"
+                            b"Verify the ZIP checksum against the authenticated export response.\n"
+                            b"Extract privately. Use the locked crystal-training environment.\n"
+                            b"python train_external_detection.py --verify-only\n"
+                            b"python train_external_detection.py --weights /weights/yolo11n.pt "
+                            b"--output /output\n"
+                            b"Upload evaluation.json and ONNX. Retain evaluation-report.json.\n"
+                            b"External metrics require independent Crystal evaluation.\n"
+                            b"Import the trained ONNX artifact and held-out metrics with the "
+                            b"authenticated training import endpoint.\n"
+                        ),
+                    ),
                 ):
                     info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
                     info.compress_type = zipfile.ZIP_DEFLATED
                     info.external_attr = 0o600 << 16
+                    checksums[name] = hashlib.sha256(content).hexdigest()
                     archive.writestr(info, content)
-        package_bytes = package.getvalue()
-        if len(package_bytes) > settings.STORAGE_MAX_OBJECT_BYTES:
-            raise ValueError("External training package exceeds the object storage limit.")
+                for index, item in enumerate(manifest.get("items", [])):
+                    split = item["split"]
+                    suffix = Path(item["storage_key"]).suffix.lower()
+                    image_name = f"dataset/{split}/images/{index:06d}{suffix}"
+                    label_name = f"dataset/{split}/labels/{index:06d}.txt"
+                    labels = "\n".join(
+                        " ".join(
+                            str(annotation[key])
+                            for key in ("class_id", "x", "y", "width", "height")
+                        )
+                        for annotation in item["annotations"]
+                    ).encode()
+                    image_bytes = _snapshot_bytes(storage, item)
+                    total_input_bytes += len(image_bytes) + len(labels)
+                    if total_input_bytes > settings.CRYSTAL_TRAINING_MAX_INPUT_BYTES:
+                        raise ValueError("External training package exceeds the input data limit.")
+                    for name, content in (
+                        (image_name, image_bytes),
+                        (label_name, labels),
+                    ):
+                        info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                        info.compress_type = zipfile.ZIP_DEFLATED
+                        info.external_attr = 0o600 << 16
+                        checksums[name] = hashlib.sha256(content).hexdigest()
+                        archive.writestr(info, content)
+                info = zipfile.ZipInfo("checksums.json", date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o600 << 16
+                archive.writestr(info, json.dumps(checksums, sort_keys=True).encode())
+            package_bytes = _read_bounded_package(package)
+            package.close()
         storage_key = f"crystal/training/{job_id}/external-import.zip"
         if storage.is_configured:
             storage.upload_bytes_sync(

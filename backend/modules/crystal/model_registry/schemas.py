@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
+from backend.modules.crystal.model_registry.anomaly_calibration import AnomalyCalibrationMetadata
+
 RGB_CHANNELS = 3
 
 
@@ -92,10 +94,13 @@ class _AdvancedSignatureMetadata(BaseModel):
 
 
 class AnomalySignatureMetadata(_AdvancedSignatureMetadata):
+    calibration: AnomalyCalibrationMetadata | None = None
     output_shape: tuple[int, int] = (1, 1)
 
     @model_validator(mode="after")
     def _validate_output_shape(self):
+        if self.calibration is not None:
+            self.calibration.validate_signature(self.input_shape, self.mean, self.std)
         if self.output_shape != (1, 1):
             raise ValueError("Anomaly output must have explicit shape [1, 1].")
         return self

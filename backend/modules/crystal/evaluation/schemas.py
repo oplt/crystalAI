@@ -48,6 +48,7 @@ class DetectionMetrics(BaseModel):
 
 
 class AnomalyMetrics(BaseModel):
+    unavailable_reasons: dict[str, str] = Field(default_factory=dict)
     model_config = ConfigDict(extra="forbid")
 
     image_auroc: float | None = Field(default=None, ge=0.0, le=1.0)

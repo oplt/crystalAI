@@ -113,7 +113,7 @@ async def load_model_artifact(storage_key: str) -> bytes:
     return await _load_artifact(storage_key)
 
 
-async def create_model(
+async def create_model(  # noqa: PLR0913
     db: AsyncSession,
     *,
     user_id: str,
@@ -121,6 +121,7 @@ async def create_model(
     task_type: str,
     description: str | None,
     license: dict | None = None,
+    commit: bool = True,
 ) -> CrystalModel:
     await authorize_crystal_operator(db, user_id, editor=True)
     try:
@@ -132,7 +133,8 @@ async def create_model(
             license_json=license or {},
             created_by_id=user_id,
         )
-        await db.commit()
+        if commit:
+            await db.commit()
         return model
     except IntegrityError as exc:
         await db.rollback()
@@ -168,6 +170,7 @@ async def upload_model_version(  # noqa: PLR0913
     content: bytes,
     metadata_json: dict,
     provenance_json: dict | None = None,
+    commit: bool = True,
 ) -> CrystalModelVersion:
     model = await get_model(db, user_id=user_id, model_id=model_id, editor=True)
     try:
@@ -217,7 +220,8 @@ async def upload_model_version(  # noqa: PLR0913
             provenance_json=provenance_json,
             created_by_id=user_id,
         )
-        await db.commit()
+        if commit:
+            await db.commit()
         return entity
     except IntegrityError as exc:
         await db.rollback()
@@ -370,3 +374,8 @@ async def archive_model_version(
     updated = await _update_version_status(db, entity, status=ModelVersionStatus.ARCHIVED.value)
     await db.commit()
     return updated
+
+
+async def discard_uncommitted_artifact(storage_key: str) -> None:
+    """Compensate an artifact upload whose owning database transaction rolled back."""
+    await _delete_artifact(storage_key)

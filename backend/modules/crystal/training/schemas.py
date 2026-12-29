@@ -81,10 +81,10 @@ class TrainingExecutionLimits(BaseModel):
 class HeldOutEvaluation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    map50: float = Field(ge=0.0, le=1.0)
-    map50_95: float = Field(ge=0.0, le=1.0)
-    precision: float = Field(ge=0.0, le=1.0)
-    recall: float = Field(ge=0.0, le=1.0)
+    map50: float = Field(ge=0.0, le=1.0, strict=True)
+    map50_95: float = Field(ge=0.0, le=1.0, strict=True)
+    precision: float = Field(ge=0.0, le=1.0, strict=True)
+    recall: float = Field(ge=0.0, le=1.0, strict=True)
 
     @field_validator("map50", "map50_95", "precision", "recall")
     @classmethod

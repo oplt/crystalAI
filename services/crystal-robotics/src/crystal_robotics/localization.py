@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import math
 from datetime import datetime
+from typing import Literal
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -34,6 +35,9 @@ class LocalizationEstimate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    frame_id: str
+    orientation_status: Literal["unavailable_from_box"] = "unavailable_from_box"
+    quaternion_xyzw: None = None
     object_label: str = Field(min_length=1, max_length=128)
     observed_at: datetime
     world_frame: str
@@ -80,9 +84,16 @@ def localize_object(
 ) -> LocalizationEstimate:
     """Lift a 2D detection center into world coordinates using calibrated RGB-D."""
 
+    if (
+        not math.isfinite(minimum_valid_depth_fraction)
+        or not 0.5 <= minimum_valid_depth_fraction <= 1
+    ):
+        raise ValueError("Minimum valid depth fraction must be between 0.5 and 1.")
     frame.calibration.verify_snapshot()
     frame.validate_freshness(now=now, max_age_seconds=max_age_seconds)
     intrinsics = frame.calibration.intrinsics
+    if any(value != 0 for value in intrinsics.distortion_coefficients):
+        raise ValueError("Box localization requires rectified, aligned RGB-D images.")
     width, height = intrinsics.image_width_px, intrinsics.image_height_px
     if bbox.x2 > width or bbox.y2 > height:
         raise ValueError("Bounding box exceeds calibrated image dimensions.")
@@ -132,7 +143,8 @@ def localize_object(
         dtype=np.float64,
     )
     pixel_variance = frame.calibration.pixel_sigma_px**2
-    depth_variance = frame.calibration.depth_sigma_m**2
+    robust_depth_sigma = 1.4826 * float(np.median(np.abs(valid - depth_m)))
+    depth_variance = max(frame.calibration.depth_sigma_m, robust_depth_sigma) ** 2
     input_covariance = np.diag([pixel_variance, pixel_variance, depth_variance])
     covariance_camera = jacobian @ input_covariance @ jacobian.T
     rotation = np.asarray(frame.calibration.world_T_camera.matrix, dtype=np.float64)[:3, :3]
@@ -140,6 +152,7 @@ def localize_object(
 
     transform = frame.calibration.world_T_camera
     return LocalizationEstimate(
+        frame_id=frame.frame_id,
         object_label=object_label,
         observed_at=frame.observed_at,
         world_frame=transform.parent_frame,

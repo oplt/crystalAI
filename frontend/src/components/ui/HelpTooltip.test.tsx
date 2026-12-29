@@ -60,6 +60,11 @@ describe("HelpTooltip", () => {
         expect(await screen.findByText("Brief explanation")).toBeVisible();
     });
 
+    it("uses a caller-provided accessible label for the trigger", () => {
+        wrap(<HelpTooltip title="Brief explanation" variant="info" ariaLabel="About Zone counts" />);
+        expect(screen.getByRole("button", { name: "About Zone counts" })).toBeInTheDocument();
+    });
+
     it("opens a popover when detail exists", async () => {
         const user = userEvent.setup();
         wrap(<HelpFieldLabel termId="chunk_overlap">Chunk overlap</HelpFieldLabel>);

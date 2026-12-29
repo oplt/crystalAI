@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Rocket } from "lucide-react";
 import { z } from "zod";
 import { crystalApi } from "@/api/crystal";
-import { SectionCard } from "@/components/Section";
+import { ResponsiveCardGrid, SectionCard } from "@/components/Section";
 import { queryKeys } from "@/lib/queryKeys";
 import { OperationForm, RecordSelect } from "../configuration/OperationForm";
 import { recordId } from "../configuration/validation";
@@ -47,73 +47,75 @@ export default function CrystalDeploymentsPage() {
             <ResourceBoundary query={deployments}>
                 <ResourceBoundary query={stations}>
                     <ResourceBoundary query={recipes}>
-                        <SectionCard title="Activate deployment">
-                            <RecordSelect
-                                name="recipe"
-                                label="Recipe"
-                                options={recipes.data ?? []}
-                                value={activeId}
-                                onChange={(event) => setRecipeId(event.target.value)}
-                            />
-                            <ResourceBoundary query={versions}>
-                                <OperationForm
-                                    key={activeId}
-                                    schema={z.object({ station_id: recordId, recipe_version_id: recordId })}
-                                    mutationFn={crystalApi.activateDeployment}
-                                    invalidate={[queryKeys.crystal.deployments, queryKeys.crystal.camerasAll]}
-                                    label="Activate deployment"
-                                    disabled={!stations.data?.length || !published.length}
-                                >
-                                    <RecordSelect name="station_id" label="Station" options={stations.data ?? []} />
-                                    <RecordSelect
-                                        name="recipe_version_id"
-                                        label="Published recipe version"
-                                        options={published.map((version) => ({
-                                            id: version.id,
-                                            name: version.version,
-                                        }))}
-                                    />
-                                    {!stations.data?.length ? (
-                                        <p className="text-sm">Create a station before activation.</p>
-                                    ) : null}
-                                    {!published.length ? (
-                                        <p className="text-sm">Publish a recipe version before activation.</p>
-                                    ) : null}
-                                </OperationForm>
-                            </ResourceBoundary>
-                        </SectionCard>
-                        <SectionCard title="Deployment history">
-                            <ResourceList
-                                items={deployments.data ?? []}
-                                render={(item) => (
-                                    <>
-                                        <p>
-                                            {stations.data?.find((station) => station.id === item.station_id)?.name ??
-                                                item.station_id}{" "}
-                                            — {item.status}
-                                        </p>
-                                        <p className="text-sm text-muted-foreground">
-                                            Recipe version: {item.recipe_version_id}
-                                        </p>
-                                        {item.status === "active" && item.previous_recipe_version_id ? (
-                                            <OperationForm
-                                                schema={z.object({})}
-                                                mutationFn={() => crystalApi.rollbackDeployment(item.id)}
-                                                invalidate={[
-                                                    queryKeys.crystal.deployments,
-                                                    queryKeys.crystal.camerasAll,
-                                                ]}
-                                                label="Roll back deployment"
-                                            >
-                                                <p className="text-sm">
-                                                    Restore the previous recipe version on this station.
-                                                </p>
-                                            </OperationForm>
+                        <ResponsiveCardGrid columns={2}>
+                            <SectionCard title="Activate deployment">
+                                <RecordSelect
+                                    name="recipe"
+                                    label="Recipe"
+                                    options={recipes.data ?? []}
+                                    value={activeId}
+                                    onChange={(event) => setRecipeId(event.target.value)}
+                                />
+                                <ResourceBoundary query={versions}>
+                                    <OperationForm
+                                        key={activeId}
+                                        schema={z.object({ station_id: recordId, recipe_version_id: recordId })}
+                                        mutationFn={crystalApi.activateDeployment}
+                                        invalidate={[queryKeys.crystal.deployments, queryKeys.crystal.camerasAll]}
+                                        label="Activate deployment"
+                                        disabled={!stations.data?.length || !published.length}
+                                    >
+                                        <RecordSelect name="station_id" label="Station" options={stations.data ?? []} />
+                                        <RecordSelect
+                                            name="recipe_version_id"
+                                            label="Published recipe version"
+                                            options={published.map((version) => ({
+                                                id: version.id,
+                                                name: version.version,
+                                            }))}
+                                        />
+                                        {!stations.data?.length ? (
+                                            <p className="text-sm">Create a station before activation.</p>
                                         ) : null}
-                                    </>
-                                )}
-                            />
-                        </SectionCard>
+                                        {!published.length ? (
+                                            <p className="text-sm">Publish a recipe version before activation.</p>
+                                        ) : null}
+                                    </OperationForm>
+                                </ResourceBoundary>
+                            </SectionCard>
+                            <SectionCard title="Deployment history">
+                                <ResourceList
+                                    items={deployments.data ?? []}
+                                    render={(item) => (
+                                        <>
+                                            <p>
+                                                {stations.data?.find((station) => station.id === item.station_id)
+                                                    ?.name ?? item.station_id}{" "}
+                                                — {item.status}
+                                            </p>
+                                            <p className="text-sm text-muted-foreground">
+                                                Recipe version: {item.recipe_version_id}
+                                            </p>
+                                            {item.status === "active" && item.previous_recipe_version_id ? (
+                                                <OperationForm
+                                                    schema={z.object({})}
+                                                    mutationFn={() => crystalApi.rollbackDeployment(item.id)}
+                                                    invalidate={[
+                                                        queryKeys.crystal.deployments,
+                                                        queryKeys.crystal.camerasAll,
+                                                    ]}
+                                                    label="Roll back deployment"
+                                                >
+                                                    <p className="text-sm">
+                                                        Restore the previous recipe version on this station.
+                                                    </p>
+                                                </OperationForm>
+                                            ) : null}
+                                        </>
+                                    )}
+                                />
+                            </SectionCard>
+                        </ResponsiveCardGrid>
                     </ResourceBoundary>
                 </ResourceBoundary>
             </ResourceBoundary>

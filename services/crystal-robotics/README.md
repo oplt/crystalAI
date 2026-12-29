@@ -119,3 +119,47 @@ Gazebo / MoveIt stack before reporting measured outcomes.
 The simulation workflow is not a certified safety controller. Any future
 physical actuation requires a separate adapter and commissioning process;
 simulation results do not establish real grasp reliability.
+
+## Observation and feedback safeguards
+
+Box localization now reports the RGB-D `frame_id`, explicit
+`orientation_status=unavailable_from_box` and a null quaternion. It uses median
+valid depth in the inner object region and includes robust depth spread in its
+covariance. Nonzero camera distortion is rejected on this pinhole box path;
+provide a rectified/aligned image and its matching calibration. The model-specific
+PnP path retains distortion support and rejects degenerate keypoints, nonfinite
+solutions, landmarks behind the camera and unobservable pose covariance.
+
+RGB, depth and intrinsics must share the calibrated optical frame and fall within
+the declared finite synchronization tolerance. Freshness uses the oldest contributing
+observation. Both ROS nodes explicitly subscribe with sensor-data QoS, and detector
+headers must match the camera frame and timestamp. Post-pick verification requests
+TF at the observation timestamp and rejects a transform outside the synchronization
+tolerance; it no longer combines the latest end-effector pose with an earlier image.
+
+A pick needs successful controller feedback, a closed gripper and observed object
+following. Invalid/nonfinite/negative following error fails the workflow before
+sending invalid evidence to the backend. Unexpected adapter failures produce the
+existing `simulation_unavailable` terminal error. Neither a box nor command dispatch
+establishes orientation or pick success.
+
+Focused validation uses the existing runtime and robotics environments:
+
+```bash
+services/crystal-runtime/.venv/bin/python -m pytest \
+  services/crystal-runtime/tests/test_tracking.py \
+  services/crystal-runtime/tests/test_step7_continuous.py \
+  services/crystal-runtime/tests/test_task41_trigger_recipe.py -q
+services/crystal-robotics/.venv/bin/python -m pytest \
+  services/crystal-robotics/tests/test_localization.py \
+  services/crystal-robotics/tests/test_picking.py \
+  services/crystal-robotics/tests/test_benchmark.py -q
+```
+
+Gazebo is available in the development environment used for these changes, but
+ROS 2 (`ros2`, `/opt/ros`) is absent. The Jazzy/MoveIt/ros_gz launch and correlated
+inspect-localize-pick-feedback round trip have therefore not been run. In a prepared
+ROS environment, use the existing `picking_worker.launch.py` command above, the
+simulation token and MoveIt action/service endpoints, then the existing benchmark
+runner. Verify both a successful pick and an intentional failure before advertising
+that full workflow as operational. Unit port fixtures are not simulated robot feedback.

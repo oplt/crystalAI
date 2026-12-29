@@ -28,8 +28,10 @@ from moveit_msgs.msg import (
 )
 from moveit_msgs.srv import ApplyPlanningScene
 from rclpy.action import ActionClient
+from rclpy.clock_type import ClockType
 from rclpy.duration import Duration
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
 from rclpy.serialization import serialize_message
 from rclpy.time import Time
 from ros_gz_interfaces.srv import SetEntityPose
@@ -51,7 +53,11 @@ from crystal_robotics.picking import (
     seeded_target_pose,
 )
 from crystal_robotics.pose import ModelKeypoint, PoseEstimate, estimate_benchmark_pose
-from crystal_robotics.ros2_adapter import simulation_frame_from_ros
+from crystal_robotics.ros2_adapter import (
+    simulation_frame_from_ros,
+    validate_detection_context,
+    validate_transform_timestamp,
+)
 
 PICK_TARGET_MODEL = "pick_target"
 TABLE_COLLISION_ID = "panda_table"
@@ -152,10 +158,12 @@ class SynchronizedSimulationCamera:
         if any(not topic.startswith("/simulation/") for topic in topics):
             raise ValueError("Simulation camera topics must stay under /simulation/.")
         subscribers = [
-            Subscriber(node, Image, rgb_topic),
-            Subscriber(node, Image, depth_topic),
-            Subscriber(node, CameraInfo, camera_info_topic),
-            Subscriber(node, Detection2DArray, detections_topic),
+            Subscriber(node, Image, rgb_topic, qos_profile=qos_profile_sensor_data),
+            Subscriber(node, Image, depth_topic, qos_profile=qos_profile_sensor_data),
+            Subscriber(node, CameraInfo, camera_info_topic, qos_profile=qos_profile_sensor_data),
+            Subscriber(
+                node, Detection2DArray, detections_topic, qos_profile=qos_profile_sensor_data
+            ),
         ]
         self._synchronizer = ApproximateTimeSynchronizer(
             subscribers,
@@ -216,6 +224,7 @@ class SynchronizedSimulationCamera:
             calibration=calibration,
             frame_id=f"{calibration.provenance.camera_id}:{stamp.sec}:{stamp.nanosec}:{sequence}",
         )
+        validate_detection_context(detections, frame)
         keypoints_by_index: dict[int, ModelKeypoint] = {}
         prefix = f"{target_label}/keypoint/"
         duplicate_or_invalid = False
@@ -795,9 +804,13 @@ class MoveItGazeboPickPorts(PickPorts):
             tool_transform = self._tf_buffer.lookup_transform(
                 "world",
                 self._end_effector_link,
-                Time(),
+                Time(
+                    nanoseconds=int(after.observed_at.timestamp() * 1_000_000_000),
+                    clock_type=ClockType.ROS_TIME,
+                ),
                 timeout=Duration(seconds=0.5),
             )
+            validate_transform_timestamp(tool_transform, after.observed_at)
         except Exception as exc:
             raise PickWorkflowError(
                 "simulation_unavailable",
@@ -820,7 +833,7 @@ class MoveItGazeboPickPorts(PickPorts):
             and relative_error <= self._policy.max_grasp_following_error_m
         )
         return PickVerification(
-            grasp_verified=attached and error <= self._policy.max_grasp_following_error_m,
-            object_attached=attached,
+            grasp_verified=bool(attached and error <= self._policy.max_grasp_following_error_m),
+            object_attached=bool(attached),
             following_error_m=error,
         )

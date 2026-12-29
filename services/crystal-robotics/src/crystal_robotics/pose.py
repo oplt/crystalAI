@@ -48,6 +48,7 @@ class PoseEstimate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    frame_id: str
     benchmark_id: Literal["crystal_asymmetric_pyramid_v1"]
     object_model_id: Literal["crystal_asymmetric_pyramid_v1"]
     observed_at: datetime
@@ -140,6 +141,11 @@ def estimate_benchmark_pose(
 
     model_points = POSE_BENCHMARKS[benchmark_id][indices]
     image_points = np.asarray([[item.u_px, item.v_px] for item in keypoints], dtype=np.float64)
+    if (
+        len(np.unique(image_points, axis=0)) != len(image_points)
+        or np.linalg.matrix_rank(image_points - image_points.mean(axis=0)) < 2
+    ):
+        raise ValueError("Pose keypoints are geometrically degenerate or ambiguous.")
     camera_matrix = np.array(
         [
             [intrinsics.fx_px, 0.0, intrinsics.cx_px],
@@ -168,7 +174,11 @@ def estimate_benchmark_pose(
         rotation_vector,
         translation_vector,
     )
+    if not np.isfinite(rotation_vector).all() or not np.isfinite(translation_vector).all():
+        raise ValueError("PnP returned a nonfinite pose.")
     rotation_camera_object, _ = cv2.Rodrigues(rotation_vector)
+    if np.any((model_points @ rotation_camera_object.T + translation_vector.reshape(3))[:, 2] <= 0):
+        raise ValueError("Pose places object landmarks behind the camera.")
     camera_T_object = np.eye(4, dtype=np.float64)
     camera_T_object[:3, :3] = rotation_camera_object
     camera_T_object[:3, 3] = translation_vector.reshape(3)
@@ -196,11 +206,14 @@ def estimate_benchmark_pose(
     reprojection_rmse = float(np.sqrt(np.mean(np.sum(residual**2, axis=1))))
     pose_jacobian = jacobian[:, :6]
     information = pose_jacobian.T @ pose_jacobian
+    if np.linalg.matrix_rank(pose_jacobian) != 6:
+        raise ValueError("Pose orientation/translation is not observable from these keypoints.")
     covariance = frame.calibration.pixel_sigma_px**2 * np.linalg.pinv(information)
     covariance = (covariance + covariance.T) / 2.0
     quaternion = quaternion_xyzw_from_rotation(world_T_object_matrix[:3, :3])
 
     return PoseEstimate(
+        frame_id=frame.frame_id,
         benchmark_id=benchmark_id,
         object_model_id=OBJECT_MODEL_ID,
         observed_at=frame.observed_at,

@@ -97,9 +97,27 @@ class IndustrialHandshake:
             return
         try:
             payload = json.loads(self.ledger_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return
+        except (OSError, ValueError) as exc:
+            raise contracts.IndustrialContractError(
+                "Industrial handshake ledger is unreadable or corrupt"
+            ) from exc
+        if (
+            not isinstance(payload, dict)
+            or not isinstance(payload.get("records"), list)
+            or not isinstance(payload.get("watermarks"), dict)
+        ):
+            raise contracts.IndustrialContractError(
+                "Industrial handshake ledger has invalid structure"
+            )
+        if payload.get("integration_id", self.integration_id) != self.integration_id:
+            raise contracts.IndustrialContractError(
+                "Industrial handshake ledger belongs to another integration"
+            )
         for raw in payload.get("records", []):
+            if not isinstance(raw, dict):
+                raise contracts.IndustrialContractError(
+                    "Invalid industrial handshake ledger record"
+                )
             try:
                 record = TriggerRecord.from_json(raw)
             except TypeError:
@@ -123,6 +141,7 @@ class IndustrialHandshake:
         for record in stale[:overflow]:
             self._records.pop(record.event_key, None)
         payload = {
+            "integration_id": self.integration_id,
             "records": [record.to_json() for record in self._records.values()],
             "watermarks": dict(self._sequence_watermarks),
         }
@@ -146,6 +165,15 @@ class IndustrialHandshake:
         moment = now or datetime.now(UTC)
         with self._lock:
             record = self._records.get(message.event_key)
+            if record is None and len(self._records) >= MAX_LEDGER_RECORDS:
+                removable = next(
+                    (key for key, entry in self._records.items() if entry.acknowledged_at), None
+                )
+                if removable is None:
+                    raise contracts.IndustrialContractError(
+                        "Industrial handshake ledger is full of unacknowledged records"
+                    )
+                del self._records[removable]
             if message.is_expired(moment):
                 if record is None:
                     record = self._new_record(message, retained=retained)

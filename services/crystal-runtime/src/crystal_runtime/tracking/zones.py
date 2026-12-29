@@ -26,6 +26,13 @@ class LineZone(BaseModel):
     end: Point
     hysteresis_px: float = Field(default=4.0, ge=0.0, le=10000.0)
 
+    @field_validator("start", "end")
+    @classmethod
+    def _finite_point(cls, point: Point) -> Point:
+        if not all(math.isfinite(value) for value in point):
+            raise ValueError("Line coordinates must be finite.")
+        return point
+
     @model_validator(mode="after")
     def _line_has_length(self) -> LineZone:
         if self.start == self.end:
@@ -46,6 +53,8 @@ class PolygonZone(BaseModel):
     @field_validator("points")
     @classmethod
     def _polygon_has_area(cls, points: list[Point]) -> list[Point]:
+        if not all(math.isfinite(value) for point in points for value in point):
+            raise ValueError("Polygon coordinates must be finite.")
         if any(points[index] == points[(index + 1) % len(points)] for index in range(len(points))):
             raise ValueError("A polygon zone cannot contain a zero-length edge.")
         area = sum(
@@ -106,6 +115,8 @@ class ZoneEventProcessor:
                 (tracked.detection.bbox.x1 + tracked.detection.bbox.x2) / 2.0,
                 tracked.detection.bbox.y2,
             )
+            if not all(math.isfinite(value) for value in point):
+                raise ValueError("Tracked positions must be finite.")
             track_state = self._states.setdefault(track_id, {})
             self._states.move_to_end(track_id)
             previous = self._last_seen.get(track_id)
@@ -149,8 +160,20 @@ class ZoneEventProcessor:
             return None
         current_side = 1 if signed_distance > 0 else -1
         previous_side = state.get("side")
-        state["side"] = current_side
+        previous_point, previous_distance = state.get("point"), state.get("distance")
+        state.update(side=current_side, point=point, distance=signed_distance)
         if previous_side is None or previous_side == current_side:
+            return None
+        fraction = previous_distance / (previous_distance - signed_distance)
+        crossing = (
+            previous_point[0] + fraction * (point[0] - previous_point[0]),
+            previous_point[1] + fraction * (point[1] - previous_point[1]),
+        )
+        projection = (
+            (crossing[0] - start[0]) * (end[0] - start[0])
+            + (crossing[1] - start[1]) * (end[1] - start[1])
+        ) / length**2
+        if not 0 <= projection <= 1:
             return None
         direction = "negative_to_positive" if current_side > 0 else "positive_to_negative"
         return self._event(

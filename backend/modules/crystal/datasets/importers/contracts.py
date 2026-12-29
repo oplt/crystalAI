@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 DatasetTaskType = Literal[
@@ -41,7 +41,7 @@ def split_for_group_key(
     seed: int,
     train_ratio: float,
     validation_ratio: float,
-) -> str:
+) -> Literal["train", "validation", "test"]:
     digest = hashlib.sha256(f"{seed}:{group_key}".encode()).digest()
     value = int.from_bytes(digest[:4], "big") / 2**32
     if value < train_ratio:
@@ -123,9 +123,13 @@ class DatasetImportResult:
     def to_manifest(self, *, seed: int = 42) -> dict[str, Any]:
         counts = {"train": 0, "validation": 0, "test": 0}
         splits: dict[str, str] = {}
+        content_splits: dict[str, str] = {}
         for item in self.items:
             counts[item.split] = counts.get(item.split, 0) + 1
-            splits[item.sequence_key] = item.split
+            if splits.setdefault(item.sequence_key, item.split) != item.split:
+                raise ValueError("Source splits conflict within one group")
+            if content_splits.setdefault(item.checksum, item.split) != item.split:
+                raise ValueError("Duplicate image content crosses source splits")
         return {
             "task_type": self.task_type,
             "format": self.annotation_format,
@@ -149,39 +153,42 @@ def split_items_by_group(
     train_ratio: float = 0.7,
     validation_ratio: float = 0.15,
 ) -> list[ImportedItem]:
-    """Assign splits strictly by group/sequence key; never reassign held-out test items."""
-    group_assignments: dict[str, Literal["train", "validation", "test"]] = {}
-    output: list[ImportedItem] = []
+    """Resolve every source constraint before assigning any group member."""
+    if not (
+        0 <= train_ratio <= 1 and 0 <= validation_ratio <= 1 and train_ratio + validation_ratio <= 1
+    ):
+        raise ValueError("Invalid split ratios")
+    assignments: dict[str, Literal["train", "validation", "test"]] = {}
     for item in items:
-        if item.held_out_benchmark or item.split_provenance == "source_test_holdout":
-            assigned: Literal["train", "validation", "test"] = "test"
-            group_assignments[item.sequence_key] = "test"
-        else:
-            existing = group_assignments.get(item.sequence_key)
-            if existing is None:
-                raw = split_for_group_key(
-                    item.sequence_key,
-                    seed=seed,
-                    train_ratio=train_ratio,
-                    validation_ratio=validation_ratio,
-                )
-                existing = raw  # type: ignore[assignment]
-                group_assignments[item.sequence_key] = existing
-            assigned = existing
-        output.append(
-            ImportedItem(
-                relative_path=item.relative_path,
-                filename=item.filename,
-                checksum=item.checksum,
-                size_bytes=item.size_bytes,
-                task_type=item.task_type,
-                annotation_format=item.annotation_format,
-                sequence_key=item.sequence_key,
-                split=assigned,
-                split_provenance=item.split_provenance,
-                annotations=item.annotations,
-                metadata=item.metadata,
-                held_out_benchmark=item.held_out_benchmark,
+        target = (
+            "test"
+            if item.held_out_benchmark
+            else (
+                item.split
+                if item.split_provenance in {"source_official", "source_test_holdout"}
+                else None
             )
         )
-    return output
+        if target is not None and assignments.setdefault(item.sequence_key, target) != target:
+            raise ValueError("Source splits conflict within one group")
+    locked = set(assignments)
+    for item in items:
+        if item.sequence_key not in assignments:
+            assignments[item.sequence_key] = split_for_group_key(
+                item.sequence_key,
+                seed=seed,
+                train_ratio=train_ratio,
+                validation_ratio=validation_ratio,
+            )
+    return [
+        replace(
+            item,
+            split=assignments[item.sequence_key],
+            split_provenance="inherited_source_group"
+            if item.sequence_key in locked
+            and not item.held_out_benchmark
+            and item.split_provenance not in {"source_official", "source_test_holdout"}
+            else item.split_provenance,
+        )
+        for item in items
+    ]

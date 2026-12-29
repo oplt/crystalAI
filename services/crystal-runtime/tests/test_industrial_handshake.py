@@ -3,6 +3,8 @@
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from crystal_runtime.industrial import contracts
 from crystal_runtime.industrial.handshake import IndustrialHandshake
 
@@ -178,3 +180,20 @@ def test_ledger_rejects_invalid_payloads_without_state_change(tmp_path: Path) ->
     )
     assert len(handshake.submitted_sequences()) == count
     assert handshake.record("seq-7").inspection_id == "inspection-1"
+
+
+def test_corrupt_ledger_fails_closed(tmp_path):
+    from crystal_runtime.industrial.contracts import IndustrialContractError
+
+    (tmp_path / "handshake.json").write_text("invalid json")
+    with pytest.raises(IndustrialContractError, match="corrupt"):
+        IndustrialHandshake(integration_id="integration", ledger_dir=tmp_path)
+
+
+def test_ledger_saturation_rejects_new_trigger_without_losing_pending(monkeypatch):
+    monkeypatch.setattr("crystal_runtime.industrial.handshake.MAX_LEDGER_RECORDS", 1)
+    handshake = IndustrialHandshake(integration_id="integration")
+    handshake.observe_trigger(_trigger("first"), now=NOW)
+    with pytest.raises(contracts.IndustrialContractError, match="full"):
+        handshake.observe_trigger(_trigger("second"), now=NOW)
+    assert handshake.record("first", "product-a").sequence_id == "first"

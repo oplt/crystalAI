@@ -314,3 +314,21 @@ def test_seeded_target_pose_is_deterministic_and_stays_in_workspace() -> None:
         assert np.isclose(float(quaternion[3]), np.cos(pose.yaw_rad / 2.0), atol=1e-9)
     with pytest.raises(ValueError, match="seed"):
         seeded_target_pose(-1)
+
+
+@pytest.mark.parametrize("error", [float("nan"), float("inf"), -0.01])
+def test_nonfinite_or_negative_grasp_feedback_cannot_report_success(error):
+    observed = []
+    ports = FakePickPorts(verification=PickVerification(True, True, error))
+    with pytest.raises(PickWorkflowError, match="Post-action"):
+        _run(ports, record=lambda state, data: observed.append(state))
+    assert observed[-1] == PickState.FAILED
+    assert PickState.SUCCEEDED not in observed
+
+
+def test_unexpected_adapter_failure_records_a_terminal_failure():
+    ports = FakePickPorts(observe_hook=lambda: (_ for _ in ()).throw(RuntimeError("sensor failed")))
+    states = []
+    with pytest.raises(PickWorkflowError, match="adapter failed"):
+        _run(ports, record=lambda state, data: states.append(state))
+    assert states == [PickState.FAILED]

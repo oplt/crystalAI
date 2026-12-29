@@ -165,11 +165,11 @@ def test_state_machine_duplicate_epoch_reset_and_late_ack() -> None:
     assert sm.state == HandshakeState.AWAITING_ACK
 
     # Mismatched ACK is rejected without clearing current wait.
-    assert sm.handle_ack(epoch=1, sequence=99, now=10.4) == AckOutcome.MISMATCHED
+    assert sm.handle_ack(epoch=1, sequence=99, product_id="p-1", now=10.4) == AckOutcome.MISMATCHED
     assert sm.state == HandshakeState.AWAITING_ACK
 
     # Late ACK after ack_timeout expires without corrupting state.
-    assert sm.handle_ack(epoch=1, sequence=1, now=11.0) == AckOutcome.LATE
+    assert sm.handle_ack(epoch=1, sequence=1, product_id="p-1", now=11.0) == AckOutcome.LATE
     assert sm.metrics.late_acks == 1
     assert sm.state == HandshakeState.READY
 
@@ -188,7 +188,7 @@ def test_state_machine_duplicate_epoch_reset_and_late_ack() -> None:
         DecisionPayload(epoch=2, sequence=1, product_id="p-r1", decision="fail"),
         now=11.2,
     )
-    assert sm.handle_ack(epoch=2, sequence=1, now=11.3) == AckOutcome.ACCEPTED
+    assert sm.handle_ack(epoch=2, sequence=1, product_id="p-r1", now=11.3) == AckOutcome.ACCEPTED
     assert sm.metrics.acks_received == 1
     assert sm.state == HandshakeState.READY
 
@@ -300,7 +300,11 @@ def test_full_trace_trigger_frame_decision_ack_over_live_opcua() -> None:
             assert envelope["safety_classification"] == SAFETY_CLASSIFICATION
             assert envelope["certified_safety_control"] is False
 
-            await sim.send_ack(sequence=telemetry["sequence"])
+            await sim.send_ack(
+                sequence=telemetry["sequence"],
+                epoch=telemetry["epoch"],
+                product_id=telemetry["product_id"],
+            )
             deadline = asyncio.get_running_loop().time() + 3.0
             while (
                 client.state_machine.metrics.acks_received < 1
@@ -432,5 +436,116 @@ def test_sim_node_types_match_client_expectations() -> None:
             assert dv.Value.Value == SAFETY_CLASSIFICATION
         finally:
             await sim.stop()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "epoch,sequence,product",
+    [
+        (None, None, None),
+        (1, 1, None),
+        (1, 1, "wrong"),
+        (2, 1, "part"),
+        (1, 2, "part"),
+    ],
+)
+def test_incomplete_or_wrong_ack_never_clears_active_product(epoch, sequence, product):
+    sm = HandshakeStateMachine()
+    sm.mark_connected(now=0)
+    sm.handle_trigger(epoch=1, sequence=1, product_id="part", now=0)
+    sm.record_result(
+        DecisionPayload(epoch=1, sequence=1, product_id="part", decision="PASS"), now=1
+    )
+    assert (
+        sm.handle_ack(epoch=epoch, sequence=sequence, product_id=product, now=2)
+        == AckOutcome.MISMATCHED
+    )
+    assert sm.state == HandshakeState.AWAITING_ACK
+    # Even beyond the deadline, an unrelated ACK cannot release this product.
+    assert (
+        sm.handle_ack(epoch=epoch, sequence=sequence, product_id=product, now=100)
+        == AckOutcome.MISMATCHED
+    )
+    assert sm.active_trigger.product_id == "part"
+
+
+def test_result_for_wrong_product_is_rejected():
+    sm = HandshakeStateMachine()
+    sm.mark_connected(now=0)
+    sm.handle_trigger(epoch=1, sequence=1, product_id="part", now=0)
+    with pytest.raises(Exception, match="correlation"):
+        sm.record_result(DecisionPayload(epoch=1, sequence=1, product_id="wrong", decision="PASS"))
+    assert sm.state == HandshakeState.BUSY
+
+
+def test_queue_overflow_faults_readiness():
+    from types import SimpleNamespace
+
+    from crystal_runtime.industrial.opcua import _TriggerSubscriptionHandler
+
+    sm = HandshakeStateMachine()
+    sm.mark_connected()
+    queue = asyncio.Queue(maxsize=1)
+    queue.put_nowait(("trigger", True))
+    handler = _TriggerSubscriptionHandler({"trigger": "trigger"}, queue, sm)
+    handler.datachange_notification(
+        SimpleNamespace(nodeid=SimpleNamespace(to_string=lambda: "trigger")), True, None
+    )
+    assert sm.state == HandshakeState.FAULTED
+    assert sm.metrics.queue_overflows == 1
+
+
+def test_atomic_ack_envelope_never_uses_current_trigger_fields():
+    from unittest.mock import AsyncMock
+
+    async def run():
+        config = _make_config(
+            "opc.tcp://127.0.0.1:4840",
+            {key: f"ns=2;s={key}" for key in ("trigger", "ready", "busy", "result", "ack")},
+        )
+        client = OpcUaHandshakeClient(config, AsyncMock())
+        client._nodes = {"epoch": AsyncMock(), "sequence": AsyncMock()}
+        assert await client._read_ack_context() == (None, None, None)
+        client._nodes["ack_envelope"] = AsyncMock()
+        client._nodes["ack_envelope"].read_value.return_value = json.dumps(
+            {"epoch": 7, "sequence": 3, "product_id": "old-product"}
+        )
+        assert await client._read_ack_context() == (7, 3, "old-product")
+        client._nodes["epoch"].read_value.assert_not_awaited()
+        client._nodes["sequence"].read_value.assert_not_awaited()
+
+    asyncio.run(run())
+
+
+def test_inference_runs_as_one_bounded_task_without_blocking_event_processing():
+    from unittest.mock import AsyncMock
+
+    async def run():
+        gate = asyncio.Event()
+
+        async def handler(trigger):
+            await gate.wait()
+            return DecisionPayload(epoch=1, sequence=1, product_id="part", decision="PASS")
+
+        config = _make_config(
+            "opc.tcp://127.0.0.1:4840",
+            {key: f"ns=2;s={key}" for key in ("trigger", "ready", "busy", "result", "ack")},
+        )
+        client = OpcUaHandshakeClient(config, handler)
+        client.state_machine.mark_connected()
+        client._read_trigger_context = AsyncMock(return_value=(1, 1, "part"))
+        client._write_handshake_flag = AsyncMock()
+        client._write_result_envelope = AsyncMock()
+        await client.process_event("trigger", True)
+        assert client._decision_task is not None
+        assert not client._decision_task.done()
+        client.state_machine.record_heartbeat(1)
+        assert client.state_machine.check_health() is None
+        assert await client.process_event("trigger", True) == TriggerOutcome.DUPLICATE
+        gate.set()
+        await client._decision_task
+        client._write_result_envelope.assert_awaited_once()
+        assert client.state_machine.state == HandshakeState.AWAITING_ACK
 
     asyncio.run(run())

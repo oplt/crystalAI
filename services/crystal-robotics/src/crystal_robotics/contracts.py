@@ -177,6 +177,15 @@ class SimulationRgbdFrame(BaseModel):
         max_age_seconds: float = 2.0,
         future_tolerance_seconds: float = 0.1,
     ) -> None:
+        if (
+            not math.isfinite(max_age_seconds)
+            or max_age_seconds <= 0
+            or not math.isfinite(future_tolerance_seconds)
+            or future_tolerance_seconds < 0
+        ):
+            raise ValueError("Frame freshness tolerances must be finite and bounded.")
+        if now is not None and (now.tzinfo is None or now.utcoffset() is None):
+            raise ValueError("Reference timestamp must include a timezone.")
         reference = now.astimezone(UTC) if now is not None else datetime.now(UTC)
         age = (reference - self.observed_at).total_seconds()
         if age < -future_tolerance_seconds:

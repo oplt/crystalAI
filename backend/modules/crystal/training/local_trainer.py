@@ -12,6 +12,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+_EXPORT_METRIC_ABSOLUTE_TOLERANCE = 0.01
+
 
 def extract_held_out_metrics(test_metrics: Any) -> dict[str, float]:
     """Read the detection DetMetrics returned by YOLO.val(split='test')."""
@@ -150,6 +152,16 @@ def _held_out_metrics(pytorch_metrics: Any, onnx_metrics: Any) -> dict[str, Any]
         "test": onnx_measured,
         "onnx_test": onnx_measured,
         "pytorch_test": pytorch_measured,
+        "export_parity": {
+            "metric_absolute_tolerance": _EXPORT_METRIC_ABSOLUTE_TOLERANCE,
+            "absolute_deltas": {
+                key: abs(onnx_measured[key] - pytorch_measured[key]) for key in onnx_measured
+            },
+            "within_tolerance": all(
+                abs(onnx_measured[key] - pytorch_measured[key]) <= _EXPORT_METRIC_ABSOLUTE_TOLERANCE
+                for key in onnx_measured
+            ),
+        },
         "measured_at": time.time(),
     }
 

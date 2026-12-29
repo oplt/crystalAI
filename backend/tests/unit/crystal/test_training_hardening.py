@@ -1,6 +1,7 @@
 """Training boundary, metric, lineage and external-import tests."""
 
 import hashlib
+import io
 import json
 import zipfile
 from pathlib import Path
@@ -16,9 +17,17 @@ from backend.modules.crystal.model_registry.schemas import (
 from backend.modules.crystal.training import providers
 from backend.modules.crystal.training import router as training_router
 from backend.modules.crystal.training import service as training_service
+from backend.modules.crystal.training.external_runner import (
+    verify_package,
+    write_resolved_data_yaml,
+)
 from backend.modules.crystal.training.local_trainer import extract_held_out_metrics
 from backend.modules.crystal.training.providers import ExternalTrainingProvider
-from backend.modules.crystal.training.schemas import TrainingJobCreate, ValidatedTrainingConfig
+from backend.modules.crystal.training.schemas import (
+    HeldOutEvaluation,
+    TrainingJobCreate,
+    ValidatedTrainingConfig,
+)
 from fastapi import HTTPException
 from pydantic import ValidationError
 
@@ -293,7 +302,7 @@ async def test_external_import_rejects_mismatched_target_model(monkeypatch):
     monkeypatch.setattr(training_service, "workspace_get", AsyncMock(return_value=job))
     with pytest.raises(HTTPException) as error:
         await training_service.complete_external_import(
-            Mock(),
+            Mock(rollback=AsyncMock()),
             user_id="user-1",
             job_id="job-1",
             filename="model.onnx",
@@ -352,6 +361,7 @@ async def test_external_import_requires_validated_matching_artifact(monkeypatch,
     )
     db = Mock(execute=AsyncMock(return_value=SimpleNamespace(rowcount=1)))
     db.commit = AsyncMock()
+    db.rollback = AsyncMock()
     db.refresh = AsyncMock()
     kwargs = dict(
         user_id="user-1",
@@ -366,6 +376,9 @@ async def test_external_import_requires_validated_matching_artifact(monkeypatch,
         db.execute.assert_awaited_once()
         assert upload.call_args.kwargs["metadata_json"]["class_names"] == ["dent", "scratch"]
         assert upload.call_args.kwargs["provenance_json"]["job_id"] == "job-1"
+        assert upload.call_args.kwargs["commit"] is False
+        db.refresh.assert_any_await(job, with_for_update=True)
+        db.commit.assert_awaited_once()
     else:
         with pytest.raises(HTTPException, match="failed model validation"):
             await training_service.complete_external_import(db, **kwargs)
@@ -394,3 +407,235 @@ async def test_external_package_download_checks_checksum_and_job_access(tmp_path
     )
     assert response.body == content
     get_job.assert_awaited_once()
+
+
+@pytest.mark.parametrize("bad", [None, True, "0.5", float("nan"), float("inf"), -0.01, 1.01])
+def test_invalid_actual_box_metrics_are_rejected(bad):
+    with pytest.raises(RuntimeError):
+        extract_held_out_metrics(
+            SimpleNamespace(box=SimpleNamespace(map50=bad, map=0.2, mp=0.3, mr=0.4))
+        )
+
+
+def test_zero_box_metric_survives_and_top_level_metrics_are_ignored():
+    result = SimpleNamespace(box=SimpleNamespace(map50=0.0, map=0.25, mp=0.5, mr=0.75), map50=0.99)
+    assert extract_held_out_metrics(result) == {
+        "map50": 0.0,
+        "map50_95": 0.25,
+        "precision": 0.5,
+        "recall": 0.75,
+    }
+
+
+@pytest.mark.asyncio
+async def test_local_submission_rejected_before_dataset_access(monkeypatch):
+    monkeypatch.setattr(training_service, "authorize_crystal_operator", AsyncMock())
+    dataset = AsyncMock()
+    monkeypatch.setattr(training_service, "_published_training_dataset", dataset)
+    with pytest.raises(HTTPException) as error:
+        await training_service.create_job(
+            Mock(),
+            user_id="user",
+            dataset_version_id="dataset",
+            model_id=None,
+            name="local",
+            provider="local",
+            config={},
+            idempotency_key="request",
+        )
+    assert error.value.status_code == 503
+    assert "worker health" in error.value.detail
+    dataset.assert_not_awaited()
+
+
+def test_external_capability_does_not_depend_on_local_readiness():
+    capabilities = training_service.training_provider_capabilities()
+    assert not capabilities["local"].ready
+    assert capabilities["external"].enabled and capabilities["external"].ready
+    assert capabilities["external"].supported_tasks == ("object_detection",)
+
+
+@pytest.mark.asyncio
+async def test_external_creation_exports_without_worker_execution(monkeypatch):
+    monkeypatch.setattr(training_service, "authorize_crystal_operator", AsyncMock())
+    monkeypatch.setattr(
+        training_service,
+        "_published_training_dataset",
+        AsyncMock(return_value=SimpleNamespace(checksum="snapshot", manifest_json={})),
+    )
+    result = providers.TrainingProviderResult(
+        metrics={},
+        logs=[],
+        portable_export={},
+        export_checksum="checksum",
+        export_storage_key="package.zip",
+    )
+    provider = Mock(execute=Mock(return_value=result))
+    monkeypatch.setattr(training_service, "get_training_provider", lambda _name: provider)
+    execute_job = AsyncMock(side_effect=AssertionError("External job must not execute"))
+    monkeypatch.setattr(training_service, "execute_job", execute_job)
+    monkeypatch.setattr(
+        training_service, "AuditRepository", lambda _db: SimpleNamespace(log=AsyncMock())
+    )
+    db = Mock(
+        scalar=AsyncMock(return_value=None),
+        flush=AsyncMock(),
+        commit=AsyncMock(),
+        refresh=AsyncMock(),
+    )
+    job = await training_service.create_job(
+        db,
+        user_id="user",
+        dataset_version_id="dataset",
+        model_id=None,
+        name="external",
+        provider="external",
+        config={},
+        idempotency_key="request",
+    )
+    assert job.status == "waiting_import"
+    assert job.export_storage_key == "package.zip"
+    provider.execute.assert_called_once()
+    execute_job.assert_not_awaited()
+
+
+@pytest.mark.parametrize("bad", [True, float("nan"), float("inf")])
+def test_external_evaluation_schema_rejects_bad_metrics(bad):
+    with pytest.raises(ValidationError):
+        HeldOutEvaluation(map50=bad, map50_95=0.1, precision=0.2, recall=0.3)
+
+
+@pytest.mark.asyncio
+async def test_import_failure_rolls_back_and_compensates_staged_artifact(monkeypatch):
+    async def fail(_db, *, staged_artifacts, **_kwargs):
+        staged_artifacts.append("staged/model.onnx")
+        raise HTTPException(status_code=422, detail="invalid ONNX")
+
+    monkeypatch.setattr(training_service, "_complete_external_import", fail)
+    cleanup = AsyncMock()
+    monkeypatch.setattr(training_service.registry_service, "discard_uncommitted_artifact", cleanup)
+    db = Mock(rollback=AsyncMock(), commit=AsyncMock())
+    with pytest.raises(HTTPException):
+        await training_service.complete_external_import(db)
+    db.rollback.assert_awaited_once()
+    db.commit.assert_not_awaited()
+    cleanup.assert_awaited_once_with("staged/model.onnx")
+
+
+def test_portable_package_verifies_and_resolves_paths_outside_cwd(tmp_path, monkeypatch):
+    monkeypatch.setattr(providers.settings, "STORAGE_LOCAL_ROOT", str(tmp_path / "storage"))
+    result = ExternalTrainingProvider().execute(
+        job_id="portable",
+        dataset_version=SimpleNamespace(
+            checksum="a" * 64, manifest_json={"classes": [{"id": 0, "name": "part"}], "items": []}
+        ),
+        config={
+            "epochs": 1,
+            "batch_size": 2,
+            "image_size": 64,
+            "learning_rate": 0.001,
+            "seed": 42,
+            "base_model": "yolo11n.pt",
+            "device": "cpu",
+        },
+    )
+    root = tmp_path / "extracted"
+    with zipfile.ZipFile(
+        io.BytesIO((tmp_path / "storage" / result.export_storage_key).read_bytes())
+    ) as archive:
+        archive.extractall(root)
+    verify_package(root)
+    monkeypatch.chdir(tmp_path)
+    target = write_resolved_data_yaml(root, tmp_path / "output")
+    assert str(root / "dataset") in target.read_text()
+    (root / "training_core.py").write_text("modified")
+    with pytest.raises(ValueError, match="checksum"):
+        verify_package(root)
+
+
+@pytest.mark.asyncio
+async def test_cancelled_import_is_rechecked_under_lock_before_registry_writes(monkeypatch):
+    monkeypatch.setattr(training_service, "authorize_crystal_operator", AsyncMock())
+    job = SimpleNamespace(
+        provider="external",
+        status="waiting_import",
+        model_id=None,
+        dataset_checksum="a" * 64,
+        config_json={
+            "epochs": 1,
+            "batch_size": 2,
+            "image_size": 64,
+            "learning_rate": 0.001,
+            "seed": 42,
+            "base_model": "yolo11n.pt",
+            "device": "cpu",
+        },
+    )
+    monkeypatch.setattr(training_service, "workspace_get", AsyncMock(return_value=job))
+
+    async def cancel_under_lock(_db, current):
+        current.status = "cancelled"
+
+    monkeypatch.setattr(training_service.training_repository, "lock_import_job", cancel_under_lock)
+    create = AsyncMock()
+    monkeypatch.setattr(training_service.registry_service, "create_model", create)
+    db = Mock(rollback=AsyncMock(), commit=AsyncMock())
+    with pytest.raises(HTTPException, match="changed during import"):
+        await training_service.complete_external_import(
+            db,
+            user_id="user",
+            job_id="job",
+            filename="model.onnx",
+            content=b"onnx",
+            dataset_checksum="a" * 64,
+            evaluation={"map50": 0.0, "map50_95": 0.0, "precision": 0.0, "recall": 0.0},
+        )
+    create.assert_not_awaited()
+    db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("same_artifact", [True, False])
+async def test_completed_import_retry_reuses_exact_artifact_only(monkeypatch, same_artifact):
+    monkeypatch.setattr(training_service, "authorize_crystal_operator", AsyncMock())
+    content = b"original-onnx"
+    job = SimpleNamespace(
+        provider="external",
+        status="completed",
+        model_id="model",
+        model_version_id="version",
+        dataset_checksum="a" * 64,
+        config_json={
+            "epochs": 1,
+            "batch_size": 2,
+            "image_size": 64,
+            "learning_rate": 0.001,
+            "seed": 42,
+            "base_model": "yolo11n.pt",
+            "device": "cpu",
+        },
+    )
+    monkeypatch.setattr(training_service, "workspace_get", AsyncMock(return_value=job))
+    monkeypatch.setattr(training_service.training_repository, "lock_import_job", AsyncMock())
+    monkeypatch.setattr(
+        training_service.registry_repository,
+        "get_version",
+        AsyncMock(return_value=SimpleNamespace(checksum=hashlib.sha256(content).hexdigest())),
+    )
+    upload = AsyncMock()
+    monkeypatch.setattr(training_service.registry_service, "upload_model_version", upload)
+    db = Mock(commit=AsyncMock(), rollback=AsyncMock(), refresh=AsyncMock())
+    kwargs = dict(
+        user_id="user",
+        job_id="job",
+        filename="model.onnx",
+        content=content if same_artifact else b"other-onnx",
+        dataset_checksum="a" * 64,
+        evaluation={"map50": 0.0, "map50_95": 0.0, "precision": 0.0, "recall": 0.0},
+    )
+    if same_artifact:
+        assert await training_service.complete_external_import(db, **kwargs) is job
+    else:
+        with pytest.raises(HTTPException, match="changed during import"):
+            await training_service.complete_external_import(db, **kwargs)
+    upload.assert_not_awaited()

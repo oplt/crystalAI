@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { QueryBoundary } from "@/components/ui/QueryBoundary";
 import { ROUTES } from "@/lib/routePaths";
 import { CameraLiveWorkspace } from "../components/CameraLiveWorkspace";
-import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
 import { useCrystalCamera, useCrystalCameraHealth } from "../hooks/useCrystalCameras";
 import { crystalErrorPresentation } from "../utils";
 
@@ -24,7 +23,6 @@ export default function CrystalCameraInspectionPage() {
     return (
         <PageShell width="wide">
             <Stack gap="lg">
-                <CrystalWorkspaceNav />
                 <PageHeader
                     title={camera ? `Live inspection: ${camera.name}` : "Live camera inspection"}
                     description={

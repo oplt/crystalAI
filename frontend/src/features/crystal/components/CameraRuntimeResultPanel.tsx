@@ -59,6 +59,7 @@ type CameraRuntimeResultPanelProps = {
 export function CameraRuntimeResultPanel({ result, frameNumber }: CameraRuntimeResultPanelProps) {
     return (
         <SectionCard
+            descriptionAsTooltip
             title="Latest runtime result"
             description="Persisted detections and rule evaluation for the latest camera frame."
         >

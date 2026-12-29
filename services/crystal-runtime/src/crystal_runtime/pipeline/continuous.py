@@ -182,6 +182,9 @@ class ContinuousPipeline:
         if callable(configure_stages):
             configure_stages(self._config)
         self._stage_executor = stage_executor
+        self._tracking_lock = threading.RLock()
+        self._tracking_scope: tuple | None = None
+        self._last_tracking_timestamp: float | None = None
         self._tracker: Tracker | None = tracker
         self._tracking_enabled = self._config.tracking_enabled or tracker is not None
         if self._tracking_enabled and self._tracker is None:
@@ -580,6 +583,10 @@ class ContinuousPipeline:
         return result, evaluation
 
     def _apply_tracking(self, result: PipelineResult, frame: ImageFrame) -> None:
+        with self._tracking_lock:
+            self._apply_tracking_locked(result, frame)
+
+    def _apply_tracking_locked(self, result: PipelineResult, frame: ImageFrame) -> None:
         if not self._tracking_enabled:
             return
         if (
@@ -589,7 +596,6 @@ class ContinuousPipeline:
             self._reset_tracking_session()
             self._processed_tracking_generation = frame.source_generation
         timestamp = _as_utc(frame.acquired_at).timestamp()
-        tracked = self._tracker.update(result.detections, timestamp=timestamp)
         recipe = self._recipe
         camera_id = (
             frame.camera_id
@@ -597,6 +603,22 @@ class ContinuousPipeline:
             or (recipe.camera_id if recipe is not None else None)
             or "runtime"
         )
+        scope = (camera_id, frame.source, result.model_id, result.model_version)
+        changed_scope = self._tracking_scope is not None and scope != self._tracking_scope
+        delta = (
+            timestamp - self._last_tracking_timestamp
+            if self._last_tracking_timestamp is not None
+            else None
+        )
+        if changed_scope or (
+            delta is not None and abs(delta) > self._config.tracking_max_gap_seconds
+        ):
+            self._reset_tracking_session()
+        elif delta is not None and delta <= 0:
+            raise ValueError("Tracking frames must have strictly increasing timestamps.")
+        self._tracking_scope = scope
+        tracked = self._tracker.update(result.detections, timestamp=timestamp)
+        self._last_tracking_timestamp = timestamp
         namespaced: list[TrackedDetection] = []
         detections = []
         for item in tracked:
@@ -620,6 +642,12 @@ class ContinuousPipeline:
         )
 
     def _reset_tracking_session(self) -> None:
+        with self._tracking_lock:
+            self._reset_tracking_session_locked()
+
+    def _reset_tracking_session_locked(self) -> None:
+        self._tracking_scope = None
+        self._last_tracking_timestamp = None
         self._session_id = uuid4().hex
         if self._tracker is not None:
             self._tracker.reset()
@@ -892,6 +920,7 @@ class ContinuousPipeline:
         self._allow_restart = False
         if allow_restart:
             self._recipe_error = None
+            self._reset_tracking_session()
         self._ever_started = True
         self._closed = False
         self._stop_event.clear()
@@ -1260,6 +1289,10 @@ class ContinuousPipeline:
         self._configure_recipe_tracking(recipe)
 
     def _configure_recipe_tracking(self, recipe: ActiveRecipe) -> None:
+        with self._tracking_lock:
+            self._configure_recipe_tracking_locked(recipe)
+
+    def _configure_recipe_tracking_locked(self, recipe: ActiveRecipe) -> None:
         zones = recipe.tracking_zones or self._config.tracking_zones
         self._zone_processor = ZoneEventProcessor(
             zones,

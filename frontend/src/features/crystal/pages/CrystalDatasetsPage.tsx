@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Database } from "lucide-react";
 import { crystalApi } from "@/api/crystal";
-import { SectionCard } from "@/components/Section";
+import { ResponsiveCardGrid, SectionCard } from "@/components/Section";
 import { queryKeys } from "@/lib/queryKeys";
 import { DatasetVersions } from "../configuration/DatasetVersions";
 import { OperationForm, RecordSelect, ResourceFields } from "../configuration/OperationForm";
@@ -23,27 +23,29 @@ export default function CrystalDatasetsPage() {
             icon={Database}
         >
             <ResourceBoundary query={datasets}>
-                <SectionCard title="Create dataset">
-                    <OperationForm
-                        schema={resourceSchema}
-                        mutationFn={crystalApi.createDataset}
-                        invalidate={[queryKeys.crystal.datasets]}
-                        label="Create dataset"
-                        onSuccess={(dataset) => setSelected(dataset.id)}
-                    >
-                        <ResourceFields />
-                    </OperationForm>
-                </SectionCard>
-                <SectionCard title="Dataset catalog">
-                    <ResourceList items={datasets.data ?? []} render={(dataset) => <p>{dataset.name}</p>} />
-                    <RecordSelect
-                        name="dataset"
-                        label="Dataset to configure"
-                        options={datasets.data ?? []}
-                        value={activeId}
-                        onChange={(event) => setSelected(event.target.value)}
-                    />
-                </SectionCard>
+                <ResponsiveCardGrid columns={2}>
+                    <SectionCard title="Create dataset">
+                        <OperationForm
+                            schema={resourceSchema}
+                            mutationFn={crystalApi.createDataset}
+                            invalidate={[queryKeys.crystal.datasets]}
+                            label="Create dataset"
+                            onSuccess={(dataset) => setSelected(dataset.id)}
+                        >
+                            <ResourceFields />
+                        </OperationForm>
+                    </SectionCard>
+                    <SectionCard title="Dataset catalog">
+                        <ResourceList items={datasets.data ?? []} render={(dataset) => <p>{dataset.name}</p>} />
+                        <RecordSelect
+                            name="dataset"
+                            label="Dataset to configure"
+                            options={datasets.data ?? []}
+                            value={activeId}
+                            onChange={(event) => setSelected(event.target.value)}
+                        />
+                    </SectionCard>
+                </ResponsiveCardGrid>
                 {activeId ? <DatasetVersions key={activeId} datasetId={activeId} /> : null}
             </ResourceBoundary>
         </ResourcePage>

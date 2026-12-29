@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Cable } from "lucide-react";
 import { z } from "zod";
 import { crystalApi, type CrystalIndustrialIntegration } from "@/api/crystal";
-import { SectionCard } from "@/components/Section";
+import { ResponsiveCardGrid, SectionCard } from "@/components/Section";
 import { Badge } from "@/components/ui/badge";
 import { queryKeys } from "@/lib/queryKeys";
 import { OperationForm, TextField } from "../configuration/OperationForm";
@@ -178,36 +178,38 @@ export default function CrystalIndustrialIntegrationsPage() {
             description="Configure HTTPS webhooks and review OPC UA / MQTT handshake readiness states."
             icon={Cable}
         >
-            <UnavailableOperation
-                title="Direct PLC control disabled"
-                label="Connect PLC"
-                explanation="CONFIG_VALID, connected, and application-acknowledged states are tracked separately. Simulated or advisory feedback is not certified machine safety control."
-            />
-            <ResourceBoundary query={integrations}>
-                {canWrite ? (
-                    <SectionCard title="Create HTTPS webhook">
-                        <OperationForm
-                            schema={webhookSchema}
-                            mutationFn={crystalApi.createIndustrialIntegration}
-                            invalidate={[queryKeys.crystal.industrial]}
-                            label="Create webhook"
-                        >
-                            <TextField name="name" label="Name" required maxLength={128} />
-                            <TextField name="endpoint" label="HTTPS endpoint" type="url" required />
-                            <p className="text-sm text-muted-foreground">
-                                Webhook testing sends an HTTPS probe. Endpoint allowlists and server network policies
-                                still apply.
-                            </p>
-                        </OperationForm>
+            <ResponsiveCardGrid columns={3}>
+                <UnavailableOperation
+                    title="Direct PLC control disabled"
+                    label="Connect PLC"
+                    explanation="CONFIG_VALID, connected, and application-acknowledged states are tracked separately. Simulated or advisory feedback is not certified machine safety control."
+                />
+                <ResourceBoundary query={integrations}>
+                    {canWrite ? (
+                        <SectionCard title="Create HTTPS webhook">
+                            <OperationForm
+                                schema={webhookSchema}
+                                mutationFn={crystalApi.createIndustrialIntegration}
+                                invalidate={[queryKeys.crystal.industrial]}
+                                label="Create webhook"
+                            >
+                                <TextField name="name" label="Name" required maxLength={128} />
+                                <TextField name="endpoint" label="HTTPS endpoint" type="url" required />
+                                <p className="text-sm text-muted-foreground">
+                                    Webhook testing sends an HTTPS probe. Endpoint allowlists and server network
+                                    policies still apply.
+                                </p>
+                            </OperationForm>
+                        </SectionCard>
+                    ) : null}
+                    <SectionCard title="Configured integrations">
+                        <ResourceList
+                            items={integrations.data ?? []}
+                            render={(item) => <IntegrationRow item={item} canWrite={canWrite} />}
+                        />
                     </SectionCard>
-                ) : null}
-                <SectionCard title="Configured integrations">
-                    <ResourceList
-                        items={integrations.data ?? []}
-                        render={(item) => <IntegrationRow item={item} canWrite={canWrite} />}
-                    />
-                </SectionCard>
-            </ResourceBoundary>
+                </ResourceBoundary>
+            </ResponsiveCardGrid>
         </ResourcePage>
     );
 }

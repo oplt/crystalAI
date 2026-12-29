@@ -79,6 +79,7 @@ type InspectionDetailViewProps = {
 export function InspectionDetailView({ workspace, status, imageUrl }: InspectionDetailViewProps) {
     return (
         <SectionCard
+            descriptionAsTooltip
             title="Inspection progress"
             description="Execution state and inspection decision are tracked separately."
         >

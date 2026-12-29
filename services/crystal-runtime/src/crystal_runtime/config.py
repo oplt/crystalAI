@@ -110,6 +110,7 @@ class RuntimeConfig(BaseSettings):
 
     # Step 7 standalone acquisition and control-plane settings.
     tracking_enabled: bool = Field(default=False)
+    tracking_max_gap_seconds: float = Field(default=30.0, gt=0, le=3600, allow_inf_nan=False)
     tracking_zones: list[dict[str, Any]] = Field(default_factory=list)
     tracking_max_tracks: int = Field(default=4096, gt=0, le=100000)
     tracking_track_ttl_seconds: float = Field(default=60.0, gt=0.0, le=86400.0)

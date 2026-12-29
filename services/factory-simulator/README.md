@@ -72,3 +72,85 @@ docker compose -f infra/docker-compose.simulation.yml down
   provide client certificate + private key + server/trusted certificate, and supply
   username/password credentials.
 - Local loopback simulation may opt into `SIM_ALLOW_INSECURE=true` explicitly.
+
+## Identity-bound image replay
+
+Set `SIM_FRAME_OUTPUT_DIR` to a private, writable directory to enable the replay
+transport. Before publishing a trigger, the simulator writes immutable frame bytes
+and a SHA-256 manifest there. Runtime must mount this same directory **read-only**
+and start with `--industrial --simulation-replay-root /replay`. This is an explicit
+simulation mode; messages never choose filesystem paths. Each new simulator process
+gets a new run UUID, while duplicates within a run retain the same event UUID.
+Keep this directory private to the simulator/runtime service accounts. Do not edit
+files during a run. Archive ingestion is not supported by this transport.
+
+The simulation Compose stack uses its `replay-frames` named volume. Mount that volume
+at `/replay:ro` in the runtime container, using UID 10001, and retain the runtime's
+existing authenticated API configuration and runtime token. Configure the station's
+existing industrial integration with these exact topics:
+
+- Trigger: `crystal/simulator/sim-line-a/trigger`
+- Result: `crystal/simulator/sim-line-a/result`
+- Application acknowledgement: `crystal/simulator/sim-line-a/ack`
+- Heartbeat: `crystal/simulator/sim-line-a/heartbeat`
+
+Use the correct station ID in every topic. The isolated broker endpoint is
+`mqtt://mosquitto:1883` for containers on the simulation network; explicitly enable
+its existing insecure simulation policy and host allowlist. Telemetry remains on
+its separate `/telemetry` topic. Backend configuration alone does not establish
+connection health. Runtime ownership, station binding and authentication still
+come from the existing runtime registration and integration configuration.
+
+Local alternative, using the existing environments and no Compose volume:
+
+```bash
+mkdir -m 700 /tmp/crystal-replay
+SIM_FRAME_OUTPUT_DIR=/tmp/crystal-replay SIM_MQTT_HOST=127.0.0.1 \
+  uv run --directory services/factory-simulator factory-simulator
+# In another terminal, with an authenticated registered runtime and integration:
+services/crystal-runtime/.venv/bin/crystal-runtime --industrial \
+  --simulation-replay-root /tmp/crystal-replay
+```
+
+PNG/JPEG files reach the existing HTTP inspection upload without re-encoding.
+Synthetic PPM fixtures are decoded and encoded as lossless PNG for compatibility
+with that upload contract. Their telemetry checksum identifies the original PPM.
+Frames missing from storage, checksum mismatches and invalid correlation fail;
+there is no camera fallback.
+
+Set `SIM_SCENARIO_PATH=/app/scenarios/inspection_replay_v1.json` in Compose to run
+the included versioned fixture. For local execution use an absolute path to the
+same file under `services/factory-simulator/scenarios`. Supported scheduled events
+are `trigger`, `duplicate_trigger`, `ack_current_result` and `plc_restart`. Fixture
+checksums are declared in `frames`; `expected_outcomes` is an operator/test oracle,
+never an inference input. The scenario runner uses logical offsets and supports an
+injected clock/scheduler for tests. Live message expiry starts from current time.
+
+In ordinary replay mode every trigger waits up to `SIM_RESULT_TIMEOUT_SECONDS`
+(default 30) for its matching result before sending the application acknowledgement
+and moving on. Heartbeat continues while waiting. A timeout ends the run with an
+error and sends no acknowledgement. `replay_result` log entries contain run,
+station, epoch, sequence, product, frame checksum, inspection ID, decision, result
+event ID and acknowledgement publication state. Publication is not proof that the
+runtime/backend accepted the acknowledgement.
+
+Validation commands from repository root:
+
+```bash
+PYTHONPATH=services/crystal-runtime/src:services/factory-simulator/src \
+  services/crystal-runtime/.venv/bin/python -m pytest \
+  services/factory-simulator/tests/test_scenarios.py \
+  services/crystal-runtime/tests/test_replay_acquisition.py -q
+# With a disposable broker listening on localhost:18885:
+PYTHONPATH=services/crystal-runtime/src:services/factory-simulator/src \
+  REPLAY_TEST_MQTT_PORT=18885 services/crystal-runtime/.venv/bin/python -m pytest \
+  services/factory-simulator/tests/integration/test_replay_broker.py -q
+```
+
+The broker test verifies actual OPC UA server startup, MQTT trigger delivery and
+runtime frame acquisition; it does not perform backend inference. A complete
+inspection/result/ack demonstration requires a registered runtime, authenticated
+backend, published recipe and approved model artifact. Synthetic fixtures establish
+transport behavior, not detection accuracy. Disconnect/reconnect, runtime restart,
+queue saturation, stale heartbeat and delayed/wrong acknowledgement scenario
+orchestration are not implemented by this scenario runner yet.

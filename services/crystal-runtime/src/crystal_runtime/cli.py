@@ -210,6 +210,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Run the factory-local industrial MQTT edge connector.",
     )
+    parser.add_argument("--simulation-replay-root", type=Path, default=None)
     parser.add_argument("--industrial-ledger-dir", type=Path, default=None)
     parser.add_argument("--industrial-poll-interval", type=float, default=None)
     parser.add_argument("--industrial-max-payload", type=int, default=None)
@@ -745,6 +746,12 @@ def _industrial_main(args: argparse.Namespace, source: Any = None) -> int:
                 camera_id=camera_id or "",
                 max_payload_bytes=connector_config.max_payload_bytes,
             )
+
+    if getattr(args, "simulation_replay_root", None) is not None:
+        from crystal_runtime.acquisition.replay import ReplayAcquisition
+
+        replay = ReplayAcquisition(args.simulation_replay_root)
+        capture_trigger = replay.capture
 
     connector = IndustrialMqttConnector(
         config=connector_config,

@@ -53,6 +53,8 @@ def _collect_split_items(  # noqa: PLR0913
     for class_dir in sorted(p for p in split_dir.iterdir() if p.is_dir()):
         class_name = class_dir.name
         is_anomaly = class_name.lower() != "good"
+        if source_split == "train" and is_anomaly:
+            raise ValueError("MVTec source training must contain only normal images.")
         class_id = class_to_id.setdefault(class_name, len(class_to_id))
         for image_path in sorted(p for p in class_dir.iterdir() if _is_image(p)):
             content = image_path.read_bytes()
@@ -109,7 +111,12 @@ def _collect_split_items(  # noqa: PLR0913
                             "mask": mask_info,
                         }
                     ],
-                    metadata={"product_name": product_name, "source_split": source_split},
+                    metadata={
+                        "product_name": product_name,
+                        "source_split": source_split,
+                        "source_item_id": rel_path,
+                        "category": class_name,
+                    },
                     held_out_benchmark=held_out,
                 )
             )
@@ -126,6 +133,8 @@ def import_anomaly_folder_dataset(
     train_ratio_within_source_train: float = 0.8,
 ) -> DatasetImportResult:
     """Import an authorized local MVTec-AD-style anomaly folder dataset."""
+    if not 0 < train_ratio_within_source_train < 1:
+        raise ValueError("Training split ratio must be between zero and one.")
     root = root.resolve()
     if not root.is_dir():
         raise ValueError(f"Anomaly dataset directory does not exist: {root}")
@@ -175,7 +184,7 @@ def import_anomaly_folder_dataset(
         annotation_format="anomaly_mask",
         classes=classes,
         items=items,
-        source_metadata={"source_name": source_name, "source_root_name": root.name},
+        source_metadata={"source_name": source_name, "source_root_name": resolved_product},
         license_metadata=dict(license_metadata),
         conversion_report=report,
     )

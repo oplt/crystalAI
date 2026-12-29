@@ -337,7 +337,12 @@ class IndustrialMqttConnector:
         except ValueError as exc:
             self._record_failure(f"invalid trigger payload: {exc}")
             return True
-        disposition = self.handshake.observe_trigger(trigger, retained=retained)
+        try:
+            disposition = self.handshake.observe_trigger(trigger, retained=retained)
+        except Exception as exc:
+            self.status = STATUS_DEGRADED
+            self._record_failure(f"trigger ledger acceptance failed: {type(exc).__name__}: {exc}")
+            return False
         if disposition in {
             contracts.TriggerDisposition.RETAINED,
             contracts.TriggerDisposition.EXPIRED,
@@ -360,7 +365,12 @@ class IndustrialMqttConnector:
         inspection_id = None
         if isinstance(response, dict):
             inspection_id = response.get("inspection_id")
-        self.handshake.mark_submitted(trigger.sequence_id, inspection_id, trigger.product_id)
+        try:
+            self.handshake.mark_submitted(trigger.sequence_id, inspection_id, trigger.product_id)
+        except Exception as exc:
+            self.status = STATUS_DEGRADED
+            self._record_failure(f"trigger ledger commit failed: {type(exc).__name__}: {exc}")
+            return False
         return True
 
     def _trigger_payload(self, trigger: contracts.IndustrialTriggerMessage) -> dict[str, Any]:

@@ -92,6 +92,7 @@ export function ModelVersionPanel(props: ModelVersionPanelProps) {
     } = props;
     return (
         <SectionCard
+            descriptionAsTooltip
             title={`${model.name} versions`}
             description="Upload immutable ONNX artifacts and manage their lifecycle."
         >

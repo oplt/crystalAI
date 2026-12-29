@@ -17,6 +17,12 @@ from backend.modules.crystal.training.models import (
     TrainingStatus,
 )
 
+
+async def lock_import_job(db: AsyncSession, job: CrystalTrainingJob) -> None:
+    """Refresh an authorized job under a row lock for the caller-owned import transaction."""
+    await db.refresh(job, with_for_update=True)
+
+
 MAX_TRAINING_ATTEMPTS = 5
 TRAINING_LEASE_SECONDS = 300
 OUTBOX_LEASE_SECONDS = 300
@@ -262,7 +268,11 @@ async def cancel_job(
             CrystalTrainingJob.workspace_id == CRYSTAL_WORKSPACE_ID,
             CrystalTrainingJob.id == job_id,
             CrystalTrainingJob.status.in_(
-                [TrainingStatus.QUEUED.value, TrainingStatus.RUNNING.value]
+                [
+                    TrainingStatus.QUEUED.value,
+                    TrainingStatus.RUNNING.value,
+                    TrainingStatus.WAITING_IMPORT.value,
+                ]
             ),
         )
     now = datetime.now(UTC)

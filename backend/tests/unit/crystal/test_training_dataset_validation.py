@@ -82,7 +82,7 @@ async def test_training_submission_rejects_missing_run_before_creating_job(monke
             dataset_version_id="dataset",
             model_id=None,
             name="job",
-            provider="local",
+            provider="external",
             config={},
             idempotency_key="request",
         )

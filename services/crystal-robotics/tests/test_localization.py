@@ -360,3 +360,82 @@ def test_localization_reconstructs_world_point_with_rotated_extrinsic() -> None:
     )
     assert result.point_camera_m == pytest.approx((0.0, 0.0, 2.0))
     assert result.point_world_m == pytest.approx((0.5, -1.75, 0.75))
+
+
+def test_box_localization_has_unknown_orientation_and_robust_depth():
+    depth = np.full((100, 100), 2.0, dtype=np.float32)
+    depth[50, 50] = 100.0
+    estimate = localize_object(
+        _frame(depth=depth),
+        object_label="part",
+        bbox=BoundingBoxPx(x1=40, y1=40, x2=60, y2=60),
+        now=NOW,
+    )
+    assert estimate.depth_sample_m == 2.0
+    assert estimate.frame_id == "sim-frame-1"
+    assert estimate.orientation_status == "unavailable_from_box"
+    assert estimate.quaternion_xyzw is None
+
+
+def test_dynamic_transform_requires_sensor_matched_timestamp():
+    from crystal_robotics.ros2_adapter import validate_transform_timestamp
+
+    stamp = SimpleNamespace(sec=int(NOW.timestamp()) - 10, nanosec=0)
+    with pytest.raises(ValueError, match="synchronized"):
+        validate_transform_timestamp(SimpleNamespace(header=SimpleNamespace(stamp=stamp)), NOW)
+
+
+def test_degenerate_keypoints_do_not_produce_an_observed_orientation():
+    with pytest.raises(ValueError, match="degenerate"):
+        estimate_benchmark_pose(
+            _frame(),
+            benchmark_id=BENCHMARK_ID,
+            keypoints=[ModelKeypoint(index=index, u_px=50, v_px=50) for index in range(6)],
+            now=NOW,
+        )
+
+
+def test_depth_decoder_honors_big_endian_padded_rows():
+    from crystal_robotics.ros2_adapter import _decode_depth
+
+    row1 = np.array([1000, 0], dtype=">u2").tobytes() + b"\x00\x00"
+    row2 = np.array([1500, 2000], dtype=">u2").tobytes() + b"\x00\x00"
+    message = SimpleNamespace(
+        encoding="16UC1", width=2, height=2, step=6, is_bigendian=True, data=row1 + row2
+    )
+    depth, encoding = _decode_depth(message)
+    assert encoding == "16UC1"
+    np.testing.assert_allclose(depth, [[1.0, 0.0], [1.5, 2.0]])
+    message.step = 3
+    with pytest.raises(ValueError, match="stride"):
+        _decode_depth(message)
+
+
+def test_detection_from_another_camera_is_rejected():
+    from crystal_robotics.ros2_adapter import validate_detection_context
+
+    with pytest.raises(ValueError, match="Detection frame"):
+        validate_detection_context(
+            SimpleNamespace(header=SimpleNamespace(frame_id="other")), _frame()
+        )
+
+
+def test_nonrectified_images_cannot_use_pinhole_box_localization():
+    calibration = _calibration()
+    calibration.intrinsics = calibration.intrinsics.model_copy(
+        update={"distortion_coefficients": [0.1]}
+    )
+    calibration.provenance.snapshot_checksum = robotics_calibration_checksum(
+        intrinsics=calibration.intrinsics,
+        world_T_camera=calibration.world_T_camera,
+        pixel_sigma_px=calibration.pixel_sigma_px,
+        depth_sigma_m=calibration.depth_sigma_m,
+        provenance=calibration.provenance,
+    )
+    with pytest.raises(ValueError, match="rectified"):
+        localize_object(
+            _frame(calibration=calibration),
+            object_label="part",
+            bbox=BoundingBoxPx(x1=40, y1=40, x2=60, y2=60),
+            now=NOW,
+        )

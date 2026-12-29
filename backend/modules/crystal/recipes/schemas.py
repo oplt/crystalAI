@@ -15,6 +15,7 @@ from pydantic import (
 )
 
 from backend.modules.crystal.inspections.schemas import InspectionRuleSchema
+from backend.modules.crystal.model_registry.anomaly_calibration import AnomalyCalibrationMetadata
 
 MAX_TIMEOUT_MS = 300_000
 MAX_STAGE_OPTIONS_BYTES = 64 * 1024
@@ -77,6 +78,7 @@ class StageArtifactReference(BaseModel):
 
 
 class AnomalySignature(BaseModel):
+    calibration: AnomalyCalibrationMetadata | None = None
     model_config = ConfigDict(extra="forbid")
 
     input_name: str = Field(min_length=1, max_length=256)
@@ -90,6 +92,8 @@ class AnomalySignature(BaseModel):
 
     @model_validator(mode="after")
     def validate_shape(self) -> "AnomalySignature":
+        if self.calibration is not None:
+            self.calibration.validate_signature(self.input_shape, self.mean, self.std)
         if self.input_shape[0] != 1 or self.input_shape[1] != RGB_CHANNELS:
             raise ValueError("Anomaly tensors require one three-channel NCHW image.")
         if self.output_shape != (1, 1):

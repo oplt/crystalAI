@@ -4,14 +4,13 @@ import { Box } from "lucide-react";
 import { crystalApi, type CrystalModel, type CrystalModelDetail } from "@/api/crystal";
 import { EmptyState, LoadingState } from "@/components/Feedback";
 import { PageHeader, PageShell, Stack } from "@/components/PageLayout";
-import { SectionCard } from "@/components/Section";
+import { ResponsiveCardGrid, SectionCard } from "@/components/Section";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { NativeSelect } from "@/components/ui/native-select";
 import { QueryBoundary } from "@/components/ui/QueryBoundary";
 import { queryKeys } from "@/lib/queryKeys";
 import { CreateModelForm } from "../components/CreateModelForm";
-import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
 import { ModelVersionPanel, type VersionAction } from "../components/ModelVersionPanel";
 import { useCrystalModels } from "../hooks/useCrystalModels";
 import { crystalErrorPresentation } from "../utils";
@@ -134,7 +133,6 @@ export default function CrystalModelsPage() {
     return (
         <PageShell width="wide">
             <Stack gap="lg">
-                <CrystalWorkspaceNav />
                 <PageHeader
                     title="Crystal model registry"
                     description="Register independent ONNX models and manage immutable versions."
@@ -154,8 +152,12 @@ export default function CrystalModelsPage() {
                     onRetry={() => void modelsQuery.refetch()}
                     loadingFallback={<LoadingState label="Loading models and versions" />}
                 >
-                    <Stack gap="lg">
-                        <SectionCard title="Register a model" description="Create a logical model entry.">
+                    <ResponsiveCardGrid columns={3}>
+                        <SectionCard
+                            descriptionAsTooltip
+                            title="Register a model"
+                            description="Create a logical model entry."
+                        >
                             <Stack gap="md">
                                 <CreateModelForm
                                     name={name}
@@ -177,7 +179,11 @@ export default function CrystalModelsPage() {
                                 />
                             </Stack>
                         </SectionCard>
-                        <SectionCard title="Registered models" description="Select a model to manage its versions.">
+                        <SectionCard
+                            descriptionAsTooltip
+                            title="Registered models"
+                            description="Select a model to manage its versions."
+                        >
                             <FieldGroup>
                                 <Field>
                                     <FieldLabel htmlFor="crystal-registered-model">Registered model</FieldLabel>
@@ -228,7 +234,7 @@ export default function CrystalModelsPage() {
                                 />
                             </SectionCard>
                         )}
-                    </Stack>
+                    </ResponsiveCardGrid>
                 </QueryBoundary>
             </Stack>
         </PageShell>

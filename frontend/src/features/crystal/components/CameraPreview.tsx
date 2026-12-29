@@ -81,6 +81,7 @@ export function CameraPreview({ camera, result }: CameraPreviewProps) {
 
     return (
         <SectionCard
+            descriptionAsTooltip
             title="Live camera preview"
             description="The latest authenticated JPEG snapshot with detections from its persisted runtime result."
             action={

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -66,6 +66,7 @@ class DatasetItemResponse(BaseModel):
 
 
 class DatasetVersionCreate(BaseModel):
+    split_policy: Literal["group_hash", "preserve_source"] = "group_hash"
     version: str = Field(min_length=1, max_length=64)
     train_ratio: float = Field(default=0.70, gt=0.0, lt=1.0)
     validation_ratio: float = Field(default=0.15, gt=0.0, lt=1.0)

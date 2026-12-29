@@ -305,3 +305,27 @@ def test_pending_result_uses_typed_payload_and_reports_broker_failure(tmp_path: 
     assert message.decision == "PASS"
     assert message.event_id == contracts.result_event_id_for("integration", "sequence-1")
     assert control.broker_acks[0]["qos"] == 1
+
+
+def test_ledger_failure_withholds_puback_and_surfaces_overload(tmp_path, monkeypatch):
+    control = _ControlPlane()
+    connector = _connector(tmp_path, control)
+
+    def full(*args, **kwargs):
+        raise contracts.IndustrialContractError("ledger full")
+
+    monkeypatch.setattr(connector.handshake, "observe_trigger", full)
+    client = _ManualAckClient()
+    message = SimpleNamespace(
+        topic="factory/trigger",
+        payload=json.dumps(_trigger_payload()).encode(),
+        qos=1,
+        mid=14,
+        retain=False,
+    )
+    connector._on_message(client, None, message)
+    assert client.acknowledged == []
+    assert client.disconnected
+    assert connector.status == "degraded"
+    assert "ledger full" in connector.last_error
+    assert control.submit_calls == 0

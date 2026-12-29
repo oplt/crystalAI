@@ -54,6 +54,9 @@ EXPECTED_NODE_TYPES: dict[str, frozenset[ua.VariantType]] = {
     "result_product_id": frozenset({ua.VariantType.String}),
     "result_epoch": _INT_VARIANT_TYPES,
     "ack_sequence": _INT_VARIANT_TYPES,
+    "ack_epoch": _INT_VARIANT_TYPES,
+    "ack_product_id": frozenset({ua.VariantType.String}),
+    "ack_envelope": frozenset({ua.VariantType.String}),
 }
 
 
@@ -192,6 +195,9 @@ class OpcUaNodeMappings(BaseModel):
     result_product_id: str | None = Field(default=None, min_length=1, max_length=256)
     result_epoch: str | None = Field(default=None, min_length=1, max_length=256)
     ack_sequence: str | None = Field(default=None, min_length=1, max_length=256)
+    ack_epoch: str | None = Field(default=None, min_length=1, max_length=256)
+    ack_product_id: str | None = Field(default=None, min_length=1, max_length=256)
+    ack_envelope: str | None = Field(default=None, min_length=1, max_length=256)
 
     def configured_nodes(self) -> dict[str, str]:
         return {role: node_id for role, node_id in self.model_dump().items() if node_id is not None}
@@ -214,6 +220,7 @@ class OpcUaHandshakeConfig(BaseModel):
     reconnect_max_backoff_seconds: float = Field(default=2.0, gt=0.05, le=120.0)
     max_reconnect_attempts: int = Field(default=5, ge=0, le=100)
     max_payload_bytes: int = Field(default=16384, ge=128, le=131072)
+    inference_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
     application_uri: str = "urn:crystalai:crystal-runtime:opcua-client"
 
     @field_validator("endpoint")
@@ -290,6 +297,7 @@ class HandshakeMetrics:
     missed_heartbeats: int = 0
     stale_subscriptions: int = 0
     reconnects: int = 0
+    queue_overflows: int = 0
 
 
 class HandshakeStateMachine:
@@ -408,6 +416,10 @@ class HandshakeStateMachine:
             return TriggerOutcome.INVALID_STATE
 
         epoch_reset = self._is_epoch_reset(epoch, sequence)
+        if epoch_reset and self.state in {HandshakeState.BUSY, HandshakeState.AWAITING_ACK}:
+            self.state = HandshakeState.FAULTED
+            self.fault_reason = "epoch_changed_with_in_flight_product"
+            return TriggerOutcome.INVALID_STATE
         if epoch_reset:
             self.metrics.epoch_resets += 1
             self._processed_keys.clear()
@@ -470,6 +482,7 @@ class HandshakeStateMachine:
         if (
             payload.epoch != self.active_trigger.epoch
             or payload.sequence != self.active_trigger.sequence
+            or payload.product_id != self.active_trigger.product_id
         ):
             raise OpcUaError("Result correlation does not match the active trigger.")
         self.state = HandshakeState.AWAITING_ACK
@@ -488,6 +501,7 @@ class HandshakeStateMachine:
         *,
         epoch: int | None,
         sequence: int | None,
+        product_id: str | None = None,
         now: float | None = None,
     ) -> AckOutcome:
         ts = time.monotonic() if now is None else now
@@ -506,6 +520,11 @@ class HandshakeStateMachine:
             self.metrics.mismatched_acks += 1
             return AckOutcome.UNEXPECTED
 
+        active = self.active_trigger
+        if (epoch, sequence, product_id) != (active.epoch, active.sequence, active.product_id):
+            self.metrics.mismatched_acks += 1
+            return AckOutcome.MISMATCHED
+
         if self.result_sent_at is not None and ts - self.result_sent_at > self.ack_timeout_seconds:
             trace = self._find_trace(self.active_trigger.epoch, self.active_trigger.sequence)
             if trace is not None:
@@ -516,13 +535,6 @@ class HandshakeStateMachine:
             self.active_trigger = None
             self.result_sent_at = None
             return AckOutcome.LATE
-
-        if epoch is not None and epoch != self.active_trigger.epoch:
-            self.metrics.mismatched_acks += 1
-            return AckOutcome.MISMATCHED
-        if sequence is not None and sequence != self.active_trigger.sequence:
-            self.metrics.mismatched_acks += 1
-            return AckOutcome.MISMATCHED
 
         trace = self._find_trace(self.active_trigger.epoch, self.active_trigger.sequence)
         if trace is not None:
@@ -563,8 +575,9 @@ class _TriggerSubscriptionHandler:
         try:
             self._event_queue.put_nowait((role, val))
         except asyncio.QueueFull:
-            # Drop oldest only implicitly not possible here; callers keep queue bounded.
-            return
+            self._state_machine.metrics.queue_overflows += 1
+            self._state_machine.state = HandshakeState.FAULTED
+            self._state_machine.fault_reason = "subscription_queue_overflow"
 
 
 class OpcUaHandshakeClient:
@@ -589,6 +602,8 @@ class OpcUaHandshakeClient:
         self._stop_event = asyncio.Event()
         self._worker_task: asyncio.Task[None] | None = None
         self._connected = False
+        self._decision_task: asyncio.Task[None] | None = None
+        self._interrupted = False
 
     @property
     def is_connected(self) -> bool:
@@ -726,20 +741,30 @@ class OpcUaHandshakeClient:
             )
         return epoch, sequence, product_id
 
-    async def _read_ack_context(self) -> tuple[int | None, int | None]:
-        epoch: int | None = None
-        sequence: int | None = None
-        if "epoch" in self._nodes:
-            epoch = int(await self._bounded(self._nodes["epoch"].read_value(), "read:epoch"))
-        if "ack_sequence" in self._nodes:
-            sequence = int(
-                await self._bounded(self._nodes["ack_sequence"].read_value(), "read:ack_sequence")
+    async def _read_ack_context(self) -> tuple[int | None, int | None, str | None]:
+        # One node is the PLC commit boundary; independent scalar reads are not atomic.
+        if "ack_envelope" not in self._nodes:
+            return None, None, None
+        raw = await self._bounded(self._nodes["ack_envelope"].read_value(), "read:ack_envelope")
+        if not isinstance(raw, str) or len(raw.encode()) > self.config.max_payload_bytes:
+            return None, None, None
+        try:
+            envelope = json.loads(raw)
+            epoch, sequence, product = (
+                envelope[key] for key in ("epoch", "sequence", "product_id")
             )
-        elif "sequence" in self._nodes:
-            sequence = int(
-                await self._bounded(self._nodes["sequence"].read_value(), "read:sequence")
-            )
-        return epoch, sequence
+        except (ValueError, KeyError, TypeError):
+            return None, None, None
+        if (
+            type(epoch) is not int
+            or type(sequence) is not int
+            or epoch < 0
+            or sequence < 0
+            or not isinstance(product, str)
+            or not product
+        ):
+            return None, None, None
+        return epoch, sequence, product
 
     async def connect(self) -> None:
         """Connect, authenticate, validate all node types, and subscribe to triggers."""
@@ -748,6 +773,8 @@ class OpcUaHandshakeClient:
         try:
             await self._bounded(client.connect(), "connect")
             nodes = await self._validate_nodes(client)
+            if "ack_envelope" not in nodes:
+                raise OpcUaError("Correlated OPC UA requires an atomic ack_envelope node.")
             role_by_node_id = {
                 node_id: role
                 for role, node_id in self.config.node_mappings.configured_nodes().items()
@@ -773,8 +800,13 @@ class OpcUaHandshakeClient:
             self._subscription = subscription
             self._connected = True
             self.state_machine.mark_connected()
-            await self._write_handshake_flag("busy", False)
-            await self._write_handshake_flag("ready", True)
+            if self._interrupted:
+                self.state_machine.state = HandshakeState.FAULTED
+                self.state_machine.fault_reason = (
+                    "in_flight_product_interrupted_requires_reconciliation"
+                )
+            await self._write_handshake_flag("busy", self._interrupted)
+            await self._write_handshake_flag("ready", not self._interrupted)
         except Exception:
             await self._safe_disconnect(client)
             self._connected = False
@@ -793,6 +825,15 @@ class OpcUaHandshakeClient:
 
     async def _teardown_session(self) -> None:
         self._connected = False
+        task = self._decision_task
+        self._decision_task = None
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        if self.state_machine.active_trigger is not None:
+            self._interrupted = True
+        while not self._event_queue.empty():
+            self._event_queue.get_nowait()
         sub = self._subscription
         self._subscription = None
         if sub is not None:
@@ -816,19 +857,36 @@ class OpcUaHandshakeClient:
                 await self._write_handshake_flag("busy", True)
                 trigger = self.state_machine.active_trigger
                 assert trigger is not None
-                payload = await self._decision_handler(trigger)
-                envelope = self.state_machine.record_result(payload)
-                await self._write_result_envelope(envelope)
+                if self._decision_task is not None and not self._decision_task.done():
+                    raise OpcUaError("An inspection is already in flight")
+                self._decision_task = asyncio.create_task(self._finish_decision(trigger))
             return outcome
 
         if role == "ack" and bool(value):
-            epoch, sequence = await self._read_ack_context()
-            outcome = self.state_machine.handle_ack(epoch=epoch, sequence=sequence)
+            epoch, sequence, product_id = await self._read_ack_context()
+            outcome = self.state_machine.handle_ack(
+                epoch=epoch, sequence=sequence, product_id=product_id
+            )
             if outcome == AckOutcome.ACCEPTED:
                 await self._write_handshake_flag("busy", False)
                 await self._write_handshake_flag("ready", True)
             return outcome
         return None
+
+    async def _finish_decision(self, trigger: TriggerEvent) -> None:
+        try:
+            payload = await asyncio.wait_for(
+                self._decision_handler(trigger), timeout=self.config.inference_timeout_seconds
+            )
+            if self.state_machine.active_trigger != trigger:
+                raise OpcUaError("Inspection was superseded by a different trigger")
+            envelope = self.state_machine.record_result(payload)
+            await self._write_result_envelope(envelope)
+        except Exception as exc:
+            self._interrupted = True
+            self.state_machine.state = HandshakeState.FAULTED
+            self.state_machine.fault_reason = f"inspection_failed:{type(exc).__name__}"
+            await self._write_handshake_flag("ready", False)
 
     async def _poll_heartbeat(self) -> None:
         if "heartbeat" not in self._nodes:
@@ -838,6 +896,8 @@ class OpcUaHandshakeClient:
             self.state_machine.record_heartbeat(value)
 
     async def _reconnect(self) -> bool:
+        if self.state_machine.active_trigger is not None:
+            self._interrupted = True
         self.state_machine.mark_disconnected("reconnecting")
         await self._teardown_session()
         backoff = self.config.reconnect_initial_backoff_seconds
@@ -869,6 +929,11 @@ class OpcUaHandshakeClient:
                     await self.process_event(role, value)
                 except TimeoutError:
                     await self._poll_heartbeat()
+                if self._decision_task is not None and self._decision_task.done():
+                    self._decision_task.result()
+                    self._decision_task = None
+                if self.state_machine.state == HandshakeState.FAULTED:
+                    await self._write_handshake_flag("ready", False)
                 health = self.state_machine.check_health()
                 if health in {"missed_heartbeat", "stale_subscription"}:
                     self._connected = False

@@ -91,6 +91,7 @@ function ImagePanels({
             ratio="8-4"
             main={
                 <SectionCard
+                    descriptionAsTooltip
                     title="Detection visualization"
                     description="Bounding boxes use original-image coordinates."
                 >
@@ -152,6 +153,7 @@ function AdvancedVisionResults({
         <>
             {!hasStages && advanced.length ? (
                 <SectionCard
+                    descriptionAsTooltip
                     title="Advanced vision results"
                     description="Anomaly, segmentation, measurement and OCR outputs returned by the active recipe stages."
                 >
@@ -252,7 +254,11 @@ function CompletedInspectionResult({
             </SectionCard>
             <StageResultsSection stages={stageResults} />
             <AdvancedVisionResults detections={result.detections ?? []} hasStages={stageResults.length > 0} />
-            <SectionCard title="Rule outcomes" description="Persisted sequential rule evaluations.">
+            <SectionCard
+                descriptionAsTooltip
+                title="Rule outcomes"
+                description="Persisted sequential rule evaluations."
+            >
                 <RuleOutcomes rules={result.rule_results ?? []} />
             </SectionCard>
         </div>

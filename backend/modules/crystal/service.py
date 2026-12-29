@@ -26,12 +26,38 @@ CrystalCapabilityState = Literal["available", "degraded", "disabled", "unvalidat
 
 
 @dataclass(frozen=True, slots=True)
+class TrainingProviderCapability:
+    enabled: bool
+    ready: bool
+    reason: str
+    supported_tasks: tuple[str, ...] = ("object_detection",)
+
+
+def training_provider_capabilities() -> dict[str, TrainingProviderCapability]:
+    # API-host files cannot establish worker health, dependencies, storage or GPU readiness.
+    return {
+        "local": TrainingProviderCapability(
+            enabled=False,
+            ready=False,
+            reason="Local training is unavailable: fresh ai-batch worker health, installed "
+            "dependencies, approved weights, storage and device readiness are not verified.",
+        ),
+        "external": TrainingProviderCapability(
+            enabled=True,
+            ready=True,
+            reason="External package export/import is available; jobs wait for ONNX import.",
+        ),
+    }
+
+
+@dataclass(frozen=True, slots=True)
 class CrystalModuleAvailability:
     key: CrystalModuleKey
     available: bool
     state: CrystalCapabilityState
     eligible_for_production: bool
     reason: str | None = None
+    providers: dict[str, TrainingProviderCapability] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +78,7 @@ def _training_capability() -> CrystalModuleAvailability:
     if python_ready and weights_ready:
         return CrystalModuleAvailability(
             key="training",
+            providers=training_provider_capabilities(),
             available=True,
             state="unvalidated",
             eligible_for_production=False,
@@ -63,6 +90,7 @@ def _training_capability() -> CrystalModuleAvailability:
         )
     return CrystalModuleAvailability(
         key="training",
+        providers=training_provider_capabilities(),
         available=True,
         state="degraded",
         eligible_for_production=False,

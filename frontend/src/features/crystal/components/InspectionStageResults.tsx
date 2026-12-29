@@ -70,6 +70,7 @@ export function StageResultsSection({ stages }: { stages: readonly StageResultCo
     if (!stages.length) return null;
     return (
         <SectionCard
+            descriptionAsTooltip
             title="Stage outputs"
             description="Typed outputs and immutable references from each admitted recipe stage."
         >

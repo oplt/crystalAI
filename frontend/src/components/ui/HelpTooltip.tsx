@@ -12,6 +12,7 @@ type HelpTooltipProps = {
     variant?: "help" | "info" | "label";
     children?: ReactNode;
     forcePopover?: boolean;
+    ariaLabel?: string;
 };
 function ShortHelp({ trigger, children }: { trigger: ReactElement; children: ReactNode }) {
     const id = useId();
@@ -31,7 +32,7 @@ function ShortHelp({ trigger, children }: { trigger: ReactElement; children: Rea
         </TooltipProvider>
     );
 }
-function HelpControl({ termId, title, detail, forcePopover, variant }: HelpTooltipProps) {
+function HelpControl({ termId, title, detail, forcePopover, variant, ariaLabel }: HelpTooltipProps) {
     const term = getHelpTerm(termId ?? "");
     const summary = title ?? term?.definition;
     const details = detail ?? term?.detail;
@@ -43,6 +44,7 @@ function HelpControl({ termId, title, detail, forcePopover, variant }: HelpToolt
             details={details}
             variant={variant}
             forcePopover={forcePopover}
+            ariaLabel={ariaLabel}
         />
     );
 }
@@ -52,7 +54,8 @@ function HelpPopup({
     details,
     variant,
     forcePopover,
-}: Pick<HelpTooltipProps, "variant" | "forcePopover"> & {
+    ariaLabel,
+}: Pick<HelpTooltipProps, "variant" | "forcePopover" | "ariaLabel"> & {
     heading?: string;
     summary?: ReactNode;
     details?: ReactNode;
@@ -62,7 +65,7 @@ function HelpPopup({
         <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={heading ? `About ${heading}` : "About this term"}
+            aria-label={ariaLabel ?? (heading ? `About ${heading}` : "About this term")}
             type="button"
         >
             <Icon aria-hidden="true" className="size-3.5" />

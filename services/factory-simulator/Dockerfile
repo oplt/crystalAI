@@ -12,6 +12,9 @@ COPY pyproject.toml uv.lock README.md ./
 COPY src ./src
 RUN uv sync --locked --no-dev --no-editable
 
+RUN mkdir -m 700 /replay && chown crystal:crystal /replay
+COPY scenarios /app/scenarios
+
 USER 10001:10001
 EXPOSE 4840
 CMD ["/app/.venv/bin/factory-simulator"]

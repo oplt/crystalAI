@@ -254,9 +254,12 @@ async def create_version(  # noqa: PLR0913, C901, PLR0912
     validation_ratio: float,
     test_ratio: float,
     seed: int,
+    split_policy: str = "group_hash",
 ) -> CrystalDatasetVersion:
     await authorize_crystal_operator(db, user_id, editor=True)
     await get_dataset(db, user_id=user_id, dataset_id=dataset_id)
+    if split_policy not in {"group_hash", "preserve_source"}:
+        raise HTTPException(status_code=422, detail="Invalid split policy.")
     if abs(train_ratio + validation_ratio + test_ratio - 1.0) > RATIO_TOLERANCE:
         raise HTTPException(
             status_code=400, detail="Train, validation and test ratios must sum to 1."
@@ -288,8 +291,16 @@ async def create_version(  # noqa: PLR0913, C901, PLR0912
         key = item.sequence_key or item.checksum
         split = group_keys.get(key)
         if split is None:
-            split = _split_for_key(key, seed, train_ratio, validation_ratio)
+            split = (
+                item.split
+                if split_policy == "preserve_source"
+                else _split_for_key(key, seed, train_ratio, validation_ratio)
+            )
+            if split not in counts:
+                raise HTTPException(status_code=400, detail="Source split is missing or invalid.")
             group_keys[key] = split
+        if split_policy == "preserve_source" and item.split != split:
+            raise HTTPException(status_code=400, detail="Source group has conflicting splits.")
         item.split = split
         counts[split] += 1
 
@@ -318,6 +329,7 @@ async def create_version(  # noqa: PLR0913, C901, PLR0912
 
     manifest = {
         "format": "yolo",
+        "split_policy": split_policy,
         "seed": seed,
         "ratios": {"train": train_ratio, "validation": validation_ratio, "test": test_ratio},
         "classes": [{"id": c.class_id, "name": c.name} for c in classes],

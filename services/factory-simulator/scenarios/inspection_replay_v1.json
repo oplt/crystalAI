@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "scenario_id": "inspection-replay-v1",
+  "seed": 42,
+  "max_result_wait_seconds": 30,
+  "expected_outcomes": {
+    "inspection_count": 1,
+    "downstream_ack_count": 1
+  },
+  "events": [
+    {
+      "offset_ms": 0,
+      "kind": "trigger",
+      "product_id": "part-001",
+      "frame": "frames/good.ppm"
+    },
+    {
+      "offset_ms": 100,
+      "kind": "duplicate_trigger",
+      "product_id": "part-001",
+      "frame": "frames/good.ppm"
+    },
+    {
+      "offset_ms": 200,
+      "kind": "ack_current_result"
+    },
+    {
+      "offset_ms": 300,
+      "kind": "plc_restart"
+    }
+  ],
+  "frames": {
+    "frames/good.ppm": {
+      "sha256": "92b5218b8407f4db3b38e193b87031c6d796ad48610f08d0899af62f05ac8dbe"
+    }
+  }
+}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 
 import numpy as np
@@ -74,6 +75,10 @@ def simulation_frame_from_ros(
 ) -> SimulationRgbdFrame:
     """Decode synchronized ROS Image/CameraInfo messages into a simulation frame."""
 
+    if not math.isfinite(maximum_sync_delta_seconds) or not 0 <= maximum_sync_delta_seconds <= 1:
+        raise ValueError(
+            "Sensor synchronization tolerance must be finite and between 0 and 1 seconds."
+        )
     rgb_time = _message_timestamp(rgb_message)
     depth_time = _message_timestamp(depth_message)
     info_time = _message_timestamp(camera_info)
@@ -120,7 +125,8 @@ def simulation_frame_from_ros(
         raise ValueError("CameraInfo distortion does not match the approved calibration.")
     if rgb_time != depth_time or rgb_time != info_time:
         # Exact stamps are preferred; bounded synchronization above permits transport jitter.
-        observed_at = max(timestamps)
+        # Use the oldest contributing observation so freshness cannot hide stale depth.
+        observed_at = min(timestamps)
     else:
         observed_at = rgb_time
     return SimulationRgbdFrame(
@@ -131,3 +137,22 @@ def simulation_frame_from_ros(
         depth_encoding="32FC1_m" if depth_encoding == "32FC1" else "16UC1_mm",
         calibration=calibration,
     )
+
+
+def validate_transform_timestamp(
+    message: object, observed_at: datetime, *, tolerance_seconds: float = 0.05
+) -> None:
+    """Reject stale dynamic TF instead of mixing the latest robot pose with an old image."""
+    if not math.isfinite(tolerance_seconds) or not 0 <= tolerance_seconds <= 1:
+        raise ValueError("Transform synchronization tolerance is invalid.")
+    if observed_at.tzinfo is None or observed_at.utcoffset() is None:
+        raise ValueError("Transform reference time must include a timezone.")
+    if abs((_message_timestamp(message) - observed_at).total_seconds()) > tolerance_seconds:
+        raise ValueError("Transform is not synchronized with the RGB-D observation.")
+
+
+def validate_detection_context(message: object, frame: SimulationRgbdFrame) -> None:
+    header = getattr(message, "header", None)
+    if getattr(header, "frame_id", None) != frame.calibration.world_T_camera.child_frame:
+        raise ValueError("Detection frame does not match the RGB-D camera.")
+    validate_transform_timestamp(message, frame.observed_at)

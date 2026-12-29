@@ -18,6 +18,7 @@ export type CrystalCapabilityState = "available" | "degraded" | "disabled" | "un
 
 export interface CrystalModule {
     key: CrystalOverviewResponse["modules"][number]["key"];
+    providers?: CrystalOverviewResponse["modules"][number]["providers"];
     available: boolean;
     state?: CrystalCapabilityState;
     eligible_for_production?: boolean;
@@ -293,6 +294,18 @@ export const crystalApi = {
             signal,
             cache: "no-store",
         }),
+    importNativeDataset: (datasetId: string, input: {
+        file: File; source_format: "mvtec" | "mot"; version: string; license_metadata: string;
+    }) => {
+        const body = new FormData();
+        body.append("file", input.file);
+        body.append("source_format", input.source_format);
+        body.append("version", input.version);
+        body.append("license_metadata", input.license_metadata);
+        return apiFetch<CrystalDatasetVersion>(`/crystal/datasets/${encodeURIComponent(datasetId)}/import`, {
+            method: "POST", body,
+        });
+    },
     createDatasetVersion: (datasetId: string, payload: import("@/lib/generated/types").DatasetVersionCreate) =>
         apiFetch<CrystalDatasetVersion>(`/crystal/datasets/${encodeURIComponent(datasetId)}/versions`, {
             method: "POST",
@@ -311,6 +324,8 @@ export const crystalApi = {
             signal,
             cache: "no-store",
         }),
+    downloadTrainingPackage: (jobId: string) =>
+        apiFetchBlob(`/crystal/training/jobs/${encodeURIComponent(jobId)}/package`),
     exportTrainingJob: (jobId: string, signal?: AbortSignal) =>
         apiFetch<CrystalTrainingJobExport>(`/crystal/training/jobs/${encodeURIComponent(jobId)}/export`, {
             signal,

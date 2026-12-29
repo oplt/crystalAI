@@ -17,7 +17,6 @@ vi.mock("../hooks/useCrystalInspections", () => ({
     }),
 }));
 vi.mock("../hooks/useObjectUrl", () => ({ useObjectUrl: () => undefined }));
-vi.mock("../components/CrystalWorkspaceNav", () => ({ CrystalWorkspaceNav: () => null }));
 vi.mock("../components/InspectionForm", () => ({
     InspectionForm: ({
         onFileChange,

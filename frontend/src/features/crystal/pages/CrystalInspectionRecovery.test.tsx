@@ -11,7 +11,6 @@ vi.mock("../hooks/useCrystalModels", () => ({
     useCrystalModels: () => ({ data: [], isLoading: false, isError: false }),
 }));
 vi.mock("../hooks/useObjectUrl", () => ({ useObjectUrl: () => undefined }));
-vi.mock("../components/CrystalWorkspaceNav", () => ({ CrystalWorkspaceNav: () => null }));
 vi.mock("../components/InspectionDetailView", () => ({
     InspectionDetailView: ({
         workspace,

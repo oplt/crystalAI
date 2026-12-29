@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from crystal_runtime.config import ModelMetadata, RuntimeConfig
 from crystal_runtime.contracts import (
@@ -395,3 +396,81 @@ def test_triggered_inspection_does_not_advance_continuous_tracker() -> None:
     assert tracker.updates == 0
     assert result.tracking_session_id is None
     assert result.detections[0].track_id is None
+
+
+def _scoped_pipeline():
+    tracker = _StubTracker()
+    pipeline = ContinuousPipeline(
+        config=RuntimeConfig(tracking_enabled=True),
+        pipeline=_StubInference(),
+        source=_FrameSource([]),
+        event_publisher=_Publisher(),
+        tracker=tracker,
+    )
+    return pipeline, tracker
+
+
+def test_tracking_changes_camera_and_model_scope_before_reusing_vendor_ids():
+    pipeline, tracker = _scoped_pipeline()
+    frame = _frame(10)
+    first = _StubInference().run_frame(frame)
+    pipeline._apply_tracking(first, frame)
+    other = _frame(11).model_copy(update={"camera_id": "camera-2"})
+    second = _StubInference().run_frame(other)
+    pipeline._apply_tracking(second, other)
+    third = _StubInference().run_frame(_frame(12))
+    third.model_version = "replacement"
+    pipeline._apply_tracking(third, _frame(12))
+    assert (
+        len({first.tracking_session_id, second.tracking_session_id, third.tracking_session_id}) == 3
+    )
+    assert tracker.resets == 2
+
+
+def test_out_of_order_tracking_is_rejected_and_major_clock_jump_gets_new_session():
+    pipeline, tracker = _scoped_pipeline()
+    frame = _frame(100)
+    first = _StubInference().run_frame(frame)
+    pipeline._apply_tracking(first, frame)
+    for seconds in (100, 99):
+        with pytest.raises(ValueError, match="increasing"):
+            pipeline._apply_tracking(_StubInference().run_frame(_frame(seconds)), _frame(seconds))
+    assert tracker.updates == 1
+    jumped = _StubInference().run_frame(_frame(1))
+    pipeline._apply_tracking(jumped, _frame(1))
+    assert first.tracking_session_id != jumped.tracking_session_id
+    assert tracker.resets == 1
+
+
+def test_crossing_extension_outside_finite_line_is_not_counted():
+    processor = ZoneEventProcessor(
+        [{"kind": "line", "id": "short", "start": (50, 0), "end": (50, 20), "hysteresis_px": 1}]
+    )
+    events = []
+    for seconds, x in enumerate((40, 60)):
+        events.extend(
+            processor.update(
+                [TrackedDetection(_detection(x, 80), 1)],
+                camera_id="camera",
+                session_id="session",
+                acquired_at=_timestamp(seconds),
+            )
+        )
+    assert events == []
+
+
+@pytest.mark.parametrize("timestamp", [1.0, 0.0, float("nan"), float("inf")])
+def test_bytetrack_rejects_repeated_reordered_and_nonfinite_timestamps(timestamp):
+    tracker = ByteTrackAdapter()
+    tracker.update([], timestamp=1.0)
+    with pytest.raises(ValueError, match="increasing"):
+        tracker.update([], timestamp=timestamp)
+    tracker.reset()
+    tracker.update([], timestamp=0.0)
+
+
+def test_zone_coordinates_must_be_finite():
+    with pytest.raises(ValueError, match="finite"):
+        ZoneEventProcessor(
+            [{"kind": "line", "id": "invalid", "start": [float("nan"), 0], "end": [1, 1]}]
+        )

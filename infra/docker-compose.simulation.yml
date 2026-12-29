@@ -36,10 +36,18 @@ services:
       SIM_MQTT_HOST: mosquitto
       SIM_MQTT_PORT: "1883"
       SIM_MQTT_TOPIC_PREFIX: ${SIM_MQTT_TOPIC_PREFIX:-crystal/simulator}
+      SIM_FRAME_OUTPUT_DIR: /replay
+      SIM_SCENARIO_PATH: ${SIM_SCENARIO_PATH:-}
+      SIM_RESULT_TIMEOUT_SECONDS: ${SIM_RESULT_TIMEOUT_SECONDS:-30}
       SIM_LOG_LEVEL: ${SIM_LOG_LEVEL:-INFO}
+    volumes:
+      - replay-frames:/replay
     ports:
       - "127.0.0.1:${SIM_OPCUA_PORT:-4840}:4840"
     depends_on:
       mosquitto:
         condition: service_healthy
     restart: "no"
+
+volumes:
+  replay-frames:

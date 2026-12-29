@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { TrainingPackageDownload } from "../components/TrainingPackageDownload";
 import { GraduationCap } from "lucide-react";
 import { z } from "zod";
 import {
@@ -9,7 +10,8 @@ import {
     type CrystalTrainingJobExport,
     type CrystalTrainingJobImportInput,
 } from "@/api/crystal";
-import { SectionCard } from "@/components/Section";
+import { ResponsiveCardGrid, SectionCard } from "@/components/Section";
+import { FormGrid } from "@/components/ui/FormGrid";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { queryKeys } from "@/lib/queryKeys";
@@ -156,16 +158,7 @@ function TrainingJobRow({
             {exportInfo ? (
                 <div className="rounded-sm border border-border bg-muted p-2 text-xs">
                     <p>Checksum: {exportInfo.export_checksum ?? "pending"}</p>
-                    {exportInfo.download_url ? (
-                        <a
-                            href={exportInfo.download_url}
-                            className="text-link-text underline"
-                            rel="noreferrer"
-                            target="_blank"
-                        >
-                            Download export package
-                        </a>
-                    ) : null}
+                    {exportInfo.download_url ? <TrainingPackageDownload jobId={job.id} /> : null}
                 </div>
             ) : null}
             <ExternalImportSection job={job} canWrite={canWrite} />
@@ -182,6 +175,7 @@ function CreateTrainingJobSection({ localEnabled }: { localEnabled: boolean }) {
         : [{ id: "external", name: "External package export/import" }];
     return (
         <SectionCard
+            descriptionAsTooltip
             title="Create training job"
             description="Submit an immutable published dataset version for external export/import or isolated local training."
         >
@@ -191,46 +185,66 @@ function CreateTrainingJobSection({ localEnabled }: { localEnabled: boolean }) {
                 invalidate={[queryKeys.crystal.training]}
                 label="Start training"
             >
-                <TextField name="name" label="Job name" required maxLength={128} />
-                <TextField name="dataset_version_id" label="Published dataset version ID" required maxLength={36} />
-                <RecordSelect name="provider" label="Provider" options={providerOptions} defaultValue="external" />
-                <TextField name="epochs" label="Epochs" type="number" defaultValue="10" min={1} max={1000} />
-                <TextField name="batch_size" label="Batch size" type="number" defaultValue="16" min={1} max={1024} />
-                <TextField name="image_size" label="Image size" type="number" defaultValue="640" min={32} max={4096} />
-                <TextField
-                    name="learning_rate"
-                    label="Learning rate"
-                    type="number"
-                    step="0.0001"
-                    defaultValue="0.001"
-                />
-                <TextField name="seed" label="Seed" type="number" defaultValue="42" min={0} />
-                <RecordSelect
-                    name="base_model"
-                    label="Base model"
-                    options={[
-                        { id: "yolo11n.pt", name: "yolo11n.pt" },
-                        { id: "yolo11s.pt", name: "yolo11s.pt" },
-                        { id: "yolo11m.pt", name: "yolo11m.pt" },
-                    ]}
-                    defaultValue="yolo11n.pt"
-                />
-                <RecordSelect
-                    name="device"
-                    label="Device"
-                    options={[
-                        { id: "cpu", name: "CPU" },
-                        { id: "cuda:0", name: "CUDA 0" },
-                    ]}
-                    defaultValue="cpu"
-                />
-                <TextField
-                    name="idempotency_key"
-                    label="Idempotency key"
-                    required
-                    maxLength={128}
-                    defaultValue="train-job-1"
-                />
+                <FormGrid columns="3" className="[&>*]:min-w-0">
+                    <TextField name="name" label="Job name" required maxLength={128} />
+                    <TextField name="dataset_version_id" label="Published dataset version ID" required maxLength={36} />
+                    <RecordSelect name="provider" label="Provider" options={providerOptions} defaultValue="external" />
+                </FormGrid>
+                <div className="grid w-full min-w-0 grid-cols-1 items-start gap-[var(--layout-gap,0.75rem)] @min-[640px]/page-content:grid-cols-2 @min-[960px]/page-content:grid-cols-5 [&>*]:min-w-0">
+                    <TextField name="epochs" label="Epochs" type="number" defaultValue="10" min={1} max={1000} />
+                    <TextField
+                        name="batch_size"
+                        label="Batch size"
+                        type="number"
+                        defaultValue="16"
+                        min={1}
+                        max={1024}
+                    />
+                    <TextField
+                        name="image_size"
+                        label="Image size"
+                        type="number"
+                        defaultValue="640"
+                        min={10}
+                        max={4096}
+                    />
+                    <TextField
+                        name="learning_rate"
+                        label="Learning rate"
+                        type="number"
+                        step="0.0001"
+                        defaultValue="0.001"
+                    />
+                    <TextField name="seed" label="Seed" type="number" defaultValue="42" min={0} />
+                </div>
+                <FormGrid columns="3" className="[&>*]:min-w-0">
+                    <RecordSelect
+                        name="base_model"
+                        label="Base model"
+                        options={[
+                            { id: "yolo11n.pt", name: "yolo11n.pt" },
+                            { id: "yolo11s.pt", name: "yolo11s.pt" },
+                            { id: "yolo11m.pt", name: "yolo11m.pt" },
+                        ]}
+                        defaultValue="yolo11n.pt"
+                    />
+                    <RecordSelect
+                        name="device"
+                        label="Device"
+                        options={[
+                            { id: "cpu", name: "CPU" },
+                            { id: "cuda:0", name: "CUDA 0" },
+                        ]}
+                        defaultValue="cpu"
+                    />
+                    <TextField
+                        name="idempotency_key"
+                        label="Idempotency key"
+                        required
+                        maxLength={128}
+                        defaultValue="train-job-1"
+                    />
+                </FormGrid>
             </OperationForm>
         </SectionCard>
     );
@@ -273,7 +287,11 @@ function TrainingJobsListSection({ canWrite }: { canWrite: boolean }) {
 
     return (
         <ResourceBoundary query={jobsQuery}>
-            <SectionCard title="Training jobs" description="Active jobs poll until they reach a terminal state.">
+            <SectionCard
+                descriptionAsTooltip
+                title="Training jobs"
+                description="Active jobs poll until they reach a terminal state."
+            >
                 {cancelError ? (
                     <p role="alert" className="mb-3 text-sm text-destructive">
                         {cancelError.description}
@@ -307,6 +325,11 @@ function findTrainingModule(modules: readonly CrystalModule[] | undefined): Crys
     return modules?.find((module) => module.key === "training");
 }
 
+function isLocalProviderReady(module: CrystalModule | undefined): boolean {
+    const local = module?.providers?.local;
+    return Boolean(local?.enabled && local.ready);
+}
+
 function TrainingCapabilityCard({
     trainingModule,
     localEnabled,
@@ -324,6 +347,13 @@ function TrainingCapabilityCard({
                 </Badge>
             </div>
             <p className="mt-2 text-sm text-muted-foreground">{trainingModule.reason}</p>
+            {Object.entries(trainingModule.providers ?? {}).map(([name, capability]) => (
+                <p key={name} className="mt-2 text-sm text-muted-foreground">
+                    {name}: {capability.enabled && capability.ready ? "Ready" : "Unavailable"}. {capability.reason}
+                    {" Supported tasks: "}
+                    {capability.supported_tasks.join(", ")}
+                </p>
+            ))}
         </SectionCard>
     );
 }
@@ -352,8 +382,10 @@ function TrainingPageBody({
             {trainingModule ? (
                 <TrainingCapabilityCard trainingModule={trainingModule} localEnabled={localEnabled} />
             ) : null}
-            {canWrite ? <CreateTrainingJobSection localEnabled={localEnabled} /> : null}
-            <TrainingJobsListSection canWrite={canWrite} />
+            <ResponsiveCardGrid columns={2}>
+                {canWrite ? <CreateTrainingJobSection localEnabled={localEnabled} /> : null}
+                <TrainingJobsListSection canWrite={canWrite} />
+            </ResponsiveCardGrid>
         </>
     );
 }
@@ -365,7 +397,7 @@ export default function CrystalTrainingPage() {
     });
     const trainingModule = findTrainingModule(overviewQuery.data?.modules);
     const enabled = Boolean(trainingModule && trainingModule.available && trainingModule.state !== "disabled");
-    const localEnabled = Boolean(enabled && trainingModule?.state === "available");
+    const localEnabled = enabled && isLocalProviderReady(trainingModule);
     const canWrite = overviewQuery.data?.role === "owner" || overviewQuery.data?.role === "editor";
 
     return (

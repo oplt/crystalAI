@@ -5,7 +5,6 @@ import { PageHeader, PageShell, Stack, ActionBar } from "@/components/PageLayout
 import { SectionCard } from "@/components/Section";
 import { Button } from "@/components/ui/button";
 import { QueryBoundary } from "@/components/ui/QueryBoundary";
-import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
 import { crystalErrorPresentation } from "../utils";
 
 export function ResourcePage({
@@ -22,7 +21,6 @@ export function ResourcePage({
     return (
         <PageShell width="wide">
             <Stack gap="lg">
-                <CrystalWorkspaceNav />
                 <PageHeader title={title} description={description} icon={<Icon aria-hidden="true" />} />
                 {children}
             </Stack>

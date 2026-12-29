@@ -7,7 +7,6 @@ import { SectionCard } from "@/components/Section";
 import { Button } from "@/components/ui/button";
 import { QueryBoundary } from "@/components/ui/QueryBoundary";
 import { ROUTES } from "@/lib/routePaths";
-import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
 import { HistoryTable } from "../components/HistoryComponents";
 import { useInspectionHistory } from "../hooks/useCrystalInspections";
 
@@ -26,7 +25,6 @@ export default function CrystalHistoryPage() {
     return (
         <PageShell width="wide">
             <Stack gap="lg">
-                <CrystalWorkspaceNav />
                 <PageHeader
                     title="Inspection history"
                     description="Review independent inspection executions and results."
@@ -46,7 +44,11 @@ export default function CrystalHistoryPage() {
                     onRetry={() => void historyQuery.refetch()}
                     loadingFallback={<LoadingState label="Loading inspection history" />}
                 >
-                    <SectionCard title="Inspection history" description="Persisted operational inspection records.">
+                    <SectionCard
+                        descriptionAsTooltip
+                        title="Inspection history"
+                        description="Persisted operational inspection records."
+                    >
                         {!items.length ? (
                             <EmptyState
                                 icon={<History aria-hidden="true" />}

@@ -1,5 +1,7 @@
 """HTTP routes for the crystal inspection domain."""
 
+from dataclasses import asdict
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -63,6 +65,9 @@ async def get_crystal_overview(
         role=overview.role,
         modules=[
             CrystalModuleResponse(
+                providers={key: asdict(value) for key, value in module.providers.items()}
+                if module.providers is not None
+                else None,
                 key=module.key,
                 available=module.available,
                 state=module.state,

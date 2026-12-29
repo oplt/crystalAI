@@ -11,7 +11,6 @@ import { sendFrontendTelemetry } from "../lib/webVitals";
 
 const AppLayout = lazy(() => import("./AppLayout").then((module) => ({ default: module.AppLayout })));
 const DashboardPage = lazy(() => import("./dashboard/DashboardPage"));
-const CrystalOverviewPage = lazy(() => import("../features/crystal/pages/CrystalOverviewPage"));
 const CrystalCamerasPage = lazy(() => import("../features/crystal/pages/CrystalCamerasPage"));
 const CrystalCameraInspectionPage = lazy(() => import("../features/crystal/pages/CrystalCameraInspectionPage"));
 const CrystalModelsPage = lazy(() => import("../features/crystal/pages/CrystalModelsPage"));
@@ -47,7 +46,7 @@ type ManagedRoute = {
 /** Single source of truth for authenticated application routes. */
 const MANAGED_ROUTES: ManagedRoute[] = [
     { path: ROUTES.dashboard, Component: DashboardPage },
-    { path: ROUTES.crystal, Component: CrystalOverviewPage },
+    { path: ROUTES.crystal, Component: DashboardPage },
     { path: ROUTES.crystalCameras, Component: CrystalCamerasPage },
     { path: ROUTES.crystalCamera, Component: CrystalCameraInspectionPage },
     { path: ROUTES.crystalModels, Component: CrystalModelsPage },

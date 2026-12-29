@@ -60,6 +60,7 @@ export function CameraFormSection({
             loadingFallback={<LoadingState label="Loading stations" />}
         >
             <SectionCard
+                descriptionAsTooltip
                 title={editing ? "Edit camera" : "Add camera"}
                 description="Camera sources are consumed by the standalone Crystal runtime."
             >

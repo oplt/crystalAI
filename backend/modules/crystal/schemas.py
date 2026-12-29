@@ -22,7 +22,15 @@ class CrystalStatusResponse(BaseModel):
     status: Literal["available"]
 
 
+class TrainingProviderCapabilityResponse(BaseModel):
+    enabled: bool
+    ready: bool
+    reason: str
+    supported_tasks: list[Literal["object_detection"]]
+
+
 class CrystalModuleResponse(BaseModel):
+    providers: dict[str, TrainingProviderCapabilityResponse] | None = None
     key: CrystalModuleKey
     available: bool
     state: CrystalCapabilityState = "available"

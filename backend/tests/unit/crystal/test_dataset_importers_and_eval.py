@@ -114,9 +114,9 @@ def test_mot_round_trip_preserves_coordinates_and_splits_by_sequence(tmp_path: P
     )
     ann = seq_c_f1.annotations[0]
     assert ann["track_id"] == 7
-    assert ann["bbox_px"] == {"left": 10.0, "top": 20.0, "width": 30.0, "height": 40.0}
-    assert ann["x"] == pytest.approx(0.25)
-    assert ann["y"] == pytest.approx(0.40)
+    assert ann["bbox_px"] == {"left": 9.0, "top": 19.0, "width": 30.0, "height": 40.0}
+    assert ann["x"] == pytest.approx(0.24)
+    assert ann["y"] == pytest.approx(0.39)
     assert ann["width"] == pytest.approx(0.30)
     assert ann["height"] == pytest.approx(0.40)
 

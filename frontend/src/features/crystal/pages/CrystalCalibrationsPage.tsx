@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Ruler } from "lucide-react";
 import { z } from "zod";
 import { crystalApi, type CrystalCalibration } from "@/api/crystal";
-import { SectionCard } from "@/components/Section";
+import { ResponsiveCardGrid, SectionCard } from "@/components/Section";
 import { Badge } from "@/components/ui/badge";
+import { FormGrid } from "@/components/ui/FormGrid";
 import { queryKeys } from "@/lib/queryKeys";
 import { OperationForm, RecordSelect, TextField } from "../configuration/OperationForm";
 import { ResourceBoundary, ResourceList, ResourcePage } from "../configuration/ResourceView";
@@ -64,6 +65,7 @@ const createSchema = z
 function CalibrationForm({ stations }: { stations: { id: string; name: string }[] }) {
     return (
         <SectionCard
+            descriptionAsTooltip
             title="Register calibration"
             description="Create an immutable version for a station and its camera geometry."
         >
@@ -73,34 +75,51 @@ function CalibrationForm({ stations }: { stations: { id: string; name: string }[
                 invalidate={[queryKeys.crystal.calibrations]}
                 label="Register calibration"
             >
-                <TextField name="version" label="Version" required maxLength={128} />
-                <RecordSelect name="station_id" label="Station" options={stations} />
-                <TextField name="camera_id" label="Camera ID (optional)" maxLength={36} />
-                <TextField name="lens_id" label="Lens ID (optional)" maxLength={128} />
-                <TextField name="focal_length_mm" label="Focal length (mm)" type="number" step="any" required />
-                <TextField name="pixel_size_mm" label="Pixel size (mm)" type="number" step="any" required />
-                <TextField name="working_distance_mm" label="Working distance (mm)" type="number" step="any" required />
-                <TextField name="principal_x" label="Principal point X (px)" type="number" step="any" required />
-                <TextField name="principal_y" label="Principal point Y (px)" type="number" step="any" required />
-                <TextField name="image_width_px" label="Image width (px)" type="number" required />
-                <TextField name="image_height_px" label="Image height (px)" type="number" required />
-                <TextField name="scale_factor" label="Scale uncertainty (0–1)" type="number" step="any" required />
-                <TextField
-                    name="translation_mm"
-                    label="Translation uncertainty (mm)"
-                    type="number"
-                    step="any"
-                    required
-                />
-                <TextField name="angular_deg" label="Angular uncertainty (degrees)" type="number" step="any" required />
-                <TextField
-                    name="coverage_probability"
-                    label="Coverage probability (0–1)"
-                    type="number"
-                    step="any"
-                    required
-                />
-                <TextField name="notes" label="Notes" maxLength={2000} />
+                <FormGrid
+                    columns="4"
+                    className="@min-[640px]/page-content:grid-cols-4 @min-[960px]/page-content:grid-cols-4 @min-[1200px]/page-content:grid-cols-4"
+                >
+                    <TextField name="version" label="Version" required maxLength={128} />
+                    <RecordSelect name="station_id" label="Station" options={stations} />
+                    <TextField name="camera_id" label="Camera ID (optional)" maxLength={36} />
+                    <TextField name="lens_id" label="Lens ID (optional)" maxLength={128} />
+                    <TextField name="focal_length_mm" label="Focal length (mm)" type="number" step="any" required />
+                    <TextField name="pixel_size_mm" label="Pixel size (mm)" type="number" step="any" required />
+                    <TextField
+                        name="working_distance_mm"
+                        label="Working distance (mm)"
+                        type="number"
+                        step="any"
+                        required
+                    />
+                    <TextField name="principal_x" label="Principal point X (px)" type="number" step="any" required />
+                    <TextField name="principal_y" label="Principal point Y (px)" type="number" step="any" required />
+                    <TextField name="image_width_px" label="Image width (px)" type="number" required />
+                    <TextField name="image_height_px" label="Image height (px)" type="number" required />
+                    <TextField name="scale_factor" label="Scale uncertainty (0–1)" type="number" step="any" required />
+                    <TextField
+                        name="translation_mm"
+                        label="Translation uncertainty (mm)"
+                        type="number"
+                        step="any"
+                        required
+                    />
+                    <TextField
+                        name="angular_deg"
+                        label="Angular uncertainty (degrees)"
+                        type="number"
+                        step="any"
+                        required
+                    />
+                    <TextField
+                        name="coverage_probability"
+                        label="Coverage probability (0–1)"
+                        type="number"
+                        step="any"
+                        required
+                    />
+                    <TextField name="notes" label="Notes" maxLength={2000} />
+                </FormGrid>
             </OperationForm>
         </SectionCard>
     );
@@ -176,13 +195,15 @@ export default function CrystalCalibrationsPage() {
             <ResourceBoundary query={overview}>
                 <ResourceBoundary query={stations}>
                     <ResourceBoundary query={calibrations}>
-                        {canWrite ? <CalibrationForm stations={stations.data ?? []} /> : null}
-                        <SectionCard title="Calibration versions">
-                            <ResourceList
-                                items={calibrations.data ?? []}
-                                render={(item) => <CalibrationRow item={item} canWrite={canWrite} />}
-                            />
-                        </SectionCard>
+                        <ResponsiveCardGrid columns={2}>
+                            {canWrite ? <CalibrationForm stations={stations.data ?? []} /> : null}
+                            <SectionCard title="Calibration versions">
+                                <ResourceList
+                                    items={calibrations.data ?? []}
+                                    render={(item) => <CalibrationRow item={item} canWrite={canWrite} />}
+                                />
+                            </SectionCard>
+                        </ResponsiveCardGrid>
                     </ResourceBoundary>
                 </ResourceBoundary>
             </ResourceBoundary>

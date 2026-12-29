@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { Card, CardTitle } from "./card";
@@ -60,5 +61,28 @@ describe("card sizing and heading semantics", () => {
         );
         expect(screen.getByText("Action").closest("section")).toHaveAttribute("data-variant", "flat");
         expect(screen.getByText("Content")).toBeInTheDocument();
+    });
+
+    it("keeps descriptions inline by default and moves them into a header tooltip when requested", async () => {
+        const user = userEvent.setup();
+        const description = "Counts grouped by configured zone and event type.";
+        const { rerender } = render(
+            <SectionCard title="Zone counts" description={description}>
+                Content
+            </SectionCard>,
+        );
+        expect(screen.getByText(description)).toHaveAttribute("data-slot", "card-description");
+
+        rerender(
+            <SectionCard title="Zone counts" description={description} descriptionAsTooltip>
+                Content
+            </SectionCard>,
+        );
+        expect(screen.queryByText(description)).not.toBeInTheDocument();
+        const trigger = screen.getByRole("button", { name: "About Zone counts" });
+        const card = screen.getByRole("heading", { name: "Zone counts" }).closest("section");
+        expect(card).toContainElement(trigger);
+        await user.hover(trigger);
+        expect(await screen.findByText(description)).toBeVisible();
     });
 });

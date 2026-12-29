@@ -11,7 +11,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { QueryBoundary } from "@/components/ui/QueryBoundary";
-import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
 
 const TERMINAL_STATUSES = new Set(["cancelled", "failed", "succeeded", "completed"]);
 const TARGET_LABEL = "crystal_asymmetric_pyramid_v1";
@@ -129,7 +128,6 @@ export default function CrystalRoboticsPage() {
     return (
         <PageShell width="wide">
             <Stack gap="lg">
-                <CrystalWorkspaceNav />
                 <PageHeader
                     title="Simulation robotics"
                     description="Submit, monitor and cancel isolated simulation picking jobs."
@@ -153,6 +151,7 @@ export default function CrystalRoboticsPage() {
                     loadingFallback={<LoadingState label="Loading robotics configuration and jobs" />}
                 >
                     <SectionCard
+                        descriptionAsTooltip
                         title="New simulation pick"
                         description="The backend validates approved calibration lineage, workspace bounds, uncertainty and every workflow transition."
                     >
@@ -238,6 +237,7 @@ export default function CrystalRoboticsPage() {
                         )}
                     </SectionCard>
                     <SectionCard
+                        descriptionAsTooltip
                         title="Jobs and evidence"
                         description="Active jobs refresh every two seconds. Terminal results and ordered stage evidence remain visible."
                     >

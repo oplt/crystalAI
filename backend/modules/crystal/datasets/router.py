@@ -1,11 +1,13 @@
 import json
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.config import settings
 from backend.core.db.dependencies import get_db
-from backend.modules.crystal.datasets import service
+from backend.modules.crystal.datasets import export_service, import_service, service
 from backend.modules.crystal.datasets.schemas import (
     DatasetClassCreate,
     DatasetClassResponse,
@@ -194,6 +196,7 @@ async def create_version(
         validation_ratio=payload.validation_ratio,
         test_ratio=payload.test_ratio,
         seed=payload.seed,
+        split_policy=payload.split_policy,
     )
     return DatasetVersionResponse.model_validate(entity)
 
@@ -206,4 +209,55 @@ async def publish_version(
 ):
     return DatasetVersionResponse.model_validate(
         await service.publish_version(db, user_id=current_user.id, version_id=version_id)
+    )
+
+
+@router.post(
+    "/datasets/{dataset_id}/import",
+    response_model=DatasetVersionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def import_native_dataset(  # noqa: PLR0913, PLR0917
+    dataset_id: str,
+    source_format: Literal["mvtec", "mot"] = Form(...),
+    version: str = Form(..., min_length=1, max_length=64),
+    license_metadata: str = Form(default="{}", max_length=16384),
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+):
+    try:
+        license_info = json.loads(license_metadata)
+        if not isinstance(license_info, dict):
+            raise ValueError("License metadata must be an object.")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid license metadata.") from exc
+    content = await read_bounded_upload(
+        file, max_bytes=settings.STORAGE_MAX_OBJECT_BYTES, label="native dataset archive"
+    )
+    entity = await import_service.import_version(
+        db,
+        user_id=current_user.id,
+        dataset_id=dataset_id,
+        version=version,
+        source_format=source_format,
+        content=content,
+        license_metadata=license_info,
+    )
+    return DatasetVersionResponse.model_validate(entity)
+
+
+@router.get("/dataset-versions/{version_id}/export")
+async def export_native_version(
+    version_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+):
+    content = await export_service.export_version(
+        db, user_id=current_user.id, version_id=version_id
+    )
+    return Response(
+        content=content,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="dataset-snapshot.zip"'},
     )

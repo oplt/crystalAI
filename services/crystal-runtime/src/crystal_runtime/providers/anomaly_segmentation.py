@@ -12,6 +12,7 @@ import numpy as np
 import onnxruntime as ort
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from crystal_runtime.anomaly_calibration import AnomalyCalibrationMetadata
 from crystal_runtime.config import ModelMetadata, ResizeStrategy, RuntimeConfig
 from crystal_runtime.contracts import BoundingBox, Detection, ImageFrame
 from crystal_runtime.exceptions import (
@@ -77,10 +78,13 @@ class _TensorSignature(BaseModel):
 class AnomalySignature(_TensorSignature):
     """One float32 score tensor with shape [1, 1]."""
 
+    calibration: AnomalyCalibrationMetadata | None = None
     output_shape: tuple[int, int] = (1, 1)
 
     @model_validator(mode="after")
     def _validate_output(self) -> "AnomalySignature":
+        if self.calibration is not None:
+            self.calibration.validate_signature(self.input_shape, self.mean, self.std)
         if self.output_shape != (1, 1):
             raise ValueError("Anomaly output must have explicit shape [1, 1].")
         return self
@@ -335,6 +339,8 @@ class AnomalyDetectionProvider(_OnnxTensorProvider):
         score = float(tensor[0, 0])
         if not math.isfinite(score) or not 0.0 <= score <= 1.0:
             raise UnsupportedModelFormatError("Anomaly score must be in [0, 1].")
+        if self._signature.calibration is not None:
+            runtime["calibration"] = self._signature.calibration.model_dump(mode="json")
         return AnomalyResult(
             score=score,
             model_version_id=self._artifact.model_version_id,

@@ -8,7 +8,9 @@ from typing import Any
 from backend.modules.crystal.datasets.importers.contracts import ANNOTATION_FORMAT_BY_TASK
 
 
-def validate_training_snapshot(manifest: Any, checksum: str) -> None:
+def validate_training_snapshot(
+    manifest: Any, checksum: str, *, require_training_partitions: bool = True
+) -> None:
     if not isinstance(manifest, dict) or not checksum:
         raise ValueError("Dataset snapshot or checksum is missing.")
     encoded = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
@@ -22,7 +24,12 @@ def validate_training_snapshot(manifest: Any, checksum: str) -> None:
     if task_type not in ANNOTATION_FORMAT_BY_TASK:
         raise ValueError(f"Unsupported dataset task_type: {task_type!r}.")
     expected_format = ANNOTATION_FORMAT_BY_TASK[task_type]
-    _validate_items(items, _validate_classes(classes), expected_format=expected_format)
+    _validate_items(
+        items,
+        _validate_classes(classes),
+        expected_format=expected_format,
+        require_training_partitions=require_training_partitions,
+    )
 
 
 def _validate_classes(classes: list) -> set[int]:
@@ -37,7 +44,11 @@ def _validate_classes(classes: list) -> set[int]:
 
 
 def _validate_items(  # noqa: C901 - cross-partition invariants are checked in one pass
-    items: list, class_ids: set[int], *, expected_format: str = "yolo"
+    items: list,
+    class_ids: set[int],
+    *,
+    expected_format: str = "yolo",
+    require_training_partitions: bool = True,
 ) -> None:
     groups: dict[str, str] = {}
     checksums: dict[str, str] = {}
@@ -68,7 +79,7 @@ def _validate_items(  # noqa: C901 - cross-partition invariants are checked in o
         for annotation in item["annotations"]:
             _validate_annotation_for_format(annotation, class_ids, expected_format)
             positives += 1
-    if not all(counts.values()) or not positives:
+    if require_training_partitions and (not all(counts.values()) or not positives):
         raise ValueError("Dataset requires non-empty partitions and annotated defects.")
 
 

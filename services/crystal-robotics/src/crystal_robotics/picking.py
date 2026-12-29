@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import time
 from collections.abc import Callable
@@ -49,6 +50,8 @@ class PickPolicy(BaseModel):
 
     @model_validator(mode="after")
     def validate_workspace(self) -> PickPolicy:
+        if not np.isfinite([*self.workspace_min_m, *self.workspace_max_m]).all():
+            raise ValueError("Picking workspace bounds must be finite.")
         if any(
             low >= high
             for low, high in zip(self.workspace_min_m, self.workspace_max_m, strict=True)
@@ -331,7 +334,7 @@ def run_pick_workflow(
                 "lift_distance_m": policy.lift_distance_m,
             },
         )
-        if execution.controller_status != "succeeded" or not execution.gripper_closed:
+        if execution.controller_status != "succeeded" or execution.gripper_closed is not True:
             raise PickWorkflowError("execution_failed", "Simulation arm or gripper action failed.")
 
         verification = ports.verify_grasp(
@@ -339,6 +342,19 @@ def run_pick_workflow(
             timeout_seconds=remaining(),
             is_cancelled=is_cancelled,
         )
+        if (
+            type(verification.grasp_verified) is not bool
+            or type(verification.object_attached) is not bool
+            or (
+                verification.following_error_m is not None
+                and (
+                    isinstance(verification.following_error_m, bool)
+                    or not math.isfinite(verification.following_error_m)
+                    or verification.following_error_m < 0
+                )
+            )
+        ):
+            raise PickWorkflowError("grasp_failed", "Post-action grasp feedback is invalid.")
         record(
             PickState.VERIFYING,
             {
@@ -348,9 +364,11 @@ def run_pick_workflow(
             },
         )
         if (
-            not verification.grasp_verified
-            or not verification.object_attached
+            verification.grasp_verified is not True
+            or verification.object_attached is not True
             or verification.following_error_m is None
+            or not math.isfinite(verification.following_error_m)
+            or verification.following_error_m < 0
             or verification.following_error_m > policy.max_grasp_following_error_m
         ):
             raise PickWorkflowError(
@@ -374,3 +392,9 @@ def run_pick_workflow(
     except PickWorkflowError as exc:
         record(PickState.FAILED, {"error_code": exc.code, "summary": str(exc)})
         raise
+    except Exception as exc:
+        record(
+            PickState.FAILED,
+            {"error_code": "simulation_unavailable", "summary": "Simulation adapter failed."},
+        )
+        raise PickWorkflowError("simulation_unavailable", "Simulation adapter failed.") from exc

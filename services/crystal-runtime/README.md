@@ -348,3 +348,40 @@ that user. The image declares writable spool/cache volumes at the paths configur
 `CRYSTAL_RUNTIME_EVENT_BUFFER_DIR` and `CRYSTAL_RUNTIME_CACHE_DIR`; use named volumes or
 prepare bind-mount ownership for UID/GID `10001`. See `../../docs/crystal/ARCHITECTURE.md` and
 `../../docs/crystal/ROADMAP.md` for the platform boundary and remaining work.
+
+### OPC UA correlation requirements
+
+`OpcUaHandshakeClient` now requires an `ack_envelope` String node. The PLC commits
+one JSON value with `epoch`, `sequence` and `product_id`, then raises the `ack`
+Boolean. The three fields must identify the result being acknowledged. Neither
+current trigger values nor missing identity fields are accepted as ACK context.
+The simulator exposes `AckEnvelope`, plus diagnostic `AckEpoch`, `AckSequence`
+and `AckProductId` nodes. Its `send_ack` helper requires all three identity values.
+Existing PLC mappings must add the atomic envelope before connecting this client.
+Independently read scalar ACK nodes do not provide an atomic commit protocol.
+
+Inference runs as a single bounded async task (`inference_timeout_seconds`, default
+30), allowing the event loop to monitor heartbeat and ACK traffic. Decision handlers
+must avoid blocking the event loop. Subscription queue overflow faults readiness
+and increments `queue_overflows`. An interrupted in-flight product prevents Ready
+on reconnect and reports `in_flight_product_interrupted_requires_reconciliation`;
+this requires operator reconciliation. This guard applies to the current process;
+it is not durable restart recovery. No new production OPC UA CLI entry point is
+provided by this change.
+
+MQTT ledger files record their integration identity and reject corrupt JSON or
+invalid top-level structure. Keep one writer and a separate ledger directory for
+each integration. A full ledger with unacknowledged records rejects new triggers
+without discarding outstanding records. Ledger acceptance/commit failures degrade
+connector status and withhold broker acknowledgement, allowing redelivery.
+Repair corrupt ledgers only with explicit operator reconciliation; deleting them
+can lose the record of already submitted inspections.
+
+Tracking also resets the session when the camera/source or detector model identity
+changes, or when the acquisition clock jumps by more than
+`CRYSTAL_RUNTIME_TRACKING_MAX_GAP_SECONDS` (default 30 seconds). Smaller duplicate
+or backward timestamps are rejected before reaching ByteTrack. Tracking updates
+and recipe-driven resets share a lock; triggered inference still does not advance
+the continuous tracker. Each new session has a new UUID, so reused vendor IDs do
+not collide with earlier history. Line crossings apply only to the configured
+finite line segment, with the existing hysteresis and directional event policy.

@@ -13,12 +13,13 @@ import rclpy
 from geometry_msgs.msg import PointStamped
 from message_filters import ApproximateTimeSynchronizer, Subscriber
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image
 from vision_msgs.msg import Detection2DArray
 
 from crystal_robotics.contracts import RoboticsCalibration
 from crystal_robotics.localization import BoundingBoxPx, localize_object
-from crystal_robotics.ros2_adapter import simulation_frame_from_ros
+from crystal_robotics.ros2_adapter import simulation_frame_from_ros, validate_detection_context
 
 
 class SimulationRgbdLocalizer(Node):
@@ -53,10 +54,12 @@ class SimulationRgbdLocalizer(Node):
 
         self.publisher = self.create_publisher(PointStamped, output_topic, 10)
         subscribers = [
-            Subscriber(self, Image, rgb_topic),
-            Subscriber(self, Image, depth_topic),
-            Subscriber(self, CameraInfo, info_topic),
-            Subscriber(self, Detection2DArray, detections_topic),
+            Subscriber(self, Image, rgb_topic, qos_profile=qos_profile_sensor_data),
+            Subscriber(self, Image, depth_topic, qos_profile=qos_profile_sensor_data),
+            Subscriber(self, CameraInfo, info_topic, qos_profile=qos_profile_sensor_data),
+            Subscriber(
+                self, Detection2DArray, detections_topic, qos_profile=qos_profile_sensor_data
+            ),
         ]
         self.synchronizer = ApproximateTimeSynchronizer(
             subscribers,
@@ -82,6 +85,7 @@ class SimulationRgbdLocalizer(Node):
                 frame_id=f"{self.calibration.provenance.camera_id}:{rgb_message.header.stamp.sec}:"
                 f"{rgb_message.header.stamp.nanosec}",
             )
+            validate_detection_context(detections, frame)
             frame.validate_freshness(now=datetime.now(UTC), max_age_seconds=2.0)
             for detection in detections.detections:
                 if not detection.results:

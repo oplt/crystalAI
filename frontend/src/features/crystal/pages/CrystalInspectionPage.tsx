@@ -3,7 +3,6 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ScanEye } from "lucide-react";
 import { PageHeader, PageShell, Stack } from "@/components/PageLayout";
 import { ROUTES } from "@/lib/routePaths";
-import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
 import { InspectionDetailView } from "../components/InspectionDetailView";
 import { InspectionForm } from "../components/InspectionForm";
 import { validateInspectionImage } from "../components/imageValidation";
@@ -128,7 +127,6 @@ export default function CrystalInspectionPage() {
     return (
         <PageShell width="wide">
             <Stack gap="lg">
-                <CrystalWorkspaceNav />
                 <PageHeader
                     title={routeInspectionId ? "Inspection details" : "New inspection"}
                     description="Run an independent computer-vision inspection and review its persisted evidence."

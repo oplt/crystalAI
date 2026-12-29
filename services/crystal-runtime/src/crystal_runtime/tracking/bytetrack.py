@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict, deque
 from collections.abc import Sequence
 
@@ -31,6 +32,7 @@ class ByteTrackAdapter:
                 "Tracking requires the runtime 'tracking' extra (trackers==2.7.1)."
             ) from exc
 
+        self._last_timestamp: float | None = None
         self._sv = sv
         self._tracker = ByteTrackTracker(
             frame_rate=frame_rate,
@@ -43,6 +45,10 @@ class ByteTrackAdapter:
     def update(
         self, detections: Sequence[Detection], *, timestamp: float
     ) -> list[TrackedDetection]:
+        if not math.isfinite(timestamp) or (
+            self._last_timestamp is not None and timestamp <= self._last_timestamp
+        ):
+            raise ValueError("ByteTrack timestamps must be finite and strictly increasing.")
         inputs = list(detections)
         xyxy = np.asarray(
             [[item.bbox.x1, item.bbox.y1, item.bbox.x2, item.bbox.y2] for item in inputs],
@@ -56,6 +62,7 @@ class ByteTrackAdapter:
             class_id=class_ids,
         )
         tracked = self._tracker.update(vendor_detections, timestamp=timestamp)
+        self._last_timestamp = timestamp
 
         indices_by_detection: dict[tuple[float, float, float, float, int, float], deque[int]]
         indices_by_detection = defaultdict(deque)
@@ -100,3 +107,4 @@ class ByteTrackAdapter:
 
     def reset(self) -> None:
         self._tracker.reset()
+        self._last_timestamp = None

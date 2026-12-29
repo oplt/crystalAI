@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Workflow } from "lucide-react";
 import { crystalApi } from "@/api/crystal";
-import { SectionCard } from "@/components/Section";
+import { ResponsiveCardGrid, SectionCard } from "@/components/Section";
 import { queryKeys } from "@/lib/queryKeys";
 import { OperationForm, RecordSelect, ResourceFields } from "../configuration/OperationForm";
 import { resourceSchema } from "../configuration/validation";
@@ -23,34 +23,36 @@ export default function CrystalRecipesPage() {
             icon={Workflow}
         >
             <ResourceBoundary query={recipes}>
-                <SectionCard title="Create recipe">
-                    <OperationForm
-                        schema={resourceSchema}
-                        mutationFn={crystalApi.createRecipe}
-                        invalidate={[queryKeys.crystal.recipes]}
-                        label="Create recipe"
-                        onSuccess={(recipe) => setSelected(recipe.id)}
-                    >
-                        <ResourceFields />
-                    </OperationForm>
-                </SectionCard>
-                <SectionCard title="Recipes">
-                    <ResourceList
-                        items={recipes.data ?? []}
-                        render={(recipe) => (
-                            <p>
-                                {recipe.name} — {recipe.status}
-                            </p>
-                        )}
-                    />
-                    <RecordSelect
-                        name="recipe"
-                        label="Recipe to configure"
-                        options={recipes.data ?? []}
-                        value={activeId}
-                        onChange={(event) => setSelected(event.target.value)}
-                    />
-                </SectionCard>
+                <ResponsiveCardGrid columns={2}>
+                    <SectionCard title="Create recipe">
+                        <OperationForm
+                            schema={resourceSchema}
+                            mutationFn={crystalApi.createRecipe}
+                            invalidate={[queryKeys.crystal.recipes]}
+                            label="Create recipe"
+                            onSuccess={(recipe) => setSelected(recipe.id)}
+                        >
+                            <ResourceFields />
+                        </OperationForm>
+                    </SectionCard>
+                    <SectionCard title="Recipes">
+                        <ResourceList
+                            items={recipes.data ?? []}
+                            render={(recipe) => (
+                                <p>
+                                    {recipe.name} — {recipe.status}
+                                </p>
+                            )}
+                        />
+                        <RecordSelect
+                            name="recipe"
+                            label="Recipe to configure"
+                            options={recipes.data ?? []}
+                            value={activeId}
+                            onChange={(event) => setSelected(event.target.value)}
+                        />
+                    </SectionCard>
+                </ResponsiveCardGrid>
                 {activeId ? <RecipeVersions key={activeId} recipeId={activeId} /> : null}
             </ResourceBoundary>
         </ResourcePage>

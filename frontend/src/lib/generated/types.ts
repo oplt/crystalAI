@@ -129,6 +129,9 @@ export type ApiPaths = {
   "/api/v1/crystal/cameras/runtime/register": {
     post: {"operationId":"register_runtime_api_v1_crystal_cameras_runtime_register_post","tags":["crystal"]};
   };
+  "/api/v1/crystal/dataset-versions/{version_id}/export": {
+    get: {"operationId":"export_native_version_api_v1_crystal_dataset_versions__version_id__export_get","tags":["crystal"]};
+  };
   "/api/v1/crystal/dataset-versions/{version_id}/publish": {
     post: {"operationId":"publish_version_api_v1_crystal_dataset_versions__version_id__publish_post","tags":["crystal"]};
   };
@@ -142,6 +145,9 @@ export type ApiPaths = {
   "/api/v1/crystal/datasets/{dataset_id}/classes": {
     get: {"operationId":"list_classes_api_v1_crystal_datasets__dataset_id__classes_get","tags":["crystal"]};
     post: {"operationId":"add_class_api_v1_crystal_datasets__dataset_id__classes_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/datasets/{dataset_id}/import": {
+    post: {"operationId":"import_native_dataset_api_v1_crystal_datasets__dataset_id__import_post","tags":["crystal"]};
   };
   "/api/v1/crystal/datasets/{dataset_id}/items": {
     get: {"operationId":"list_items_api_v1_crystal_datasets__dataset_id__items_get","tags":["crystal"]};
@@ -507,14 +513,51 @@ export type AdminUserStatusUpdate = {
     "is_active": boolean;
   };
 
+export type AnomalyCalibrationMetadata = {
+    "aggregation": string;
+    "calibration_artifact_checksum": string;
+    "calibration_dataset_checksum": string;
+    "calibration_dataset_version_id": string;
+    "dependency_versions": Record<string, string>;
+    "method": string;
+    "model_family": string;
+    "model_version": string;
+    "normalization_embedded"?: boolean;
+    "preprocessing": AnomalyPreprocessing;
+    "raw_high": number;
+    "raw_low": number;
+    "raw_score_direction": string;
+    "sample_count": number;
+    "schema_version"?: number;
+    "score_semantics"?: string;
+    "source_checkpoint_checksum": string;
+    "split": "validation" | "calibration";
+    "target_false_positive_rate": number;
+    "threshold_normalized": number;
+    "threshold_selection_method": string;
+  };
+
 export type AnomalyMetrics = {
     "image_auroc"?: number | null;
     "image_f1"?: number | null;
     "pixel_dice"?: number | null;
     "pixel_iou"?: number | null;
+    "unavailable_reasons"?: Record<string, string>;
+  };
+
+export type AnomalyPreprocessing = {
+    "color_order"?: string;
+    "input_height": number;
+    "input_range"?: string;
+    "input_width": number;
+    "interpolation"?: string;
+    "mean"?: Array<unknown>;
+    "resize"?: string;
+    "std"?: Array<unknown>;
   };
 
 export type AnomalySignature = {
+    "calibration"?: AnomalyCalibrationMetadata | null;
     "input_name": string;
     "input_shape": Array<unknown>;
     "mean"?: Array<unknown>;
@@ -638,6 +681,13 @@ export type Body_import_external_training_api_v1_crystal_training_jobs__job_id__
     "model_id"?: string | null;
     "model_name"?: string | null;
     "version"?: string | null;
+  };
+
+export type Body_import_native_dataset_api_v1_crystal_datasets__dataset_id__import_post = {
+    "file": string;
+    "license_metadata"?: string;
+    "source_format": "mvtec" | "mot";
+    "version": string;
   };
 
 export type Body_test_version_api_v1_crystal_recipe_versions__version_id__test_post = {
@@ -885,6 +935,7 @@ export type CrystalModuleResponse = {
     "available": boolean;
     "eligible_for_production"?: boolean;
     "key": "stations" | "cameras" | "recipes" | "inspections" | "datasets" | "training" | "analytics" | "robotics";
+    "providers"?: Record<string, TrainingProviderCapabilityResponse> | null;
     "reason"?: string | null;
     "state"?: "available" | "degraded" | "disabled" | "unvalidated";
   };
@@ -969,6 +1020,7 @@ export type DatasetResponse = {
 
 export type DatasetVersionCreate = {
     "seed"?: number;
+    "split_policy"?: "group_hash" | "preserve_source";
     "test_ratio"?: number;
     "train_ratio"?: number;
     "validation_ratio"?: number;
@@ -2315,6 +2367,13 @@ export type TrainingJobResponse = {
     "status": string;
     "timeout_seconds"?: number;
     "total_epochs": number;
+  };
+
+export type TrainingProviderCapabilityResponse = {
+    "enabled": boolean;
+    "ready": boolean;
+    "reason": string;
+    "supported_tasks": Array<string>;
   };
 
 export type TrainingQualityGates = {

@@ -132,7 +132,17 @@ def compute_anomaly_metrics(
     pixel_dice: float | None = None
     if gt_pixel_mask is not None and pred_pixel_mask is not None:
         pixel_iou, pixel_dice = _binary_mask_iou_dice(gt_pixel_mask, pred_pixel_mask)
+    unavailable = {}
+    if auroc is None:
+        unavailable["image_auroc"] = "Both normal and anomalous labels are required."
+    if f1 is None:
+        unavailable["image_f1"] = "No positive ground truth or predictions are available."
+    if pixel_iou is None:
+        unavailable["pixel_iou"] = "Defined ground-truth and predicted mask pairs are required."
+    if pixel_dice is None:
+        unavailable["pixel_dice"] = "Defined ground-truth and predicted mask pairs are required."
     return AnomalyMetrics(
+        unavailable_reasons=unavailable,
         image_auroc=auroc,
         image_f1=f1,
         pixel_iou=pixel_iou,

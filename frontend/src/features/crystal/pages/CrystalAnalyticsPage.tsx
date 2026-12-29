@@ -10,7 +10,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { NativeSelect } from "@/components/ui/native-select";
 import { QueryBoundary } from "@/components/ui/QueryBoundary";
 import { useCrystalTrackingAnalytics } from "../hooks/useCrystalTrackingAnalytics";
-import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
 import type { AnalyticsPeriod } from "../hooks/useCrystalAnalytics";
 
 const ZERO_EVENTS = { line_crossing: 0, zone_enter: 0, zone_exit: 0, dwell: 0 };
@@ -41,7 +40,11 @@ function EventSummaryCard({ label, value, icon }: { label: string; value: number
 
 function ZoneCountsSection({ counts }: { counts: CrystalTrackingEventCount[] }) {
     return (
-        <SectionCard title="Zone counts" description="Counts grouped by configured zone and event type.">
+        <SectionCard
+            descriptionAsTooltip
+            title="Zone counts"
+            description="Counts grouped by configured zone and event type."
+        >
             {counts.length ? (
                 <div className="divide-y divide-border">
                     {counts.map((item) => (
@@ -73,6 +76,7 @@ function ZoneCountsSection({ counts }: { counts: CrystalTrackingEventCount[] }) 
 function RecentTrackingEventsSection({ events }: { events: CrystalTrackingEvent[] }) {
     return (
         <SectionCard
+            descriptionAsTooltip
             title="Recent tracking events"
             description="Persisted transitions with camera/session-scoped track IDs."
         >
@@ -159,7 +163,6 @@ export default function CrystalAnalyticsPage() {
     return (
         <PageShell width="wide">
             <Stack gap="lg">
-                <CrystalWorkspaceNav />
                 <PageHeader
                     title="Camera analytics"
                     description="Single-camera track continuity and persisted line and zone events. Coordinates remain in image pixels."
@@ -218,7 +221,7 @@ export default function CrystalAnalyticsPage() {
                     onRetry={() => void analytics.refetch()}
                     loadingFallback={<LoadingState label="Loading camera analytics" />}
                 >
-                    <ResponsiveCardGrid columns={4}>
+                    <div className="grid w-full min-w-0 grid-cols-1 items-stretch gap-[var(--layout-gap,0.75rem)] @min-[640px]/page-content:grid-cols-4">
                         <EventSummaryCard
                             label="Zone events"
                             value={analytics.data?.total_events ?? 0}
@@ -239,9 +242,11 @@ export default function CrystalAnalyticsPage() {
                             value={counts.dwell}
                             icon={<Clock3 aria-hidden="true" className="size-4" />}
                         />
+                    </div>
+                    <ResponsiveCardGrid columns={2}>
+                        <ZoneCountsSection counts={zoneCounts} />
+                        <RecentTrackingEventsSection events={eventRows} />
                     </ResponsiveCardGrid>
-                    <ZoneCountsSection counts={zoneCounts} />
-                    <RecentTrackingEventsSection events={eventRows} />
                 </QueryBoundary>
             </Stack>
         </PageShell>

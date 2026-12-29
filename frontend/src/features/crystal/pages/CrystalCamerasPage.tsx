@@ -5,7 +5,6 @@ import { EmptyState, LoadingState } from "@/components/Feedback";
 import { PageHeader, PageShell, Stack } from "@/components/PageLayout";
 import { SectionCard } from "@/components/Section";
 import { QueryBoundary } from "@/components/ui/QueryBoundary";
-import { CrystalWorkspaceNav } from "../components/CrystalWorkspaceNav";
 
 export default function CrystalCamerasPage() {
     const cameras = useQuery({
@@ -15,7 +14,6 @@ export default function CrystalCamerasPage() {
     return (
         <PageShell width="wide">
             <Stack gap="lg">
-                <CrystalWorkspaceNav />
                 <PageHeader
                     title="Cameras"
                     description="Independent camera and runtime operations."

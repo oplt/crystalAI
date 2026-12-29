@@ -75,6 +75,7 @@ export function CameraHealthPanel({ camera, health }: CameraHealthPanelProps) {
 
     return (
         <SectionCard
+            descriptionAsTooltip
             title="Camera health"
             description="Runtime heartbeat and acquisition metrics."
             action={<Badge variant={statusVariant(status, stale)}>{statusLabel(status, stale)}</Badge>}

@@ -23,6 +23,7 @@ from backend.modules.crystal.model_registry.schemas import (
 )
 from backend.modules.crystal.permissions import authorize_crystal_operator
 from backend.modules.crystal.repository import workspace_get, workspace_select
+from backend.modules.crystal.service import training_provider_capabilities
 from backend.modules.crystal.training import repository as training_repository
 from backend.modules.crystal.training.dataset_validation import validate_training_snapshot
 from backend.modules.crystal.training.models import (
@@ -52,7 +53,7 @@ async def get_job(db: AsyncSession, *, user_id: str, job_id: str) -> CrystalTrai
     return entity
 
 
-async def complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
+async def _complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
     db: AsyncSession,
     *,
     user_id: str,
@@ -61,6 +62,7 @@ async def complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
     content: bytes,
     dataset_checksum: str,
     evaluation: dict[str, Any],
+    staged_artifacts: list[str],
     model_name: str | None = None,
     model_id: str | None = None,
     version: str | None = None,
@@ -73,7 +75,7 @@ async def complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
         raise HTTPException(
             status_code=409, detail="This training job does not accept external import."
         )
-    if job.status != TrainingStatus.WAITING_IMPORT.value:
+    if job.status not in {TrainingStatus.WAITING_IMPORT.value, TrainingStatus.COMPLETED.value}:
         raise HTTPException(
             status_code=409, detail="Training job is not waiting for external import."
         )
@@ -100,6 +102,7 @@ async def complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
     required = ("map50", "map50_95", "precision", "recall")
     if not isinstance(evaluation, dict) or any(
         key not in evaluation
+        or isinstance(evaluation[key], bool)
         or not isinstance(evaluation[key], (int, float))
         or not math.isfinite(float(evaluation[key]))
         or not 0.0 <= float(evaluation[key]) <= 1.0
@@ -122,6 +125,15 @@ async def complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
                     status_code=422,
                     detail="Held-out evaluation does not meet configured quality gates.",
                 )
+
+    await training_repository.lock_import_job(db, job)
+    if job.status != TrainingStatus.WAITING_IMPORT.value:
+        checksum = hashlib.sha256(content).hexdigest()
+        if job.status == TrainingStatus.COMPLETED.value and job.model_version_id:
+            existing = await registry_repository.get_version(db, job.model_version_id)
+            if existing is not None and existing.checksum == checksum:
+                return job
+        raise HTTPException(status_code=409, detail="Training job changed during import.")
 
     dataset_version = await workspace_get(db, CrystalDatasetVersion, job.dataset_version_id)
     if dataset_version is None:
@@ -149,6 +161,7 @@ async def complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
             task_type="object_detection",
             description="Registered from a measured external training import.",
             license=None,
+            commit=False,
         )
 
     provenance = {
@@ -179,16 +192,20 @@ async def complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
                 "class_names": [item["name"] for item in classes],
             },
             provenance_json=provenance,
+            commit=False,
         )
     except HTTPException:
         raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail="External model import is invalid.") from exc
 
+    if isinstance(getattr(ready, "storage_key", None), str):
+        staged_artifacts.append(ready.storage_key)
     validated = await registry_service.validate_model_version(
         db,
         user_id=user_id,
         version_id=ready.id,
+        commit=False,
     )
     if validated.status != "ready":
         raise HTTPException(
@@ -206,11 +223,19 @@ async def complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
             model_id=model.id,
             model_version_id=validated.id,
             status=TrainingStatus.COMPLETED.value,
-            metrics_json={"test": measured},
-            evaluation_json=measured,
+            metrics_json={"test": measured, "evaluation_origin": "external_unverified"},
+            evaluation_json={
+                **measured,
+                "origin": "external_unverified",
+                "artifact_checksum": hashlib.sha256(
+                    json.dumps(
+                        evaluation, sort_keys=True, separators=(",", ":"), allow_nan=False
+                    ).encode()
+                ).hexdigest(),
+            },
             logs_json=[
                 "External ONNX artifact validated successfully.",
-                "Measured held-out evaluation was recorded.",
+                "External evaluation recorded as unverified; independent evaluation is required.",
             ],
             progress=1.0,
             completed_at=datetime.now(UTC),
@@ -220,7 +245,25 @@ async def complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
     if completed.rowcount != 1:
         await db.rollback()
         raise HTTPException(status_code=409, detail="Training job changed during import.")
-    await db.commit()
+    return job
+
+
+async def complete_external_import(db: AsyncSession, **kwargs: Any) -> CrystalTrainingJob:
+    staged_artifacts: list[str] = []
+    try:
+        job = await _complete_external_import(db, staged_artifacts=staged_artifacts, **kwargs)
+    except (Exception, asyncio.CancelledError):
+        await db.rollback()
+        for storage_key in staged_artifacts:
+            await registry_service.discard_uncommitted_artifact(storage_key)
+        raise
+    try:
+        await db.commit()
+    except (Exception, asyncio.CancelledError):
+        # A lost commit response is ambiguous: deleting the blob could corrupt a committed row.
+        # Keep it for reconciliation rather than deleting potentially registered model bytes.
+        await db.rollback()
+        raise
     await db.refresh(job)
     return job
 
@@ -239,6 +282,14 @@ async def _published_training_dataset(
         raise HTTPException(
             status_code=409, detail="Training requires a published immutable dataset version."
         )
+    if dataset_version.manifest_json.get("task_type", "detection") != "detection":
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Training jobs currently support detection only. Use the explicit anomaly exporter "
+                "and registry upload until task-specific job import is available."
+            ),
+        )
     try:
         validate_training_snapshot(dataset_version.manifest_json, dataset_version.checksum)
     except ValueError as exc:
@@ -252,6 +303,12 @@ async def _published_training_dataset(
             status_code=400, detail="Dataset exceeds the configured training item limit."
         )
     return dataset_version
+
+
+def _require_provider_ready(provider: str) -> None:
+    capability = training_provider_capabilities()[provider]
+    if not capability.enabled or not capability.ready:
+        raise HTTPException(status_code=503, detail=capability.reason)
 
 
 async def create_job(  # noqa: PLR0913
@@ -271,6 +328,7 @@ async def create_job(  # noqa: PLR0913
     await authorize_crystal_operator(db, user_id, editor=True)
     if provider not in {"local", "external"}:
         raise HTTPException(status_code=422, detail="Unsupported training provider.")
+    _require_provider_ready(provider)
     if not idempotency_key:
         raise HTTPException(
             status_code=400, detail="Idempotency-Key is required for training submission."
