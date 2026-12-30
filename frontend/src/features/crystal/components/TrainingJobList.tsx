@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Trash2 } from "lucide-react";
 import type { CrystalTrainingJob } from "@/api/crystal";
 import { PageToolbar } from "@/components/PageLayout";
 import { SectionCard } from "@/components/Section";
@@ -36,9 +37,11 @@ export function TrainingProgress({ job }: { job: CrystalTrainingJob }) {
 export function TrainingJobList({
     jobs,
     onOpen,
+    onDelete,
 }: {
     jobs: readonly CrystalTrainingJob[];
     onOpen: (id: string) => void;
+    onDelete?: (id: string) => void;
 }) {
     const [search, setSearch] = useState("");
     const [status, setStatus] = useState("all");
@@ -118,14 +121,26 @@ export function TrainingJobList({
                                                 </TableCell>
                                                 <TableCell>{new Date(job.created_at).toLocaleDateString()}</TableCell>
                                                 <TableCell>
-                                                    <Button
-                                                        variant="outline"
-                                                        size="sm"
-                                                        aria-label={`View ${job.name}`}
-                                                        onClick={() => onOpen(job.id)}
-                                                    >
-                                                        View job
-                                                    </Button>
+                                                    <div className="flex gap-2">
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            aria-label={`View ${job.name}`}
+                                                            onClick={() => onOpen(job.id)}
+                                                        >
+                                                            View job
+                                                        </Button>
+                                                        {onDelete ? (
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                aria-label={`Delete ${job.name}`}
+                                                                onClick={() => onDelete(job.id)}
+                                                            >
+                                                                <Trash2 aria-hidden="true" className="size-4" />
+                                                            </Button>
+                                                        ) : null}
+                                                    </div>
                                                 </TableCell>
                                             </TableRow>
                                         ))}

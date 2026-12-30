@@ -18,8 +18,11 @@ router = APIRouter()
 
 
 @router.get("/config", response_model=ConfigSettingsResponse)
-async def get_config_settings(_: Principal = Depends(get_admin_user)):
-    return await SettingsConfigService.list_config_entries()
+async def get_config_settings(
+    db: AsyncSession = Depends(get_db),
+    _: Principal = Depends(get_admin_user),
+):
+    return await SettingsConfigService.list_config_entries(db)
 
 
 @router.put("/config", response_model=ConfigSettingsResponse)
@@ -29,7 +32,7 @@ async def update_config_settings(
     db: AsyncSession = Depends(get_db),
     admin: Principal = Depends(get_admin_user),
 ):
-    response = await SettingsConfigService.update_config_entries(payload.items)
+    response = await SettingsConfigService.update_config_entries(db, payload.items)
     await log_request_audit_event(
         db,
         request,

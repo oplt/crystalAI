@@ -1,8 +1,17 @@
 import { TextField } from "../configuration/OperationForm";
 import { FormGrid } from "@/components/ui/FormGrid";
 
-export function TrainingParameters({ anomaly, baseModel }: { anomaly: boolean; baseModel: string }) {
+export function TrainingParameters({
+    anomaly,
+    baseModel,
+    task,
+}: {
+    anomaly: boolean;
+    baseModel: string;
+    task: string;
+}) {
     const patchcore = baseModel === "patchcore";
+    const supervised = task === "classification" || task === "semantic_segmentation";
     return (
         <div className="space-y-4">
             <FormGrid columns="2" className="sm:grid-cols-2">
@@ -22,9 +31,17 @@ export function TrainingParameters({ anomaly, baseModel }: { anomaly: boolean; b
                     name="image_size"
                     label="Image size"
                     type="number"
-                    defaultValue={anomaly ? (baseModel === "crystal_conv_autoencoder" ? "64" : "256") : "640"}
+                    defaultValue={
+                        anomaly
+                            ? baseModel === "crystal_conv_autoencoder"
+                                ? "64"
+                                : "256"
+                            : supervised
+                              ? "128"
+                              : "640"
+                    }
                     min={32}
-                    max={anomaly ? 1024 : 4096}
+                    max={anomaly ? 1024 : supervised ? 512 : 4096}
                 />
             </FormGrid>
             <details className="rounded-sm border border-border p-3">

@@ -135,6 +135,36 @@ async def download_training_package(
     )
 
 
+@router.get("/training/jobs/{job_id}/notebook")
+async def download_training_notebook(
+    job_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+):
+    entity = await service.get_job(db, user_id=current_user.id, job_id=job_id)
+    export = entity.portable_export_json or {}
+    key = export.get("notebook_storage_key")
+    checksum = export.get("notebook_checksum")
+    if (
+        entity.provider != "colab"
+        or not isinstance(key, str)
+        or key != f"crystal/training/{entity.id}/train-colab.ipynb"
+    ):
+        raise HTTPException(status_code=404, detail="Colab notebook not found.")
+    if not checksum:
+        raise HTTPException(
+            status_code=409, detail="Notebook integrity evidence is missing; recreate this job."
+        )
+    content = await ObjectStorage().download_bytes(key)
+    if len(content) > 64 * 1024 or hashlib.sha256(content).hexdigest() != checksum:
+        raise HTTPException(status_code=409, detail="Colab notebook checksum or size is invalid.")
+    return Response(
+        content=content,
+        media_type="application/x-ipynb+json",
+        headers={"Content-Disposition": 'attachment; filename="training-colab.ipynb"'},
+    )
+
+
 @router.post(
     "/training/jobs/{job_id}/import",
     response_model=TrainingJobResponse,
@@ -159,12 +189,14 @@ async def import_external_training(  # noqa: PLR0913, PLR0917
         evaluation_payload = json.loads(evaluation)
         if not isinstance(evaluation_payload, dict):
             raise ValueError("Evaluation must be a JSON object.")
-        parsed = ExternalTrainingImport(
-            dataset_checksum=dataset_checksum,
-            evaluation=evaluation_payload,
-            model_name=model_name,
-            model_id=model_id,
-            version=version,
+        parsed = ExternalTrainingImport.model_validate(
+            {
+                "dataset_checksum": dataset_checksum,
+                "evaluation": evaluation_payload,
+                "model_name": model_name,
+                "model_id": model_id,
+                "version": version,
+            }
         )
     except (json.JSONDecodeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=f"Invalid external import: {exc}") from exc
@@ -205,3 +237,12 @@ async def cancel_job(
     return TrainingJobResponse.model_validate(
         await service.cancel_job(db, user_id=current_user.id, job_id=job_id)
     )
+
+
+@router.delete("/training/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_job(
+    job_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+) -> None:
+    await service.delete_job(db, user_id=current_user.id, job_id=job_id)

@@ -58,6 +58,46 @@ async def test_supported_empty_stage_recipe_passes_eligibility():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("task", "signature"),
+    [
+        (
+            "anomaly",
+            {
+                "input_name": "image",
+                "output_name": "score",
+                "input_shape": [1, 3, 224, 224],
+                "output_shape": [1, 1],
+            },
+        ),
+        (
+            "segmentation",
+            {
+                "input_name": "image",
+                "output_name": "mask",
+                "input_shape": [1, 3, 224, 224],
+                "output_shape": [1, 1, 224, 224],
+            },
+        ),
+        (
+            "classification",
+            {
+                "input_name": "image",
+                "output_name": "scores",
+                "input_shape": [1, 3, 224, 224],
+                "output_shape": [1, 3],
+                "num_classes": 3,
+                "class_names": ["good", "scratch", "dent"],
+            },
+        ),
+    ],
+)
+async def test_supported_primary_vision_tasks_pass_eligibility(task, signature):
+    db = mock_db(approved_model(task=task, signature=signature))
+    await validate_recipe_eligibility(db, recipe())
+
+
+@pytest.mark.asyncio
 async def test_stage_recipe_requires_fresh_worker_engine_capability():
     camera = SimpleNamespace(
         id="camera",

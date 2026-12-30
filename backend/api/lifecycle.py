@@ -30,6 +30,44 @@ async def _verify_storage_at_startup() -> None:
         logger.warning("Optional object storage unavailable at startup")
 
 
+async def _apply_database_settings_at_startup() -> None:
+    """Overlay app_settings rows onto the settings singleton.
+
+    Database values take precedence over environment variables for known
+    settings keys. If loading or validation fails, environment values are kept.
+    """
+    from sqlalchemy import select  # noqa: PLC0415
+
+    from backend.core.config import Settings  # noqa: PLC0415
+    from backend.core.db.session import SessionLocal  # noqa: PLC0415
+    from backend.modules.admin.settings.models import AppSetting  # noqa: PLC0415
+
+    try:
+        async with SessionLocal() as db:
+            rows = list((await db.scalars(select(AppSetting))).all())
+    except Exception:
+        logger.warning("Unable to load database settings; using environment values")
+        return
+    if not rows:
+        return
+    merged = settings.model_dump()
+    overridden: list[str] = []
+    for row in rows:
+        if row.key in merged:
+            merged[row.key] = row.value
+            overridden.append(row.key)
+    if not overridden:
+        return
+    try:
+        validated = Settings.model_validate(merged)
+    except Exception:
+        logger.exception("Invalid database settings; keeping environment values")
+        return
+    for key in overridden:
+        setattr(settings, key, getattr(validated, key))
+    logger.info("Applied database settings keys=%s", sorted(overridden))
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     stage = "startup"
@@ -50,6 +88,7 @@ async def lifespan(_app: FastAPI):
             resources.push_async_callback(close_observability_http_client)
             resources.push_async_callback(asyncio.to_thread, shutdown_background_runtime)
 
+            await _apply_database_settings_at_startup()
             log_eager_mode_startup_warning()
             logger.info(
                 "Background execution mode=%s",

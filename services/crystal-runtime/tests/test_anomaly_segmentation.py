@@ -88,6 +88,48 @@ def test_empty_segmentation_mask_is_valid_and_produces_no_detection() -> None:
     assert result.to_detections(image) == []
 
 
+def test_classification_primary_dispatch_runs_a_real_signed_onnx_session() -> None:
+    from crystal_runtime.config import RuntimeConfig
+    from crystal_runtime.providers.anomaly_segmentation import create_primary_task_provider
+
+    entry = _entry("anomaly.onnx")
+    signature = {
+        **{
+            key: entry["signature"][key]
+            for key in (
+                "input_name",
+                "output_name",
+                "input_shape",
+                "output_shape",
+                "mean",
+                "std",
+                "preprocessing",
+            )
+            if key in entry["signature"]
+        },
+        "num_classes": 1,
+        "class_names": ["good"],
+    }
+    provider = create_primary_task_provider(
+        task="classification",
+        model_path=FIXTURES / entry["file"],
+        checksum=entry["artifact"]["checksum"],
+        model_version_id=entry["artifact"]["model_version_id"],
+        model_version=entry["artifact"]["model_version"],
+        signature=signature,
+        config=RuntimeConfig(execution_profile="cpu"),
+    )
+    try:
+        detections, rule_detections, inference_ms, _runtime = provider.predict_image(_image())
+    finally:
+        provider.close()
+
+    assert len(detections) == len(rule_detections) == 1
+    assert detections[0].class_name == "good"
+    assert detections[0].confidence == pytest.approx(1.0)
+    assert inference_ms >= 0
+
+
 def test_test_only_artifacts_require_explicit_opt_in_and_checksum() -> None:
     entry = _entry("anomaly.onnx")
     with pytest.raises(CrystalRuntimeError):

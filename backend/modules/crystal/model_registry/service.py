@@ -150,6 +150,25 @@ async def delete_model(db: AsyncSession, *, user_id: str, model_id: str) -> None
     await db.commit()
 
 
+async def _prepare_upload_metadata(content: bytes, metadata: dict, *, task: str) -> dict:
+    try:
+        if metadata.get("task", task) != task:
+            raise ValueError("Artifact task must match the registered model task.")
+        metadata = {**metadata, "task": task}
+        if task in {"anomaly", "classification", "segmentation"} and "signature" not in metadata:
+            result = await asyncio.to_thread(
+                validate_onnx_artifact_isolated, content, metadata=metadata, infer_signature=True
+            )
+            if not result.valid or not result.details:
+                raise ValueError(result.error or "Cannot discover artifact signature.")
+            metadata = result.details["metadata"]
+        return parse_model_inference_metadata(
+            metadata, allow_mock=settings.CRYSTAL_ALLOW_MOCK_INFERENCE
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
 async def upload_model_version(  # noqa: PLR0913
     db: AsyncSession,
     *,
@@ -177,14 +196,6 @@ async def upload_model_version(  # noqa: PLR0913
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    try:
-        metadata_json = parse_model_inference_metadata(
-            metadata_json,
-            allow_mock=settings.CRYSTAL_ALLOW_MOCK_INFERENCE,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
     if not content:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded artifact is empty."
@@ -195,6 +206,10 @@ async def upload_model_version(  # noqa: PLR0913
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail="Uploaded artifact exceeds the maximum allowed size.",
         )
+
+    metadata_json = await _prepare_upload_metadata(
+        content, metadata_json, task=getattr(model, "task_type", "object_detection")
+    )
 
     checksum = hashlib.sha256(content).hexdigest()
     storage_key = f"crystal/models/{model.id}/{version}/{uuid4()}.onnx"
@@ -267,6 +282,25 @@ def _validation_lease_expired(entity: CrystalModelVersion) -> bool:
     )
 
 
+async def _validate_version_artifact(entity: CrystalModelVersion) -> ArtifactValidationResult:
+    try:
+        artifact_bytes = await _load_artifact(entity.storage_key)
+        if hashlib.sha256(artifact_bytes).hexdigest() != entity.checksum:
+            return ArtifactValidationResult(valid=False, error="Model artifact checksum mismatch.")
+        task = getattr(getattr(entity, "model", None), "task_type", None)
+        if task is not None:
+            entity.metadata_json = await _prepare_upload_metadata(
+                artifact_bytes, entity.metadata_json, task=task
+            )
+        return await asyncio.to_thread(
+            validate_onnx_artifact_isolated, artifact_bytes, metadata=entity.metadata_json
+        )
+    except HTTPException as exc:
+        return ArtifactValidationResult(valid=False, error=str(exc.detail))
+    except Exception:
+        return ArtifactValidationResult(valid=False, error="Model artifact validation unavailable.")
+
+
 async def validate_model_version(
     db: AsyncSession, *, user_id: str, version_id: str, commit: bool = True
 ) -> CrystalModelVersion:
@@ -293,20 +327,7 @@ async def validate_model_version(
     if commit:
         await db.commit()
 
-    try:
-        artifact_bytes = await _load_artifact(entity.storage_key)
-        if hashlib.sha256(artifact_bytes).hexdigest() != entity.checksum:
-            result = ArtifactValidationResult(
-                valid=False, error="Model artifact checksum mismatch."
-            )
-        else:
-            result = await asyncio.to_thread(
-                validate_onnx_artifact_isolated, artifact_bytes, metadata=entity.metadata_json
-            )
-    except Exception:
-        result = ArtifactValidationResult(
-            valid=False, error="Model artifact validation unavailable."
-        )
+    result = await _validate_version_artifact(entity)
 
     if result.valid:
         updated = await _update_version_status(

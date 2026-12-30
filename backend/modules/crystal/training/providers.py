@@ -3,7 +3,10 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import os
+import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -21,7 +24,15 @@ import yaml
 
 from backend.core.config import settings
 from backend.core.storage import ObjectStorage
-from backend.modules.crystal.training.schemas import ANOMALY_BASE_MODELS, ValidatedTrainingConfig
+from backend.modules.crystal.training.anomaly_package import training_source_dir
+from backend.modules.crystal.training.schemas import (
+    APPROVED_BASE_MODELS,
+    ANOMALY_BASE_MODELS,
+    SUPERVISED_BASE_MODELS,
+    ValidatedTrainingConfig,
+)
+
+logger = logging.getLogger(__name__)
 
 _POLL_INTERVAL_SECONDS = 0.25
 _MAX_RESULT_BYTES = 64 * 1024
@@ -259,8 +270,8 @@ def _start_training(
     weights_dir = (getattr(settings, "CRYSTAL_TRAINING_WEIGHTS_DIR", "") or "").strip()
     if weights_dir:
         env["CRYSTAL_TRAINING_WEIGHTS_DIR"] = weights_dir
-    command = (
-        [
+    if config.get("base_model") in ANOMALY_BASE_MODELS:
+        command = [
             trainer_python,
             "-I",
             str(root / "train_anomaly.py"),
@@ -271,8 +282,20 @@ def _start_training(
             "--result",
             str(result_path),
         ]
-        if config.get("base_model") in ANOMALY_BASE_MODELS
-        else [
+    elif config.get("base_model") in SUPERVISED_BASE_MODELS:
+        command = [
+            trainer_python,
+            "-I",
+            str(root / "train_supervised.py"),
+            "--package",
+            str(root),
+            "--output",
+            str(output_dir),
+            "--result",
+            str(result_path),
+        ]
+    else:
+        command = [
             trainer_python,
             "-I",
             str(script),
@@ -281,7 +304,6 @@ def _start_training(
             str(result_path),
             json.dumps(config, sort_keys=True),
         ]
-    )
     return subprocess.Popen(  # noqa: S603 - fixed interpreter and local script
         command,
         cwd=str(root),
@@ -394,6 +416,12 @@ def _wait_training(  # noqa: PLR0913
     stderr = stderr_capture.text()
     if proc.returncode != 0:
         detail = _read_result_error(result_path)
+        logger.error(
+            "Training subprocess exited with code %d; stderr tail:\n%s",
+            proc.returncode,
+            stderr[-4000:],
+            extra={"event": "training_subprocess_exit", "outcome": "failed"},
+        )
         if detail:
             raise RuntimeError(f"Training subprocess failed: {detail}")
         raise RuntimeError("Training subprocess failed.")
@@ -523,6 +551,17 @@ class LocalTrainingProvider:
                 with zipfile.ZipFile(io.BytesIO(package)) as archive:
                     archive.extractall(root)
                 data_yaml = root / "manifest.json"
+            elif manifest.get("task_type") in {"classification", "semantic_segmentation"}:
+                from backend.modules.crystal.training.supervised_package import (  # noqa: PLC0415
+                    supervised_package,
+                )
+
+                package = supervised_package(dataset_version, config, storage)
+                if len(package) > input_limit:
+                    raise ValueError("Supervised package exceeds training input byte limit.")
+                with zipfile.ZipFile(io.BytesIO(package)) as archive:
+                    archive.extractall(root)
+                data_yaml = root / "manifest.json"
             else:
                 data_yaml = _write_snapshot(root, manifest, storage, max_input_bytes=input_limit)
             proc = _start_training(
@@ -533,15 +572,49 @@ class LocalTrainingProvider:
                 config,
                 max_memory_bytes=memory_limit,
             )
-            payload, stdout, stderr = _wait_training(
-                proc,
-                result_path,
-                cancel_check,
-                timeout_seconds,
-                output_dir=output_dir,
-                max_output_bytes=output_limit,
-                max_memory_bytes=memory_limit,
-                max_log_bytes=log_limit,
+            logger.info(
+                "Training subprocess started job_id=%s pid=%d base_model=%s device=%s epochs=%d",
+                job_id,
+                proc.pid,
+                config.get("base_model"),
+                config.get("device"),
+                config.get("epochs"),
+                extra={"event": "training_subprocess_started", "job_id": job_id},
+            )
+            subprocess_started = time.monotonic()
+            try:
+                payload, stdout, stderr = _wait_training(
+                    proc,
+                    result_path,
+                    cancel_check,
+                    timeout_seconds,
+                    output_dir=output_dir,
+                    max_output_bytes=output_limit,
+                    max_memory_bytes=memory_limit,
+                    max_log_bytes=log_limit,
+                )
+            except Exception:
+                logger.exception(
+                    "Training subprocess failed job_id=%s pid=%d",
+                    job_id,
+                    proc.pid,
+                    extra={
+                        "event": "training_subprocess_failed",
+                        "job_id": job_id,
+                        "duration_ms": round((time.monotonic() - subprocess_started) * 1000, 1),
+                    },
+                )
+                raise
+            logger.info(
+                "Training subprocess completed job_id=%s pid=%d",
+                job_id,
+                proc.pid,
+                extra={
+                    "event": "training_subprocess_completed",
+                    "job_id": job_id,
+                    "outcome": "success",
+                    "duration_ms": round((time.monotonic() - subprocess_started) * 1000, 1),
+                },
             )
             return _publish_export(
                 storage,
@@ -593,6 +666,28 @@ class ExternalTrainingProvider:
                 export_checksum=hashlib.sha256(package).hexdigest(),
                 export_storage_key=key,
             )
+        if manifest.get("task_type") in {"classification", "semantic_segmentation"}:
+            from backend.modules.crystal.training.supervised_package import (  # noqa: PLC0415
+                supervised_package,
+            )
+
+            storage = ObjectStorage()
+            package = supervised_package(dataset_version, config, storage)
+            key = f"crystal/training/{job_id}/external-import.zip"
+            storage.upload_bytes_sync(object_key=key, body=package, content_type="application/zip")
+            return TrainingProviderResult(
+                metrics={"held_out_evaluation": None, "accuracy_claim": "not_measured"},
+                logs=["Waiting for measured supervised ONNX artifact and metadata."],
+                portable_export={
+                    "workflow": "external_import",
+                    "task": manifest["task_type"],
+                    "package_format": "crystal-supervised-training-v1",
+                    "dataset_version_checksum": getattr(dataset_version, "checksum", None),
+                    "config": config,
+                },
+                export_checksum=hashlib.sha256(package).hexdigest(),
+                export_storage_key=key,
+            )
         classes = sorted(manifest.get("classes", []), key=lambda entry: entry["id"])
         manifest = dict(manifest)
         manifest["classes"] = classes
@@ -627,6 +722,7 @@ class ExternalTrainingProvider:
             separators=(",", ":"),
             ensure_ascii=False,
         ).encode("utf-8")
+        training_source = training_source_dir()
         storage = ObjectStorage()
         with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b") as package:
             total_input_bytes = 0
@@ -659,16 +755,25 @@ class ExternalTrainingProvider:
                         "README.txt",
                         (
                             b"CrystalAI external training package\n"
+                            b"Install uv, then run: uv sync --frozen --project .\n"
                             b"Verify the ZIP checksum against the authenticated export response.\n"
-                            b"Extract privately. Use the locked crystal-training environment.\n"
-                            b"python train_external_detection.py --verify-only\n"
-                            b"python train_external_detection.py --weights /weights/yolo11n.pt "
-                            b"--output /output\n"
+                            b"Extract privately. Run: uv run --project . python "
+                            b"train_external_detection.py --verify-only\n"
+                            b"Then: uv run --project . python train_external_detection.py "
+                            b"--weights /weights/yolo11n.pt --output /output\n"
                             b"Upload evaluation.json and ONNX. Retain evaluation-report.json.\n"
                             b"External metrics require independent Crystal evaluation.\n"
                             b"Import the trained ONNX artifact and held-out metrics with the "
                             b"authenticated training import endpoint.\n"
                         ),
+                    ),
+                    (
+                        "pyproject.toml",
+                        (training_source / "pyproject.toml").read_bytes(),
+                    ),
+                    (
+                        "uv.lock",
+                        (training_source / "uv.lock").read_bytes(),
                     ),
                 ):
                     info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
@@ -722,9 +827,368 @@ class ExternalTrainingProvider:
         )
 
 
+# Remote providers deliberately reuse the existing external import workflow.
+# Submission is not evidence of completed training or measured evaluation.
+
+
+def _remote_package(job_id, dataset_version, config, max_items):
+    result = ExternalTrainingProvider().execute(
+        job_id=job_id, dataset_version=dataset_version, config=config, max_items=max_items
+    )
+    storage = ObjectStorage()
+    content = storage.download_bytes_sync(result.export_storage_key)
+    if hashlib.sha256(content).hexdigest() != result.export_checksum:
+        raise RuntimeError("Remote package checksum mismatch.")
+    if config["base_model"] not in ANOMALY_BASE_MODELS | SUPERVISED_BASE_MODELS:
+        weight_dir = Path(settings.CRYSTAL_TRAINING_WEIGHTS_DIR).resolve()
+        weight = (weight_dir / config["base_model"]).resolve()
+        if weight_dir not in weight.parents or not weight.is_file() or weight.is_symlink():
+            raise RuntimeError("The approved base weight is unavailable for remote training.")
+        content = _package_remote_weight(content, weight, config["base_model"])
+        if len(content) > settings.STORAGE_MAX_OBJECT_BYTES:
+            raise RuntimeError("Remote training package exceeds the object storage limit.")
+        storage.upload_bytes_sync(
+            object_key=result.export_storage_key,
+            body=content,
+            content_type="application/zip",
+        )
+        result = TrainingProviderResult(
+            metrics=result.metrics,
+            logs=result.logs,
+            portable_export=result.portable_export,
+            export_checksum=hashlib.sha256(content).hexdigest(),
+            export_storage_key=result.export_storage_key,
+        )
+    return result, content
+
+
+def _package_remote_weight(content: bytes, weight_path: Path, base_model: str) -> bytes:
+    if base_model not in APPROVED_BASE_MODELS:
+        raise RuntimeError("The remote training base model is not approved.")
+    checksums: dict[str, str] = {}
+    output = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(content)) as source, zipfile.ZipFile(
+        output, "w", compression=zipfile.ZIP_DEFLATED
+    ) as archive:
+        for member in source.infolist():
+            if member.filename == "checksums.json":
+                continue
+            data = source.read(member.filename)
+            info = zipfile.ZipInfo(member.filename, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o600 << 16
+            archive.writestr(info, data)
+            checksums[member.filename] = hashlib.sha256(data).hexdigest()
+        weight = weight_path.read_bytes()
+        weight_name = f"weights/{base_model}"
+        info = zipfile.ZipInfo(weight_name, date_time=(1980, 1, 1, 0, 0, 0))
+        info.compress_type = zipfile.ZIP_DEFLATED
+        info.external_attr = 0o600 << 16
+        archive.writestr(info, weight)
+        checksums[weight_name] = hashlib.sha256(weight).hexdigest()
+        archive.writestr("checksums.json", json.dumps(checksums, sort_keys=True).encode())
+    return output.getvalue()
+
+
+_REMOTE_RUNNER = r"""
+import hashlib, json, os, pathlib, subprocess, sys, zipfile
+
+def run(package, expected, output, weights):
+    package = pathlib.Path(package)
+    if hashlib.sha256(package.read_bytes()).hexdigest() != expected:
+        raise RuntimeError('Package checksum mismatch')
+    root = pathlib.Path('/tmp/crystal-remote-package')
+    root.mkdir(exist_ok=False)
+    with zipfile.ZipFile(package) as archive:
+        for member in archive.infolist():
+            target = (root / member.filename).resolve()
+            is_symlink = (member.external_attr >> 16) & 0o170000 == 0o120000
+            if root.resolve() not in target.parents or is_symlink:
+                raise RuntimeError('Unsafe archive member')
+        archive.extractall(root)
+    output = pathlib.Path(output).resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    config_path = root / 'training-config.json'
+    if config_path.exists():
+        config = json.loads(config_path.read_text())['config']
+    else:
+        config = json.loads((root / 'manifest.json').read_text())['config']
+    uv = shutil.which('uv')
+    if uv is None:
+        subprocess.run([sys.executable, '-m', 'pip', 'install', 'uv==0.14.0'], check=True)
+        uv = shutil.which('uv')
+    if uv is None:
+        raise RuntimeError('uv could not be installed in the remote environment')
+    subprocess.run([uv, 'sync', '--frozen', '--project', str(root)], check=True)
+    weights_path = pathlib.Path(weights).resolve() if weights else pathlib.Path()
+    if not weights_path.is_file():
+        weights_path = root / 'weights' / config.get('base_model', '')
+    if (root / 'train_anomaly.py').exists():
+        cmd = [
+            sys.executable, str(root / 'train_anomaly.py'),
+            '--package', str(root), '--output', str(output),
+            '--result', str(output / 'result.json'),
+        ]
+    elif (root / 'train_supervised.py').exists():
+        cmd = [
+            sys.executable, str(root / 'train_supervised.py'),
+            '--package', str(root), '--output', str(output),
+            '--result', str(output / 'result.json'),
+        ]
+    else:
+        subprocess.run(
+            [sys.executable, 'train_external_detection.py', '--verify-only'],
+            cwd=root, check=True,
+        )
+        cmd = [
+            sys.executable, 'train_external_detection.py',
+            '--weights', str(weights_path.resolve()),
+            '--output', str(output),
+        ]
+    if cmd[0] == sys.executable:
+        cmd = [uv, 'run', '--frozen', '--project', str(root), 'python', *cmd[1:]]
+    subprocess.run(cmd, cwd=root, check=True)
+"""
+
+
+def _remote_weights() -> str:
+    # Explicit server-managed path in the remote environment; never credentials.
+    return str(getattr(settings, "CRYSTAL_REMOTE_WEIGHTS_PATH", ""))
+
+
+def _notebook_cell(kind: str, source: str) -> dict:
+    entry = {"cell_type": kind, "metadata": {}, "source": source.splitlines(keepends=True)}
+    if kind == "code":
+        entry.update(execution_count=None, outputs=[])
+    return entry
+
+
+class ColabTrainingProvider:
+    name = "colab"
+
+    def execute(self, *, job_id, dataset_version, config, max_items=10000):
+        result, _content = _remote_package(job_id, dataset_version, config, max_items)
+        output_dir = hashlib.sha256(str(job_id).encode()).hexdigest()[:16]
+        cells = [
+            _notebook_cell(
+                "markdown",
+                "# CrystalAI remote training\n"
+                "Use a CPU runtime. Upload the matching external training ZIP and "
+                "install the included locked training dependencies with uv. The ZIP "
+                "contains the approved pretrained weights when the task needs them. "
+                "Outputs must be imported through "
+                "CrystalAI's authenticated external import workflow.",
+            ),
+            _notebook_cell(
+                "code",
+                "from google.colab import drive\n"
+                "drive.mount('/content/drive')\n"
+                f"PACKAGE = '/content/drive/MyDrive/crystalAI/external-import.zip'\n"
+                f"OUTPUT = '/content/drive/MyDrive/crystalAI/{output_dir}'\n"
+                f"WEIGHTS = {_remote_weights()!r}",
+            ),
+            _notebook_cell(
+                "code",
+                _REMOTE_RUNNER + f"\nrun(PACKAGE, {result.export_checksum!r}, OUTPUT, WEIGHTS)",
+            ),
+        ]
+        notebook = {
+            "nbformat": 4,
+            "nbformat_minor": 4,
+            "metadata": {
+                "kernelspec": {
+                    "name": "python3",
+                    "display_name": "Python 3",
+                    "language": "python",
+                },
+                "accelerator": "CPU",
+            },
+            "cells": cells,
+        }
+        notebook_bytes = json.dumps(notebook).encode()
+        key = f"crystal/training/{job_id}/train-colab.ipynb"
+        ObjectStorage().upload_bytes_sync(
+            object_key=key,
+            body=notebook_bytes,
+            content_type="application/x-ipynb+json",
+        )
+        return TrainingProviderResult(
+            metrics=result.metrics,
+            logs=["Colab notebook prepared; user execution and artifact import required."],
+            portable_export={
+                **result.portable_export,
+                "provider": self.name,
+                "remote_state": "awaiting_user_action",
+                "notebook_storage_key": key,
+                "notebook_checksum": hashlib.sha256(notebook_bytes).hexdigest(),
+            },
+            export_checksum=result.export_checksum,
+            export_storage_key=result.export_storage_key,
+        )
+
+
+class KaggleTrainingProvider:
+    name = "kaggle"
+
+    @staticmethod
+    def _cli(*args: str) -> str:
+        # Authentication is inherited from the backend service account environment.
+        executable = shutil.which("kaggle")
+        if executable is None:
+            raise RuntimeError("Install the Kaggle CLI in the backend environment.")
+        env = dict(os.environ)
+        token = (getattr(settings, "KAGGLE_API_TOKEN", "") or "").strip()
+        if token:
+            env["KAGGLE_API_TOKEN"] = token
+        try:
+            proc = subprocess.run(  # noqa: S603 - fixed CLI, validated arguments
+                [executable, *args],
+                capture_output=True,
+                text=True,
+                timeout=600,
+                check=False,
+                env=env,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError("Kaggle command timed out.") from exc
+        if proc.returncode:
+            raise RuntimeError(
+                "Kaggle command failed; inspect provider configuration and remote resources."
+            )
+        return proc.stdout
+
+    @staticmethod
+    def _cached_username() -> str:
+        for cache in (
+            Path.home() / ".kaggle" / "access_token_cache.json",
+            Path.home() / ".config" / "kaggle" / "access_token_cache.json",
+        ):
+            try:
+                payload = json.loads(cache.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            username = payload.get("username", "")
+            if isinstance(username, str) and username:
+                return username
+        return ""
+
+    @classmethod
+    def _username(cls) -> str:
+        configured = (getattr(settings, "CRYSTAL_KAGGLE_USERNAME", "") or "").strip()
+        if configured:
+            return configured
+        username = cls._cached_username()
+        if username:
+            return username
+        # A CLI call authenticates with KAGGLE_API_TOKEN and caches the username.
+        cls._cli("quota", "--format", "json")
+        username = cls._cached_username()
+        if not username:
+            raise RuntimeError(
+                "Kaggle username is unknown. Set CRYSTAL_KAGGLE_USERNAME or log in "
+                "with the Kaggle CLI."
+            )
+        return username
+
+    def get_quota(self):
+        try:
+            return json.loads(self._cli("quota", "--format", "json"))
+        except (RuntimeError, ValueError):
+            return None
+
+    def get_job_status(self, remote_id: str) -> str:
+        return self._cli("kernels", "status", remote_id).strip()
+
+    def download_artifacts(self, remote_id: str, destination) -> Path:
+        destination = Path(destination)
+        destination.mkdir(parents=True, exist_ok=True)
+        self._cli("kernels", "output", remote_id, "-p", str(destination))
+        if _directory_size_bytes(destination) > settings.CRYSTAL_TRAINING_MAX_OUTPUT_BYTES:
+            raise RuntimeError("Remote artifacts exceed output limit.")
+        return destination
+
+    def _wait_dataset_ready(self, remote_id: str) -> None:
+        # Dataset publication is asynchronous; wait until the official status reports ready.
+        deadline = time.monotonic() + 600
+        while True:
+            status = self._cli("datasets", "status", remote_id).lower()
+            if "ready" in status:
+                return
+            if "error" in status or "failed" in status or time.monotonic() >= deadline:
+                raise RuntimeError(f"Kaggle dataset not ready: {remote_id}")
+            time.sleep(10)
+
+    def execute(self, *, job_id, dataset_version, config, max_items=10000):
+        username = self._username()
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", username):
+            raise RuntimeError("Configure CRYSTAL_KAGGLE_USERNAME.")
+        result, content = _remote_package(job_id, dataset_version, config, max_items)
+        digest = hashlib.sha256((str(job_id) + result.export_checksum).encode()).hexdigest()
+        slug = f"crystal-{digest[:24]}"
+        remote_id = f"{username}/{slug}"
+        with tempfile.TemporaryDirectory(prefix="crystal-kaggle-") as tmp:
+            root = Path(tmp)
+            data = root / "data"
+            kernel = root / "kernel"
+            data.mkdir()
+            kernel.mkdir()
+            (data / "package.zip").write_bytes(content)
+            (data / "dataset-metadata.json").write_text(
+                json.dumps({"title": slug, "id": remote_id, "licenses": [{"name": "other"}]})
+            )
+            # Private by default; never pass --public.
+            self._cli("datasets", "create", "-p", str(data))
+            self._wait_dataset_ready(remote_id)
+            script = (
+                _REMOTE_RUNNER + f"\nrun({f'/kaggle/input/{slug}/package.zip'!r}, "
+                f"{result.export_checksum!r}, '/kaggle/working/output', "
+                f"{_remote_weights()!r})\n"
+            )
+            (kernel / "train.py").write_text(script)
+            (kernel / "kernel-metadata.json").write_text(
+                json.dumps(
+                    {
+                        "id": remote_id,
+                        "title": slug,
+                        "code_file": "train.py",
+                        "language": "python",
+                        "kernel_type": "script",
+                        "is_private": True,
+                        "enable_gpu": False,
+                        "enable_tpu": False,
+                        "enable_internet": True,
+                        "dataset_sources": [remote_id],
+                        "competition_sources": [],
+                        "kernel_sources": [],
+                    }
+                )
+            )
+            self._cli("kernels", "push", "-p", str(kernel))
+        return TrainingProviderResult(
+            metrics=result.metrics,
+            logs=[
+                "Kaggle submission accepted; remote completion and independent "
+                "artifact evaluation required."
+            ],
+            portable_export={
+                **result.portable_export,
+                "provider": self.name,
+                "remote_state": "submitted",
+                "remote_id": remote_id,
+                "remote_dataset_id": remote_id,
+            },
+            export_checksum=result.export_checksum,
+            export_storage_key=result.export_storage_key,
+        )
+
+
 def get_training_provider(name: str) -> TrainingProvider:
-    if name == "external":
-        return ExternalTrainingProvider()
-    if name == "local":
-        return LocalTrainingProvider()
-    raise ValueError(f"Unsupported training provider: {name}")
+    providers = {
+        "external": ExternalTrainingProvider,
+        "local": LocalTrainingProvider,
+        "kaggle": KaggleTrainingProvider,
+        "colab": ColabTrainingProvider,
+    }
+    if name not in providers:
+        raise ValueError(f"Unsupported training provider: {name}")
+    return providers[name]()

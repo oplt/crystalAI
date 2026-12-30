@@ -2,6 +2,7 @@
 
 from crystal_runtime.providers.anomaly_segmentation import (
     AnomalyDetectionProvider,
+    ImageClassificationProvider,
     InstanceSegmentationProvider,
 )
 from crystal_runtime.providers.measurement import DimensionalMeasurementProvider
@@ -11,5 +12,6 @@ __all__ = [
     "AnomalyDetectionProvider",
     "DimensionalMeasurementProvider",
     "InstanceSegmentationProvider",
+    "ImageClassificationProvider",
     "OCRProvider",
 ]

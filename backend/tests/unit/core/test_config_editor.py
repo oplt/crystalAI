@@ -1,4 +1,6 @@
-import unittest
+from types import SimpleNamespace
+from typing import ClassVar
+from unittest import mock
 
 import pytest
 from backend.core.config import settings
@@ -8,103 +10,127 @@ from backend.modules.admin.settings.schemas import ConfigEntryUpdate
 from fastapi import HTTPException
 
 
-def test_config_editor_rejects_unknown_keys_without_writing(monkeypatch, tmp_path):
-    config_file = tmp_path / ".env"
-    monkeypatch.setattr(config_service, "ENV_FILE", config_file)
+class FakeSettingsRepository:
+    """In-memory stand-in for the settings repository."""
+
+    store: ClassVar[dict[str, str]] = {}
+
+    def __init__(self, db):
+        self.db = db
+
+    async def list_all(self):
+        return [
+            SimpleNamespace(key=key, value=value, description=None)
+            for key, value in self.store.items()
+        ]
+
+    async def get_by_key(self, key):
+        if key not in self.store:
+            return None
+        return SimpleNamespace(key=key, value=self.store[key], description=None)
+
+    async def create(self, key, value, description):
+        self.store[key] = value
+        return SimpleNamespace(key=key, value=value, description=description)
+
+
+@pytest.fixture
+def db(monkeypatch):
+    FakeSettingsRepository.store = {}
+    monkeypatch.setattr(config_service, "SettingsRepository", FakeSettingsRepository)
+    monkeypatch.setattr(config_service, "invalidate_settings_config_cache", lambda: None)
+    monkeypatch.setattr(config_service, "invalidate_settings_database_cache", mock.AsyncMock())
     monkeypatch.setattr(settings, "APP_ENV", "dev")
+    return mock.Mock(flush=mock.AsyncMock())
 
+
+@pytest.mark.asyncio
+async def test_config_editor_rejects_unknown_keys_without_writing(db):
     with pytest.raises(HTTPException) as error:
-        config_service.SettingsConfigService._update_config_entries_sync(
-            [ConfigEntryUpdate(key="INJECTED_VALUE", value="x")]
+        await config_service.SettingsConfigService.update_config_entries(
+            db, [ConfigEntryUpdate(key="INJECTED_VALUE", value="x")]
         )
 
-    unittest.TestCase().assertEqual(error.value.status_code, 422)
-    unittest.TestCase().assertFalse(config_file.exists())
+    assert error.value.status_code == 422
+    assert FakeSettingsRepository.store == {}
 
 
-def test_config_editor_exposes_only_allowed_settings():
-    response = config_service.SettingsConfigService._build_config_entries()
+@pytest.mark.asyncio
+async def test_config_editor_exposes_only_allowed_settings(db):
+    response = await config_service.SettingsConfigService._build_config_entries(db)
 
-    unittest.TestCase().assertEqual([item.key for item in response.items], list(CONFIG_EDITOR_KEYS))
-    unittest.TestCase().assertTrue(
-        {item.key for item in response.items}.isdisjoint(
-            {"DATABASE_URL", "JWT_SECRET", "SMTP_PASSWORD", "SENTRY_DSN", "STORAGE_BUCKET"}
-        )
+    assert [item.key for item in response.items] == list(CONFIG_EDITOR_KEYS)
+    assert {item.key for item in response.items}.isdisjoint(
+        {"DATABASE_URL", "JWT_SECRET", "SMTP_PASSWORD", "SENTRY_DSN", "STORAGE_BUCKET"}
     )
 
 
-def test_config_editor_rejects_deployment_settings_without_writing(monkeypatch, tmp_path):
-    config_file = tmp_path / ".env"
-    monkeypatch.setattr(config_service, "ENV_FILE", config_file)
-    monkeypatch.setattr(settings, "APP_ENV", "dev")
-
+@pytest.mark.asyncio
+async def test_config_editor_rejects_deployment_settings_without_writing(db):
     with pytest.raises(HTTPException) as error:
-        config_service.SettingsConfigService._update_config_entries_sync(
-            [ConfigEntryUpdate(key="DATABASE_URL", value="postgresql://unsafe")]
+        await config_service.SettingsConfigService.update_config_entries(
+            db, [ConfigEntryUpdate(key="DATABASE_URL", value="postgresql://unsafe")]
         )
 
-    unittest.TestCase().assertEqual(error.value.status_code, 422)
-    unittest.TestCase().assertFalse(config_file.exists())
+    assert error.value.status_code == 422
+    assert FakeSettingsRepository.store == {}
 
 
-def test_config_editor_escapes_values_and_reports_restart_policy(monkeypatch, tmp_path):
-    config_file = tmp_path / ".env"
-    monkeypatch.setattr(config_service, "ENV_FILE", config_file)
-    monkeypatch.setattr(settings, "APP_ENV", "dev")
+@pytest.mark.asyncio
+async def test_config_editor_persists_values_and_reports_restart_policy(db):
     original_sender = settings.SMTP_FROM
 
-    response = config_service.SettingsConfigService._update_config_entries_sync(
-        [ConfigEntryUpdate(key="SMTP_FROM", value='quoted "value"')]
+    response = await config_service.SettingsConfigService.update_config_entries(
+        db, [ConfigEntryUpdate(key="SMTP_FROM", value='quoted "value"')]
     )
 
-    testcase = unittest.TestCase()
-    testcase.assertIn('SMTP_FROM="quoted \\"value\\""', config_file.read_text())
-    testcase.assertEqual(original_sender, settings.SMTP_FROM)
-    testcase.assertTrue(response.notice.endswith("for changes to take effect."))
-    testcase.assertFalse(
-        next(item for item in response.items if item.key == "SMTP_FROM").requires_restart
-    )
-    testcase.assertEqual(config_file.stat().st_mode & 0o777, 0o600)
-    testcase.assertEqual(
-        next(item.value for item in response.items if item.key == "SMTP_FROM"),
-        'quoted "value"',
-    )
-    testcase.assertEqual(
-        next(
-            item.value
-            for item in config_service.SettingsConfigService._build_config_entries().items
-            if item.key == "SMTP_FROM"
-        ),
-        'quoted "value"',
+    assert FakeSettingsRepository.store["SMTP_FROM"] == 'quoted "value"'
+    # The runtime singleton is only changed by the startup overlay.
+    assert original_sender == settings.SMTP_FROM
+    assert not next(item for item in response.items if item.key == "SMTP_FROM").requires_restart
+    assert (
+        next(item.value for item in response.items if item.key == "SMTP_FROM") == 'quoted "value"'
     )
 
 
-def test_config_editor_is_disabled_in_production(monkeypatch, tmp_path):
-    config_file = tmp_path / ".env"
-    monkeypatch.setattr(config_service, "ENV_FILE", config_file)
+@pytest.mark.asyncio
+async def test_config_editor_secret_mask_keeps_stored_value(db):
+    fake_token = "KGAT_test_token_value"  # noqa: S105 - test fixture credential
+    await config_service.SettingsConfigService.update_config_entries(
+        db, [ConfigEntryUpdate(key="KAGGLE_API_TOKEN", value=fake_token)]
+    )
+    response = await config_service.SettingsConfigService.update_config_entries(
+        db, [ConfigEntryUpdate(key="KAGGLE_API_TOKEN", value="********")]
+    )
+
+    assert FakeSettingsRepository.store["KAGGLE_API_TOKEN"] == fake_token
+    assert (
+        next(item.value for item in response.items if item.key == "KAGGLE_API_TOKEN") == "********"
+    )
+
+
+@pytest.mark.asyncio
+async def test_config_editor_is_disabled_in_production(db, monkeypatch):
     monkeypatch.setattr(settings, "APP_ENV", "production")
 
     with pytest.raises(HTTPException) as error:
-        config_service.SettingsConfigService._update_config_entries_sync(
-            [ConfigEntryUpdate(key="SMTP_FROM", value="changed@example.com")]
+        await config_service.SettingsConfigService.update_config_entries(
+            db, [ConfigEntryUpdate(key="SMTP_FROM", value="changed@example.com")]
         )
 
-    unittest.TestCase().assertEqual(error.value.status_code, 403)
-    unittest.TestCase().assertFalse(config_file.exists())
+    assert error.value.status_code == 403
+    assert FakeSettingsRepository.store == {}
 
 
-def test_config_validation_error_does_not_echo_submitted_value(monkeypatch, tmp_path):
-    config_file = tmp_path / ".env"
-    monkeypatch.setattr(config_service, "ENV_FILE", config_file)
-    monkeypatch.setattr(settings, "APP_ENV", "dev")
-    submitted_value = "invalid-port-value"
+@pytest.mark.asyncio
+async def test_config_validation_error_does_not_echo_submitted_value(db):
+    submitted_value = "not-a-number"
 
     with pytest.raises(HTTPException) as error:
-        config_service.SettingsConfigService._update_config_entries_sync(
-            [ConfigEntryUpdate(key="APP_PORT", value=submitted_value)]
+        await config_service.SettingsConfigService.update_config_entries(
+            db, [ConfigEntryUpdate(key="STORAGE_MAX_OBJECT_BYTES", value=submitted_value)]
         )
 
-    testcase = unittest.TestCase()
-    testcase.assertEqual(error.value.status_code, 422)
-    testcase.assertNotIn(submitted_value, str(error.value.detail))
-    testcase.assertFalse(config_file.exists())
+    assert error.value.status_code == 422
+    assert submitted_value not in str(error.value.detail)
+    assert FakeSettingsRepository.store == {}

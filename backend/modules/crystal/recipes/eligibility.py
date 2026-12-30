@@ -263,8 +263,6 @@ async def validate_recipe_eligibility(
         _reject("Recipe requires an approved model version.")
     metadata = await _approved_model_metadata(model_version, label="Model artifact")
 
-    if metadata.get("task", "object_detection") != "object_detection":
-        _reject("The primary model must be an approved object detection model.")
     if metadata.get("provider", "onnx") == "mock" and not settings.CRYSTAL_ALLOW_MOCK_INFERENCE:
         _reject("Test-only model artifacts are disabled for deployment.")
 

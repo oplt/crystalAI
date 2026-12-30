@@ -143,6 +143,7 @@ export type ApiPaths = {
     post: {"operationId":"create_dataset_api_v1_crystal_datasets_post","tags":["crystal"]};
   };
   "/api/v1/crystal/datasets/{dataset_id}": {
+    delete: {"operationId":"delete_dataset_api_v1_crystal_datasets__dataset_id__delete","tags":["crystal"]};
     get: {"operationId":"get_dataset_api_v1_crystal_datasets__dataset_id__get","tags":["crystal"]};
   };
   "/api/v1/crystal/datasets/{dataset_id}/classes": {
@@ -314,6 +315,7 @@ export type ApiPaths = {
     post: {"operationId":"create_job_api_v1_crystal_training_jobs_post","tags":["crystal"]};
   };
   "/api/v1/crystal/training/jobs/{job_id}": {
+    delete: {"operationId":"delete_job_api_v1_crystal_training_jobs__job_id__delete","tags":["crystal"]};
     get: {"operationId":"get_job_api_v1_crystal_training_jobs__job_id__get","tags":["crystal"]};
   };
   "/api/v1/crystal/training/jobs/{job_id}/cancel": {
@@ -327,6 +329,9 @@ export type ApiPaths = {
   };
   "/api/v1/crystal/training/jobs/{job_id}/import-complete": {
     post: {"operationId":"import_external_training_api_v1_crystal_training_jobs__job_id__import_complete_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/training/jobs/{job_id}/notebook": {
+    get: {"operationId":"download_training_notebook_api_v1_crystal_training_jobs__job_id__notebook_get","tags":["crystal"]};
   };
   "/api/v1/crystal/training/jobs/{job_id}/package": {
     get: {"operationId":"download_training_package_api_v1_crystal_training_jobs__job_id__package_get","tags":["crystal"]};
@@ -518,13 +523,13 @@ export type AdminUserStatusUpdate = {
   };
 
 export type AnomalyCalibrationMetadata = {
-    "aggregation": string;
+    "aggregation": "mean_squared_reconstruction_error" | "patch_feature_distance" | "student_teacher_discrepancy";
     "calibration_artifact_checksum": string;
     "calibration_dataset_checksum": string;
     "calibration_dataset_version_id": string;
     "dependency_versions": Record<string, string>;
     "method": string;
-    "model_family": string;
+    "model_family": "crystal_conv_autoencoder" | "patchcore" | "efficientad";
     "model_version": string;
     "normalization_embedded"?: boolean;
     "preprocessing": AnomalyPreprocessing;
@@ -692,7 +697,7 @@ export type Body_import_external_training_api_v1_crystal_training_jobs__job_id__
 export type Body_import_native_dataset_api_v1_crystal_datasets__dataset_id__import_post = {
     "file": string;
     "license_metadata"?: string;
-    "source_format": "mvtec" | "visa" | "mot" | "coco" | "yolo";
+    "source_format": "mvtec" | "visa" | "mot" | "coco" | "yolo" | "classification" | "segmentation";
     "version": string;
   };
 
@@ -832,6 +837,12 @@ export type CameraUpdate = {
     "status"?: CameraStatus | null;
   };
 
+export type ClassificationMetrics = {
+    "accuracy": number;
+    "macro_f1": number;
+    "sample_count": number;
+  };
+
 export type ConfigEntryResponse = {
     "description"?: string | null;
     "is_custom"?: boolean;
@@ -849,7 +860,6 @@ export type ConfigEntryUpdate = {
 
 export type ConfigSettingsResponse = {
     "items": Array<ConfigEntryResponse>;
-    "notice": string;
   };
 
 export type ConfigSettingsUpdateRequest = {
@@ -1111,7 +1121,7 @@ export type EvaluationArtifactLink = {
     "model_version_id": string;
     "seed"?: number;
     "split"?: string;
-    "task_type": "detection" | "anomaly" | "semantic_segmentation" | "instance_segmentation" | "mot_tracking";
+    "task_type": "detection" | "classification" | "anomaly" | "semantic_segmentation" | "instance_segmentation" | "mot_tracking";
   };
 
 export type EvaluationJobRequest = {
@@ -1128,6 +1138,7 @@ export type EvaluationOutcomeResponse = {
 
 export type EvaluationReport = {
     "anomaly"?: AnomalyMetrics | null;
+    "classification"?: ClassificationMetrics | null;
     "detection"?: DetectionMetrics | null;
     "evidence_kind"?: "software_test_fixture" | "held_out_evaluation";
     "link": EvaluationArtifactLink;
@@ -1669,6 +1680,7 @@ export type PromotionPolicy = {
     "max_false_reject_rate"?: number | null;
     "min_anomaly_image_auroc"?: number | null;
     "min_anomaly_pixel_dice"?: number | null;
+    "min_classification_accuracy"?: number | null;
     "min_detection_ap50"?: number | null;
     "min_detection_recall"?: number | null;
     "min_segmentation_iou"?: number | null;
@@ -2321,13 +2333,13 @@ export type TrackingMetrics = {
   };
 
 export type TrainingConfig = {
-    "base_model"?: "yolo11n.pt" | "yolo11s.pt" | "yolo11m.pt" | "yolo11l.pt" | "yolo11x.pt" | "yolo26n.pt" | "yolo26s.pt" | "yolo26m.pt" | "yolo26l.pt" | "yolo26x.pt" | string | null;
+    "base_model"?: "yolo11n.pt" | "yolo11s.pt" | "yolo11m.pt" | "yolo11l.pt" | "yolo11x.pt" | "yolo26n.pt" | "yolo26s.pt" | "yolo26m.pt" | "yolo26l.pt" | "yolo26x.pt" | "crystal_conv_autoencoder" | "efficientad" | "patchcore" | string | string | null;
     "device"?: string | null;
     "quality_gates"?: TrainingQualityGates | null;
   };
 
 export type TrainingJobCreate = {
-    "base_model"?: "yolo11n.pt" | "yolo11s.pt" | "yolo11m.pt" | "yolo11l.pt" | "yolo11x.pt" | "yolo26n.pt" | "yolo26s.pt" | "yolo26m.pt" | "yolo26l.pt" | "yolo26x.pt" | string;
+    "base_model"?: "yolo11n.pt" | "yolo11s.pt" | "yolo11m.pt" | "yolo11l.pt" | "yolo11x.pt" | "yolo26n.pt" | "yolo26s.pt" | "yolo26m.pt" | "yolo26l.pt" | "yolo26x.pt" | "crystal_conv_autoencoder" | "efficientad" | "patchcore" | string | string;
     "batch_size"?: number;
     "config"?: TrainingConfig;
     "dataset_version_id": string;
@@ -2383,12 +2395,14 @@ export type TrainingProviderCapabilityResponse = {
     "enabled": boolean;
     "ready": boolean;
     "reason": string;
-    "supported_tasks": Array<"object_detection" | "anomaly">;
+    "supported_tasks": Array<"object_detection" | "anomaly" | "classification" | "semantic_segmentation">;
   };
 
 export type TrainingQualityGates = {
     "accuracy"?: number | null;
     "f1"?: number | null;
+    "iou"?: number | null;
+    "macro_f1"?: number | null;
     "map50"?: number | null;
     "map50_95"?: number | null;
     "precision"?: number | null;

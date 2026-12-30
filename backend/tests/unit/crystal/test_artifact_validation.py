@@ -3,9 +3,11 @@
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from backend.modules.crystal.model_registry import validation
+from backend.modules.crystal.model_registry.artifact_validator import _infer_signature
 from backend.modules.crystal.model_registry.schemas import parse_model_inference_metadata
 
 ROOT = Path(__file__).resolve().parents[4] / "tests/fixtures/crystal/onnx_v1"
@@ -157,3 +159,46 @@ def test_advanced_validator_rejects_missing_or_mismatched_signature():
     ]:
         result = validation.validate_onnx_artifact_isolated(artifact, metadata=metadata)
         assert not result.valid
+
+
+@pytest.mark.parametrize("fixture", A1_MANIFEST["fixtures"], ids=lambda item: item["file"])
+def test_upload_can_discover_static_advanced_signature(fixture):
+    result = validation.validate_onnx_artifact_isolated(
+        (A1_ROOT / fixture["file"]).read_bytes(),
+        metadata={"task": fixture["task"]},
+        infer_signature=True,
+    )
+    assert result.valid, result.error
+    metadata = parse_model_inference_metadata(result.details["metadata"])
+    assert metadata["signature"]["input_name"] == fixture["signature"]["input_name"]
+    assert metadata["signature"]["output_shape"] == fixture["signature"]["output_shape"]
+
+
+def test_classification_discovery_preserves_labels_and_normalization():
+    metadata = _infer_signature(
+        [SimpleNamespace(name="image", shape=[1, 3, 32, 32])],
+        [SimpleNamespace(name="classes", shape=[1, 2])],
+        {"task": "classification", "class_names": ["good", "scratch"], "std": [1, 1, 1]},
+    )
+    signature = parse_model_inference_metadata(metadata)["signature"]
+    assert signature["num_classes"] == 2
+    assert signature["class_names"] == ["good", "scratch"]
+    assert signature["std"] == [1, 1, 1]
+
+
+@pytest.mark.parametrize("names", [["same", "same"], ["", "defect"]])
+def test_classification_rejects_ambiguous_names(names):
+    with pytest.raises(ValueError, match="unique non-empty"):
+        parse_model_inference_metadata(
+            {
+                "task": "classification",
+                "signature": {
+                    "input_name": "image",
+                    "output_name": "scores",
+                    "input_shape": [1, 3, 32, 32],
+                    "output_shape": [1, 2],
+                    "num_classes": 2,
+                    "class_names": names,
+                },
+            }
+        )

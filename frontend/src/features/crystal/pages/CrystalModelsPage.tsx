@@ -25,7 +25,7 @@ import { crystalErrorPresentation } from "../utils";
 
 const TASK_TYPE_OPTIONS = [
     { id: "object_detection", name: "Object detection" },
-    { id: "anomaly_detection", name: "Anomaly detection" },
+    { id: "anomaly", name: "Anomaly detection" },
     { id: "classification", name: "Classification" },
     { id: "segmentation", name: "Segmentation" },
 ];

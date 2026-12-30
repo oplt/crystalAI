@@ -15,13 +15,15 @@ import struct
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
 import onnxruntime as ort
 import pytest
 
-from crystal_runtime.config import RuntimeConfig
+from crystal_runtime.config import ModelMetadata, RuntimeConfig
+from crystal_runtime.contracts import BoundingBox, Detection, ImageFrame
 from crystal_runtime.exceptions import CrystalRuntimeError
 from crystal_runtime.inference.mock import MockInferenceProvider
 from crystal_runtime.inference.onnx import OnnxObjectDetectionProvider
@@ -74,6 +76,147 @@ def _base_request(overrides: dict | None = None) -> dict:
     if overrides:
         request.update(overrides)
     return request
+
+
+def test_persistent_primary_anomaly_rule_uses_raw_score_evidence() -> None:
+    detection = Detection(
+        class_id=0,
+        class_name="anomaly",
+        confidence=0.2,
+        bbox=BoundingBox(x1=0, y1=0, x2=32, y2=32),
+        anomaly_score=0.2,
+    )
+
+    class Provider:
+        name = "anomaly"
+
+        def predict_image(self, _image):
+            return [], [detection], 1.0, {}
+
+    request = IPCInferenceRequest.model_validate(
+        _base_request(
+            {
+                "rules": [
+                    {
+                        "rule_type": "anomaly_threshold",
+                        "max_anomaly_score": 0.1,
+                    }
+                ]
+            }
+        )
+    )
+    frame = ImageFrame(
+        source="test",
+        image=np.zeros((32, 32, 3), dtype=np.uint8),
+        width=32,
+        height=32,
+        channels=3,
+    )
+    session = SimpleNamespace(
+        inference_lock=threading.Lock(),
+        provider=Provider(),
+        metadata=ModelMetadata(model_id="logical-model", model_version="v1", task="anomaly"),
+        key="advanced-session",
+    )
+
+    response = PersistentRuntimeServer._evaluate_session(
+        object(), request, session, frame, time.perf_counter(), 0.0
+    )
+
+    assert response.detections == []
+    assert response.rule_evaluation["decision"] == "FAIL"
+    assert response.rule_evaluation["results"][0]["details"]["anomaly_score"] == 0.2
+
+
+def test_persistent_advanced_primary_uses_envelope_checksum_without_option_copy(tmp_path) -> None:
+    fixture_dir = Path(__file__).parent / "fixtures" / "anomaly_segmentation_v1"
+    manifest = json.loads((fixture_dir / "manifest.json").read_text())
+    artifact = next(item for item in manifest["fixtures"] if item["task"] == "anomaly")
+    model_bytes = (fixture_dir / artifact["file"]).read_bytes()
+    checksum = hashlib.sha256(model_bytes).hexdigest()
+    image_bytes = (fixture_dir / manifest["input"]).read_bytes()
+    request_data = _base_request(
+        {
+            "provider": "onnx",
+            "model_checksum": checksum,
+            "model_bytes": base64.b64encode(model_bytes).decode("ascii"),
+            "image_checksum": hashlib.sha256(image_bytes).hexdigest(),
+            "image_bytes": base64.b64encode(image_bytes).decode("ascii"),
+            "options": {
+                "task": "anomaly",
+                "signature": artifact["signature"],
+                "model_id": "logical-model",
+            },
+        }
+    )
+    request = IPCInferenceRequest.model_validate(request_data)
+
+    async def run():
+        server, _ = await _start_server(tmp_path)
+        try:
+            return await server._handle_request(request)
+        finally:
+            await server.stop()
+
+    response = asyncio.run(run())
+
+    assert response.error_message is None
+    assert response.model_version_id == "version-1"
+    assert len(response.detections) <= 1
+
+
+def test_persistent_classification_primary_dispatch_runs_real_onnx(tmp_path) -> None:
+    fixture_dir = Path(__file__).parent / "fixtures" / "anomaly_segmentation_v1"
+    manifest = json.loads((fixture_dir / "manifest.json").read_text())
+    artifact = next(item for item in manifest["fixtures"] if item["task"] == "anomaly")
+    model_bytes = (fixture_dir / artifact["file"]).read_bytes()
+    image_bytes = (fixture_dir / manifest["input"]).read_bytes()
+    signature = {
+        **{
+            key: artifact["signature"][key]
+            for key in (
+                "input_name",
+                "output_name",
+                "input_shape",
+                "output_shape",
+                "mean",
+                "std",
+                "preprocessing",
+            )
+            if key in artifact["signature"]
+        },
+        "num_classes": 1,
+        "class_names": ["good"],
+    }
+    request = IPCInferenceRequest.model_validate(
+        _base_request(
+            {
+                "provider": "onnx",
+                "model_checksum": hashlib.sha256(model_bytes).hexdigest(),
+                "model_bytes": base64.b64encode(model_bytes).decode("ascii"),
+                "image_checksum": hashlib.sha256(image_bytes).hexdigest(),
+                "image_bytes": base64.b64encode(image_bytes).decode("ascii"),
+                "options": {
+                    "task": "classification",
+                    "signature": signature,
+                    "model_id": "logical-model",
+                },
+                "rules": [{"rule_type": "object_presence", "label": "good"}],
+            }
+        )
+    )
+
+    async def run():
+        server, _ = await _start_server(tmp_path)
+        try:
+            return await server._handle_request(request)
+        finally:
+            await server.stop()
+
+    response = asyncio.run(run())
+    assert response.error_message is None
+    assert response.detections[0]["class_name"] == "good"
+    assert response.rule_evaluation["decision"] == "PASS"
 
 
 async def _start_server(tmp_path, **kwargs):

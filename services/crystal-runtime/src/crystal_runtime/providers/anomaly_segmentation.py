@@ -111,6 +111,31 @@ class SegmentationSignature(_TensorSignature):
         return self
 
 
+class ClassificationSignature(_TensorSignature):
+    """One class-score tensor with an explicitly declared output shape."""
+
+    output_shape: tuple[int, ...]
+    num_classes: int = Field(gt=0)
+    class_names: list[str] = Field(default_factory=list)
+    output_kind: Literal["logits", "probabilities"] = "logits"
+
+    @model_validator(mode="after")
+    def _validate_output(self) -> "ClassificationSignature":
+        if len(self.output_shape) == 1:
+            valid_shape = self.output_shape[0] == self.num_classes
+        else:
+            valid_shape = (
+                len(self.output_shape) == 2
+                and self.output_shape[0] == 1
+                and self.output_shape[1] == self.num_classes
+            )
+        if not valid_shape:
+            raise ValueError("Classification output shape must match num_classes.")
+        if self.class_names and len(self.class_names) != self.num_classes:
+            raise ValueError("Classification class names must match num_classes.")
+        return self
+
+
 class AnomalyResult(BaseModel):
     """Calibrated model score and immutable model lineage."""
 
@@ -170,6 +195,32 @@ class SegmentationResult(BaseModel):
         ]
 
 
+class ClassificationResult(BaseModel):
+    """Top class score and model lineage for an image classification result."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    class_id: int = Field(ge=0)
+    class_name: str
+    confidence: float = Field(ge=0, le=1)
+    model_version_id: str
+    model_version: str
+    model_checksum: str
+    inference_time_ms: float = Field(ge=0)
+    runtime: dict[str, Any] = Field(default_factory=dict)
+
+    def to_detections(self, image: np.ndarray) -> list[Detection]:
+        height, width = np.asarray(image).shape[:2]
+        return [
+            Detection(
+                class_id=self.class_id,
+                class_name=self.class_name,
+                confidence=self.confidence,
+                bbox=BoundingBox(x1=0, y1=0, x2=width, y2=height),
+            )
+        ]
+
+
 class _OnnxTensorProvider:
     """Shared strict artifact, session, preprocessing, and execution boundary."""
 
@@ -178,7 +229,7 @@ class _OnnxTensorProvider:
         *,
         model_path: str | Path,
         artifact: ArtifactReference,
-        signature: AnomalySignature | SegmentationSignature,
+        signature: AnomalySignature | SegmentationSignature | ClassificationSignature,
         allow_test_artifacts: bool = False,
         config: RuntimeConfig | None = None,
     ) -> None:
@@ -396,12 +447,137 @@ class InstanceSegmentationProvider(_OnnxTensorProvider):
         )
 
 
+class ImageClassificationProvider(_OnnxTensorProvider):
+    """Execute one approved float32 class-score artifact."""
+
+    name = "classification"
+
+    def predict(self, image: np.ndarray) -> ClassificationResult:
+        tensor, _, elapsed_ms, runtime = self._run(image)
+        signature = self._signature
+        if not isinstance(signature, ClassificationSignature):
+            raise UnsupportedModelFormatError("Classification requires a classification signature.")
+        scores = np.asarray(tensor, dtype=np.float64).reshape(-1)
+        if scores.size != signature.num_classes or not np.isfinite(scores).all():
+            raise UnsupportedModelFormatError("Classification scores do not match the signature.")
+        if signature.output_kind == "probabilities":
+            if np.any((scores < 0) | (scores > 1)) or not math.isclose(
+                float(scores.sum()), 1.0, rel_tol=1e-3, abs_tol=1e-3
+            ):
+                raise UnsupportedModelFormatError(
+                    "Classification probabilities must be in [0, 1] and sum to one."
+                )
+            probabilities = scores
+        else:
+            shifted = scores - float(np.max(scores))
+            probabilities = np.exp(shifted)
+            probabilities /= probabilities.sum()
+        class_id = int(np.argmax(probabilities))
+        class_name = (
+            signature.class_names[class_id] if signature.class_names else f"class_{class_id}"
+        )
+        return ClassificationResult(
+            class_id=class_id,
+            class_name=class_name,
+            confidence=float(probabilities[class_id]),
+            model_version_id=self._artifact.model_version_id,
+            model_version=self._artifact.model_version,
+            model_checksum=self._artifact.checksum,
+            inference_time_ms=elapsed_ms,
+            runtime=runtime,
+        )
+
+
+def create_primary_task_provider(
+    *,
+    task: str,
+    model_path: str | Path,
+    checksum: str,
+    model_version_id: str,
+    model_version: str,
+    signature: dict[str, Any],
+    config: RuntimeConfig,
+    allow_test_artifacts: bool = False,
+) -> Any:
+    """Create the strict signed adapter used for non-detection primary tasks."""
+    artifact = ArtifactReference(
+        model_version_id=model_version_id,
+        model_version=model_version,
+        checksum=checksum,
+        status="approved",
+    )
+    providers = {
+        "anomaly": (AnomalySignature, AnomalyDetectionProvider),
+        "segmentation": (SegmentationSignature, InstanceSegmentationProvider),
+        "classification": (ClassificationSignature, ImageClassificationProvider),
+    }
+    try:
+        signature_type, provider_type = providers[task]
+    except KeyError as exc:
+        raise UnsupportedModelFormatError("Unsupported primary model task.") from exc
+    parsed_signature = signature_type.model_validate(signature)
+    provider = provider_type(
+        model_path=model_path,
+        artifact=artifact,
+        signature=parsed_signature,
+        allow_test_artifacts=allow_test_artifacts,
+        config=config,
+    )
+    return PrimaryTaskAdapter(task, provider)
+
+
+class PrimaryTaskAdapter:
+    """Expose advanced task results through the main detection contract."""
+
+    def __init__(self, task: str, provider: Any) -> None:
+        self.name = task
+        self._provider = provider
+
+    def predict_image(
+        self, image: np.ndarray
+    ) -> tuple[list[Detection], list[Detection], float, dict[str, Any]]:
+        result = self._provider.predict(image)
+        if self.name == "anomaly":
+            rule_detections = [result.to_detection(image)]
+            calibration = result.runtime.get("calibration", {})
+            threshold = (
+                calibration.get("threshold_normalized") if isinstance(calibration, dict) else None
+            )
+            detections = (
+                rule_detections if threshold is None or result.score >= float(threshold) else []
+            )
+        elif self.name == "segmentation":
+            detections = result.to_detections(image)
+            rule_detections = detections or [
+                Detection(
+                    class_id=0,
+                    class_name="segmentation",
+                    confidence=0.0,
+                    bbox=BoundingBox(x1=0, y1=0, x2=image.shape[1], y2=image.shape[0]),
+                    mask=result.mask,
+                    heatmap=result.heatmap,
+                    area_px=0.0,
+                )
+            ]
+        else:
+            detections = result.to_detections(image)
+            rule_detections = detections
+        return detections, rule_detections, result.inference_time_ms, result.runtime
+
+    def close(self) -> None:
+        self._provider.close()
+
+
 __all__ = [
     "AnomalyDetectionProvider",
+    "ClassificationResult",
+    "ClassificationSignature",
     "AnomalyResult",
     "AnomalySignature",
     "ArtifactReference",
     "InstanceSegmentationProvider",
+    "ImageClassificationProvider",
     "SegmentationResult",
     "SegmentationSignature",
+    "create_primary_task_provider",
 ]

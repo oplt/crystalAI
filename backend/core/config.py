@@ -318,6 +318,9 @@ class Settings(BaseSettings):
     CRYSTAL_TRAINING_MAX_LOG_BYTES: int = Field(default=256 * 1024, ge=1024, le=16 * 1024 * 1024)
     CRYSTAL_TRAINING_CPU_CONCURRENCY: int = Field(default=1, ge=1, le=64)
     CRYSTAL_TRAINING_GPU_CONCURRENCY: int = Field(default=1, ge=1, le=64)
+    CRYSTAL_KAGGLE_USERNAME: str = ""
+    CRYSTAL_REMOTE_WEIGHTS_PATH: str = ""
+    KAGGLE_API_TOKEN: str = ""
     ANALYTICS_POSTHOG_HOST: str = ""
     ANALYTICS_POSTHOG_API_KEY: str = ""
 

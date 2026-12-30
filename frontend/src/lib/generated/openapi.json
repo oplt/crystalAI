@@ -162,7 +162,11 @@
         "additionalProperties": false,
         "properties": {
           "aggregation": {
-            "const": "mean_squared_reconstruction_error",
+            "enum": [
+              "mean_squared_reconstruction_error",
+              "patch_feature_distance",
+              "student_teacher_discrepancy"
+            ],
             "title": "Aggregation",
             "type": "string"
           },
@@ -195,7 +199,11 @@
             "type": "string"
           },
           "model_family": {
-            "const": "crystal_conv_autoencoder",
+            "enum": [
+              "crystal_conv_autoencoder",
+              "patchcore",
+              "efficientad"
+            ],
             "title": "Model Family",
             "type": "string"
           },
@@ -214,14 +222,10 @@
             "$ref": "#/components/schemas/AnomalyPreprocessing"
           },
           "raw_high": {
-            "maximum": 1.0,
-            "minimum": 0.0,
             "title": "Raw High",
             "type": "number"
           },
           "raw_low": {
-            "maximum": 1.0,
-            "minimum": 0.0,
             "title": "Raw Low",
             "type": "number"
           },
@@ -1373,7 +1377,9 @@
               "visa",
               "mot",
               "coco",
-              "yolo"
+              "yolo",
+              "classification",
+              "segmentation"
             ],
             "title": "Source Format",
             "type": "string"
@@ -2226,6 +2232,35 @@
         "title": "CameraUpdate",
         "type": "object"
       },
+      "ClassificationMetrics": {
+        "additionalProperties": false,
+        "properties": {
+          "accuracy": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Accuracy",
+            "type": "number"
+          },
+          "macro_f1": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Macro F1",
+            "type": "number"
+          },
+          "sample_count": {
+            "exclusiveMinimum": 0.0,
+            "title": "Sample Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accuracy",
+          "macro_f1",
+          "sample_count"
+        ],
+        "title": "ClassificationMetrics",
+        "type": "object"
+      },
       "ConfigEntryResponse": {
         "properties": {
           "description": {
@@ -2305,15 +2340,10 @@
             },
             "title": "Items",
             "type": "array"
-          },
-          "notice": {
-            "title": "Notice",
-            "type": "string"
           }
         },
         "required": [
-          "items",
-          "notice"
+          "items"
         ],
         "title": "ConfigSettingsResponse",
         "type": "object"
@@ -3811,6 +3841,7 @@
           "task_type": {
             "enum": [
               "detection",
+              "classification",
               "anomaly",
               "semantic_segmentation",
               "instance_segmentation",
@@ -3899,6 +3930,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AnomalyMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "classification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClassificationMetrics"
               },
               {
                 "type": "null"
@@ -7329,6 +7370,19 @@
               }
             ],
             "title": "Min Anomaly Pixel Dice"
+          },
+          "min_classification_accuracy": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Classification Accuracy"
           },
           "min_detection_ap50": {
             "anyOf": [
@@ -11735,7 +11789,19 @@
                 "type": "string"
               },
               {
-                "const": "crystal_conv_autoencoder",
+                "enum": [
+                  "crystal_conv_autoencoder",
+                  "efficientad",
+                  "patchcore"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "crystal_classifier",
+                "type": "string"
+              },
+              {
+                "const": "crystal_binary_segmenter",
                 "type": "string"
               },
               {
@@ -11789,7 +11855,19 @@
                 "type": "string"
               },
               {
-                "const": "crystal_conv_autoencoder",
+                "enum": [
+                  "crystal_conv_autoencoder",
+                  "efficientad",
+                  "patchcore"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "crystal_classifier",
+                "type": "string"
+              },
+              {
+                "const": "crystal_binary_segmenter",
                 "type": "string"
               }
             ],
@@ -11879,7 +11957,7 @@
           },
           "provider": {
             "default": "local",
-            "pattern": "^(local|external)$",
+            "pattern": "^(local|external|kaggle|colab)$",
             "title": "Provider",
             "type": "string"
           },
@@ -12165,7 +12243,9 @@
             "items": {
               "enum": [
                 "object_detection",
-                "anomaly"
+                "anomaly",
+                "classification",
+                "semantic_segmentation"
               ],
               "type": "string"
             },
@@ -12210,6 +12290,32 @@
               }
             ],
             "title": "F1"
+          },
+          "iou": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iou"
+          },
+          "macro_f1": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Macro F1"
           },
           "map50": {
             "anyOf": [
@@ -16189,6 +16295,71 @@
       }
     },
     "/api/v1/crystal/datasets/{dataset_id}": {
+      "delete": {
+        "operationId": "delete_dataset_api_v1_crystal_datasets__dataset_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Dataset",
+        "tags": [
+          "crystal"
+        ]
+      },
       "get": {
         "operationId": "get_dataset_api_v1_crystal_datasets__dataset_id__get",
         "parameters": [
@@ -21650,6 +21821,71 @@
       }
     },
     "/api/v1/crystal/training/jobs/{job_id}": {
+      "delete": {
+        "operationId": "delete_job_api_v1_crystal_training_jobs__job_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Job",
+        "tags": [
+          "crystal"
+        ]
+      },
       "get": {
         "operationId": "get_job_api_v1_crystal_training_jobs__job_id__get",
         "parameters": [
@@ -22032,6 +22268,78 @@
           }
         },
         "summary": "Import External Training",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/training/jobs/{job_id}/notebook": {
+      "get": {
+        "operationId": "download_training_notebook_api_v1_crystal_training_jobs__job_id__notebook_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Training Notebook",
         "tags": [
           "crystal"
         ]

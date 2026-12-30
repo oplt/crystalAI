@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, cast
@@ -12,7 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.core.config import settings
 from backend.modules.crystal.permissions import authorize_crystal_operator
 from backend.modules.crystal.training.readiness import ready_training_workers
-from backend.modules.crystal.training.schemas import APPROVED_BASE_MODELS, APPROVED_DEVICES
+from backend.modules.crystal.training.schemas import (
+    APPROVED_BASE_MODELS,
+    APPROVED_DEVICES,
+)
 
 CrystalModuleKey = Literal[
     "stations",
@@ -40,10 +44,16 @@ class TrainingProviderCapability:
 def training_provider_capabilities() -> dict[str, TrainingProviderCapability]:
     workers = ready_training_workers()
     local_ready = bool(workers)
+    kaggle_ready = bool(
+        shutil.which("kaggle")
+        and getattr(settings, "KAGGLE_API_TOKEN", "")
+        and getattr(settings, "CRYSTAL_KAGGLE_USERNAME", "")
+    )
+    all_tasks = ("object_detection", "anomaly", "classification", "semantic_segmentation")
     return {
         "local": TrainingProviderCapability(
-            supported_tasks=("object_detection", "anomaly"),
-            enabled=local_ready,
+            supported_tasks=all_tasks,
+            enabled=True,
             ready=local_ready,
             base_models=tuple(
                 sorted({model for worker in workers for model in worker["base_models"]})
@@ -52,8 +62,8 @@ def training_provider_capabilities() -> dict[str, TrainingProviderCapability]:
             reason=(
                 "Local isolated trainer is ready on a healthy ai-batch worker."
                 if local_ready
-                else "Local training is unavailable: fresh ai-batch worker health, installed "
-                "dependencies, approved weights and device readiness are not verified."
+                else "Local training starts a dedicated ai-batch worker on demand "
+                "when the job is created."
             ),
         ),
         "external": TrainingProviderCapability(
@@ -62,7 +72,27 @@ def training_provider_capabilities() -> dict[str, TrainingProviderCapability]:
             reason="External package export/import is available; jobs wait for ONNX import.",
             base_models=tuple(sorted(APPROVED_BASE_MODELS)),
             devices=tuple(sorted(APPROVED_DEVICES)),
-            supported_tasks=("object_detection", "anomaly"),
+            supported_tasks=all_tasks,
+        ),
+        "kaggle": TrainingProviderCapability(
+            enabled=True,
+            ready=kaggle_ready,
+            reason=(
+                "Kaggle CLI and credentials are available for private CPU training."
+                if kaggle_ready
+                else "Install and authenticate the Kaggle CLI, then configure the Kaggle username and API token."
+            ),
+            base_models=tuple(sorted(APPROVED_BASE_MODELS)),
+            devices=("cpu",),
+            supported_tasks=all_tasks,
+        ),
+        "colab": TrainingProviderCapability(
+            enabled=True,
+            ready=True,
+            reason="Colab remote training generates a CPU notebook; import the result back here.",
+            base_models=tuple(sorted(APPROVED_BASE_MODELS)),
+            devices=("cpu",),
+            supported_tasks=all_tasks,
         ),
     }
 

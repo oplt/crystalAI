@@ -39,7 +39,11 @@ def validate_upload_filename(filename: str, model_format: str) -> None:
 
 
 def validate_onnx_artifact_isolated(  # noqa: PLR0911 - explicit validation outcomes
-    artifact_bytes: bytes, *, timeout_seconds: float = 15, metadata: dict | None = None
+    artifact_bytes: bytes,
+    *,
+    timeout_seconds: float = 15,
+    metadata: dict | None = None,
+    infer_signature: bool = False,
 ) -> ArtifactValidationResult:
     """Validate an ONNX artifact in an isolated subprocess with resource limits."""
     if not artifact_bytes:
@@ -64,6 +68,7 @@ def validate_onnx_artifact_isolated(  # noqa: PLR0911 - explicit validation outc
                         str(_VALIDATOR_SCRIPT),
                         str(artifact_path),
                         json.dumps(metadata or {}),
+                        *(["--infer-signature"] if infer_signature else []),
                     ],
                     stdout=stdout,
                     stderr=stderr,

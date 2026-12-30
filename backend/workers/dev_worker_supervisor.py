@@ -221,7 +221,7 @@ class DevWorkerSupervisor:
             and not self._queue_busy(profile)
         ):
             if (
-                now - self.last_busy.get(profile, self.started_at[profile])
+                now - self.last_busy.get(profile, self.started_at.get(profile, now))
                 >= settings.DEV_WORKER_IDLE_TIMEOUT_SECONDS
             ):
                 return self.stop(profile)

@@ -234,7 +234,14 @@ class SubprocessRuntimeClient:
             request.inspection_id,
             "--model-id",
             str(runtime.get("model_id", request.model_version_id)),
+            "--task",
+            str(runtime.get("task", "object_detection")),
+            "--model-checksum",
+            request.model_checksum,
         ]
+        signature = runtime.get("signature")
+        if signature is not None:
+            args.extend(["--signature", json.dumps(signature, separators=(",", ":"))])
         args.extend(self._stage_command_options(request, runtime, artifact_dir))
         if model_path is not None:
             args.extend(["--model", str(model_path)])

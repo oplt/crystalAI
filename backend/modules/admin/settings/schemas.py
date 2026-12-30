@@ -19,7 +19,6 @@ class ConfigEntryResponse(BaseModel):
 
 class ConfigSettingsResponse(BaseModel):
     items: list[ConfigEntryResponse]
-    notice: str
 
 
 class ConfigEntryUpdate(RequestModel):

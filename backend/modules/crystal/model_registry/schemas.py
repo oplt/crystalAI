@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 from backend.modules.crystal.model_registry.anomaly_calibration import AnomalyCalibrationMetadata
 
 RGB_CHANNELS = 3
+CLASSIFICATION_BATCHED_RANK = 2
+MAX_CLASS_LABEL_LENGTH = 255
 
 
 class CrystalModelCreate(BaseModel):
@@ -125,6 +127,43 @@ class SegmentationSignatureMetadata(_AdvancedSignatureMetadata):
         return self
 
 
+class ClassificationSignatureMetadata(_AdvancedSignatureMetadata):
+    """Signature for image classification models.
+
+    Output is a 1D or 2D tensor of class scores/logits:
+    - Shape [1, num_classes] for batched output
+    - Shape [num_classes] for single output
+    """
+
+    output_shape: tuple[int, ...] = Field(min_length=1, max_length=2)
+    num_classes: int = Field(gt=0)
+    class_names: list[str] = Field(default_factory=list)
+    output_kind: Literal["logits", "probabilities"] = "logits"
+
+    @model_validator(mode="after")
+    def _validate_output_shape(self):
+        if len(self.output_shape) == CLASSIFICATION_BATCHED_RANK and self.output_shape[0] != 1:
+            raise ValueError("Classification output batch size must be 1.")
+        if self.output_shape[-1] != self.num_classes:
+            raise ValueError(
+                f"Classification output shape [{self.output_shape[-1]}] "
+                f"does not match num_classes={self.num_classes}."
+            )
+        if self.class_names and len(self.class_names) != self.num_classes:
+            raise ValueError(
+                f"class_names length ({len(self.class_names)}) "
+                f"does not match num_classes ({self.num_classes})."
+            )
+        if any(
+            not name.strip() or len(name) > MAX_CLASS_LABEL_LENGTH for name in self.class_names
+        ) or len(set(self.class_names)) != len(self.class_names):
+            raise ValueError(
+                "Classification class names must be unique non-empty labels "
+                f"of at most {MAX_CLASS_LABEL_LENGTH} characters."
+            )
+        return self
+
+
 class TrainingProvenanceMetadata(BaseModel):
     """Typed lineage for artifacts produced by the training subsystem."""
 
@@ -151,8 +190,15 @@ class ModelInferenceMetadata(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     provider: Literal["onnx", "mock"] = "onnx"
-    task: Literal["object_detection", "anomaly", "segmentation"] = "object_detection"
-    signature: AnomalySignatureMetadata | SegmentationSignatureMetadata | None = None
+    task: Literal["object_detection", "anomaly", "segmentation", "classification"] = (
+        "object_detection"
+    )
+    signature: (
+        AnomalySignatureMetadata
+        | SegmentationSignatureMetadata
+        | ClassificationSignatureMetadata
+        | None
+    ) = None
     model_id: str | None = Field(default=None, min_length=1)
     input_name: str | None = Field(default=None, min_length=1)
     output_name: str | None = Field(default=None, min_length=1)
@@ -186,6 +232,10 @@ class ModelInferenceMetadata(BaseModel):
             self.signature, SegmentationSignatureMetadata
         ):
             raise ValueError("Segmentation metadata requires a segmentation signature.")
+        if self.task == "classification" and not isinstance(
+            self.signature, ClassificationSignatureMetadata
+        ):
+            raise ValueError("Classification metadata requires a classification signature.")
         return self
 
 
@@ -196,7 +246,7 @@ def parse_model_inference_metadata(
     metadata = ModelInferenceMetadata.model_validate(value)
     if metadata.provider == "mock" and not allow_mock:
         raise ValueError("mock inference requires explicit test opt-in.")
-    if metadata.task != "object_detection" and metadata.provider != "onnx":
+    if metadata.task not in {"object_detection"} and metadata.provider != "onnx":
         raise ValueError("Advanced tasks require an ONNX artifact.")
     return metadata.model_dump(mode="json", exclude_unset=True)
 

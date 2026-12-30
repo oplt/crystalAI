@@ -12,6 +12,7 @@ from pathlib import Path
 
 IMAGE_RANK = 4
 BATCHED_OUTPUT_RANK = 3
+CLASSIFICATION_BATCHED_RANK = 2
 RGB_CHANNELS = 3
 NMS_FREE_COLUMNS = 6
 
@@ -129,6 +130,34 @@ def _validate_segmentation_output(signature: dict) -> None:
         raise ValueError("Segmentation threshold must be in [0, 1].")
 
 
+def _validate_classification_output(signature: dict) -> None:
+    output_shape = signature.get("output_shape", [])
+    num_classes = signature.get("num_classes")
+    if not isinstance(num_classes, int) or num_classes <= 0:
+        raise ValueError("Classification requires a positive num_classes.")
+    if len(output_shape) == CLASSIFICATION_BATCHED_RANK:
+        if output_shape[0] != 1:
+            raise ValueError("Classification output batch size must be 1.")
+        if output_shape[1] != num_classes:
+            raise ValueError(
+                f"Classification output shape [{output_shape[1]}] "
+                f"does not match num_classes={num_classes}."
+            )
+    elif len(output_shape) == 1:
+        if output_shape[0] != num_classes:
+            raise ValueError(
+                f"Classification output shape [{output_shape[0]}] "
+                f"does not match num_classes={num_classes}."
+            )
+    else:
+        raise ValueError("Classification output must be rank 1 or 2.")
+    class_names = signature.get("class_names", [])
+    if class_names and len(class_names) != num_classes:
+        raise ValueError(
+            f"class_names length ({len(class_names)}) does not match num_classes ({num_classes})."
+        )
+
+
 def _advanced_contract(inputs, outputs, metadata: dict):
     signature = metadata.get("signature")
     if not isinstance(signature, dict):
@@ -139,12 +168,37 @@ def _advanced_contract(inputs, outputs, metadata: dict):
         _validate_anomaly_output(signature)
     elif task == "segmentation":
         _validate_segmentation_output(signature)
+    elif task == "classification":
+        _validate_classification_output(signature)
     else:
         raise ValueError("Unsupported advanced task.")
     return selected
 
 
-def validate(path: Path, metadata: dict) -> dict:
+def _infer_signature(inputs, outputs, metadata: dict) -> dict:
+    if len(inputs) != 1 or len(outputs) != 1:
+        raise ValueError("Signature discovery requires one image input and one output.")
+    signature = {
+        "input_name": inputs[0].name,
+        "output_name": outputs[0].name,
+        "input_shape": inputs[0].shape,
+        "output_shape": outputs[0].shape,
+    }
+    for key in ("mean", "std"):
+        if key in metadata:
+            signature[key] = metadata[key]
+    if metadata["task"] == "classification":
+        signature["num_classes"] = outputs[0].shape[-1]
+        signature["class_names"] = metadata.get("class_names", [])
+    elif metadata["task"] == "segmentation":
+        shape = outputs[0].shape
+        if len(shape) != IMAGE_RANK:
+            raise ValueError("Binary segmentation requires a rank-four mask output.")
+        signature["mask_layout"] = "NCHW" if shape[1] == 1 else "NHWC"
+    return {**metadata, "signature": signature}
+
+
+def validate(path: Path, metadata: dict, *, infer_signature: bool = False) -> dict:
     with path.open("rb") as artifact:
         header = artifact.read(2)
     if not header:
@@ -163,12 +217,15 @@ def validate(path: Path, metadata: dict) -> dict:
     inputs, outputs = session.get_inputs(), session.get_outputs()
     if len(inputs) != 1 or not outputs:
         raise ValueError("ONNX model must have one image input and an output.")
-    if metadata.get("task", "object_detection") in {"anomaly", "segmentation"}:
+    if metadata.get("task", "object_detection") in {"anomaly", "segmentation", "classification"}:
+        if infer_signature and "signature" not in metadata:
+            metadata = _infer_signature(inputs, outputs, metadata)
         selected = _advanced_contract(inputs, outputs, metadata)
     else:
         _input_contract(inputs[0], metadata)
         selected = _output_contract(outputs, metadata)
     return {
+        "metadata": metadata,
         "inputs": [{"name": inputs[0].name, "shape": inputs[0].shape, "type": inputs[0].type}],
         "outputs": [{"name": selected.name, "shape": selected.shape, "type": selected.type}],
     }
@@ -183,7 +240,10 @@ def main() -> None:
         )
         return
     try:
-        details = validate(Path(sys.argv[1]), json.loads(sys.argv[2]))
+        if sys.argv[3:] == ["--infer-signature"]:
+            details = validate(Path(sys.argv[1]), json.loads(sys.argv[2]), infer_signature=True)
+        else:
+            details = validate(Path(sys.argv[1]), json.loads(sys.argv[2]))
     except ImportError:
         result = {"valid": False, "error": "ONNX Runtime is required for artifact validation."}
     except ValueError as exc:

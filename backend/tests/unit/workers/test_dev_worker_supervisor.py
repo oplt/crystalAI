@@ -99,3 +99,16 @@ def test_reconcile_restores_worker_when_queue_is_queued(monkeypatch) -> None:
     supervisor.reconcile()
 
     assert "crystal-inference" in started
+
+
+def test_stop_if_idle_handles_worker_adopted_without_start_timestamp(monkeypatch) -> None:
+    # A supervisor restart adopts already-running systemd workers via
+    # _unit_active(); those profiles have no started_at/last_busy entries.
+    supervisor = DevWorkerSupervisor()
+    supervisor.running.add("ai-batch")
+    monkeypatch.setattr(supervisor, "_worker_ready", lambda _profile: True)
+    monkeypatch.setattr(supervisor, "_worker_busy", lambda _profile: True)
+    monkeypatch.setattr(supervisor, "_queue_busy", lambda _profile: False)
+
+    assert supervisor.stop_if_idle("ai-batch") is False
+    assert "ai-batch" in supervisor.running

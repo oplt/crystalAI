@@ -15,7 +15,7 @@ import redis
 from backend.core.config import settings
 from backend.core.observability.worker_health import WORKER_HEALTH_TTL_SECONDS
 from backend.modules.crystal.training.anomaly_package import training_source_dir
-from backend.modules.crystal.training.schemas import APPROVED_BASE_MODELS
+from backend.modules.crystal.training.schemas import APPROVED_BASE_MODELS, SUPERVISED_BASE_MODELS
 
 _PREFIX = "ga:worker:training:"
 _probe_cache: tuple[float, dict[str, Any]] | None = None
@@ -72,6 +72,9 @@ def _probe_trainer() -> dict[str, Any]:
                     cache / "anomalib-models-ready"
                 ).is_file():
                     models.extend(("efficientad", "patchcore"))
+            source = training_source_dir()
+            if (source / "supervised_runner.py").is_file():
+                models.extend(sorted(SUPERVISED_BASE_MODELS))
             if models:
                 result = {"base_models": models, "devices": devices}
     except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):

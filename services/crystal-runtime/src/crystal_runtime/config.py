@@ -45,6 +45,12 @@ class ModelMetadata(BaseModel):
 
     model_id: str = Field(default="default-detector", min_length=1)
     model_version: str = Field(default="demo-v1", min_length=1)
+    artifact_version_id: str | None = None
+    task: Literal["object_detection", "anomaly", "segmentation", "classification"] = (
+        "object_detection"
+    )
+    signature: dict[str, Any] | None = None
+    model_checksum: str | None = None
     input_name: str | None = Field(default=None, min_length=1)
     # ``None`` lets the ONNX adapter discover a single model input name.
     output_name: str | None = Field(default=None)

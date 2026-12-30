@@ -1,9 +1,11 @@
 import asyncio
 import hashlib
 import json
+import logging
 import re
 from datetime import UTC, datetime
 from inspect import isawaitable
+from time import perf_counter
 from typing import Any, cast
 from uuid import uuid4
 
@@ -34,7 +36,11 @@ from backend.modules.crystal.training.providers import get_training_provider
 from backend.modules.crystal.training.schemas import (
     ANOMALY_BASE_MODELS,
     AnomalyEvaluation,
+    CLASSIFICATION_BASE_MODELS,
+    ClassificationEvaluation,
     HeldOutEvaluation,
+    SEGMENTATION_BASE_MODELS,
+    SegmentationEvaluation,
     TrainingExecutionLimits,
     ValidatedTrainingConfig,
     normalize_training_config,
@@ -44,12 +50,81 @@ _MAX_ANOMALY_IMAGE_SIZE = 1024
 _ANOMALY_LEARNING_RATE = 0.001
 
 
+def _training_task(base_model: str) -> str:
+    if base_model in ANOMALY_BASE_MODELS:
+        return "anomaly"
+    if base_model in CLASSIFICATION_BASE_MODELS:
+        return "classification"
+    if base_model in SEGMENTATION_BASE_MODELS:
+        return "semantic_segmentation"
+    return "detection"
+
+
+def _inference_task(dataset_task: str) -> str:
+    return "segmentation" if dataset_task == "semantic_segmentation" else (
+        "object_detection" if dataset_task == "detection" else dataset_task
+    )
+
+
+def _validate_supervised_snapshot_choices(manifest: dict, task: str) -> None:
+    classes = sorted(manifest.get("classes", []), key=lambda item: item["id"])
+    if task == "semantic_segmentation":
+        if [item.get("name", "").strip().lower() for item in classes] != ["background", "defect"]:
+            raise HTTPException(
+                status_code=422,
+                detail="Binary segmentation requires background and defect classes.",
+            )
+        return
+    expected = set(range(len(classes)))
+    if len(expected) < 2:
+        raise HTTPException(
+            status_code=422,
+            detail="Classification training requires at least two classes.",
+        )
+    for split in ("train", "validation", "test"):
+        observed = {
+            item["annotations"][0]["class_id"]
+            for item in manifest.get("items", [])
+            if item.get("split") == split and item.get("annotations")
+        }
+        if observed != expected:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Every classification class must appear in the {split} split.",
+            )
+
+logger = logging.getLogger(__name__)
+
+
 def training_inference_metadata(
     job: Any, metadata: dict | None, *, manifest: dict | None = None
 ) -> dict:
     manifest = manifest if manifest is not None else job.dataset_snapshot_json
     size = job.config_json.get("image_size", 640)
-    if manifest.get("task_type", "detection") != "anomaly":
+    dataset_task = manifest.get("task_type", "detection")
+    if dataset_task in {"classification", "semantic_segmentation"}:
+        expected_task = _inference_task(dataset_task)
+        try:
+            parsed = parse_model_inference_metadata(metadata or {})
+            signature = parsed.get("signature") or {}
+            expected_size = [1, 3, size, size]
+            if (
+                parsed.get("task") != expected_task
+                or signature.get("input_shape") != expected_size
+                or parsed.get("class_names")
+            ):
+                raise ValueError("Supervised model signature does not match the dataset.")
+            if expected_task == "classification":
+                if signature.get("class_names") != [
+                    item["name"] for item in sorted(manifest.get("classes", []), key=lambda item: item["id"])
+                ]:
+                    raise ValueError("Classification class names do not match the dataset.")
+            elif signature.get("output_shape") != [1, 1, size, size]:
+                raise ValueError("Segmentation output shape does not match the configured image size.")
+            return parsed
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if dataset_task != "anomaly":
         return parse_model_inference_metadata(
             {
                 "task": "object_detection",
@@ -113,7 +188,7 @@ async def _complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
     job = await workspace_get(db, CrystalTrainingJob, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Training job not found.")
-    if job.provider != "external":
+    if job.provider not in {"external", "kaggle", "colab"}:
         raise HTTPException(
             status_code=409, detail="This training job does not accept external import."
         )
@@ -141,13 +216,14 @@ async def _complete_external_import(  # noqa: C901,PLR0913,PLR0912,PLR0915
             detail="Dataset checksum must be 64 hexadecimal characters.",
         )
 
-    task = "anomaly" if validated_config.base_model in ANOMALY_BASE_MODELS else "detection"
+    task = _training_task(validated_config.base_model)
     try:
-        measured = (
-            (AnomalyEvaluation if task == "anomaly" else HeldOutEvaluation)
-            .model_validate(evaluation)
-            .model_dump()
-        )
+        evaluation_schema = {
+            "anomaly": AnomalyEvaluation,
+            "classification": ClassificationEvaluation,
+            "semantic_segmentation": SegmentationEvaluation,
+        }.get(task, HeldOutEvaluation)
+        measured = evaluation_schema.model_validate(evaluation).model_dump()
     except ValueError as exc:
         raise HTTPException(
             status_code=422, detail="Held-out evaluation is invalid for this task."
@@ -321,10 +397,12 @@ async def _published_training_dataset(
         raise HTTPException(
             status_code=409, detail="Training requires a published immutable dataset version."
         )
-    if dataset_version.manifest_json.get("task_type", "detection") not in {"detection", "anomaly"}:
+    if dataset_version.manifest_json.get("task_type", "detection") not in {
+        "detection", "anomaly", "classification", "semantic_segmentation"
+    }:
         raise HTTPException(
             status_code=409,
-            detail=("Training jobs support detection and anomaly datasets."),
+            detail=("Training jobs support detection, anomaly, classification and binary semantic segmentation."),
         )
     try:
         validate_training_snapshot(dataset_version.manifest_json, dataset_version.checksum)
@@ -342,24 +420,36 @@ async def _published_training_dataset(
 
 
 def _require_provider_ready(provider: str) -> None:
+    if provider == "local":
+        # The dedicated ai-batch worker is started on demand when the job is created.
+        return
     capability = training_provider_capabilities()[provider]
     if not capability.enabled or not capability.ready:
         raise HTTPException(status_code=503, detail=capability.reason)
 
 
 async def _validate_training_choices(
-    db: AsyncSession, manifest: dict, config: dict, provider: str, model_id: str | None
+    db: AsyncSession, manifest: dict, config: dict, model_id: str | None
 ) -> None:
     task = manifest.get("task_type", "detection")
-    anomaly = config["base_model"] in ANOMALY_BASE_MODELS
-    if (task == "anomaly") != anomaly:
+    expected_task = _training_task(config["base_model"])
+    if task != expected_task:
         raise HTTPException(
             status_code=422,
             detail=(
-                "Choose an anomaly model for anomaly datasets "
-                "and a YOLO checkpoint for detection datasets."
+                "Choose a base model that matches the dataset task."
             ),
         )
+    anomaly = expected_task == "anomaly"
+    if expected_task in {"classification", "semantic_segmentation"} and (
+        config["device"] != "cpu" or config["image_size"] > 512
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Classification and binary segmentation use CPU with image sizes up to 512.",
+        )
+    if expected_task in {"classification", "semantic_segmentation"}:
+        _validate_supervised_snapshot_choices(manifest, expected_task)
     if anomaly and (
         config["device"] != "cpu"
         or config["image_size"] > _MAX_ANOMALY_IMAGE_SIZE
@@ -373,26 +463,16 @@ async def _validate_training_choices(
             ),
         )
     gates = config.get("quality_gates") or {}
-    required_metrics = (
-        {"precision", "recall", "f1", "accuracy"}
-        if anomaly
-        else {"map50", "map50_95", "precision", "recall"}
-    )
+    required_metrics = {
+        "anomaly": {"precision", "recall", "f1", "accuracy"},
+        "classification": {"accuracy", "macro_f1"},
+        "semantic_segmentation": {"precision", "recall", "f1", "iou"},
+    }.get(expected_task, {"map50", "map50_95", "precision", "recall"})
     if set(gates) - required_metrics:
         raise HTTPException(status_code=422, detail="Quality gates do not match the dataset task.")
-    if provider == "local":
-        from backend.modules.crystal.training.readiness import ready_training_workers  # noqa: PLC0415
-
-        if not any(
-            config["base_model"] in w["base_models"] and config["device"] in w["devices"]
-            for w in ready_training_workers()
-        ):
-            raise HTTPException(
-                status_code=503, detail="No ready worker has the requested base model and device."
-            )
     if model_id:
         target = await registry_repository.get_model(db, model_id)
-        expected_task = "anomaly" if anomaly else "object_detection"
+        expected_task = _inference_task(task)
         if target is None:
             raise HTTPException(status_code=404, detail="Target model not found.")
         if target.task_type != expected_task:
@@ -401,7 +481,7 @@ async def _validate_training_choices(
             )
 
 
-async def create_job(  # noqa: PLR0913
+async def create_job(  # noqa: PLR0913, C901
     db: AsyncSession,
     *,
     user_id: str,
@@ -416,7 +496,7 @@ async def create_job(  # noqa: PLR0913
     max_items: int = 10000,
 ) -> CrystalTrainingJob:
     await authorize_crystal_operator(db, user_id, editor=True)
-    if provider not in {"local", "external"}:
+    if provider not in {"local", "external", "kaggle", "colab"}:
         raise HTTPException(status_code=422, detail="Unsupported training provider.")
     _require_provider_ready(provider)
     if not idempotency_key:
@@ -445,9 +525,7 @@ async def create_job(  # noqa: PLR0913
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     dataset_version = await _published_training_dataset(db, dataset_version_id, max_items)
-    await _validate_training_choices(
-        db, dataset_version.manifest_json, normalized_config, provider, model_id
-    )
+    await _validate_training_choices(db, dataset_version.manifest_json, normalized_config, model_id)
 
     payload = {
         "dataset_version_id": dataset_version_id,
@@ -482,7 +560,7 @@ async def create_job(  # noqa: PLR0913
         provider=provider,
         status=(
             TrainingStatus.WAITING_IMPORT.value
-            if provider == "external"
+            if provider in {"external", "kaggle", "colab"}
             else TrainingStatus.QUEUED.value
         ),
         config_json=normalized_config,
@@ -508,9 +586,9 @@ async def create_job(  # noqa: PLR0913
         db.add(event)
     else:
         try:
-            external_provider = get_training_provider("external")
-            external_result = await asyncio.to_thread(
-                external_provider.execute,
+            remote_provider = get_training_provider(provider)
+            remote_result = await asyncio.to_thread(
+                remote_provider.execute,
                 job_id=entity.id,
                 dataset_version=dataset_version,
                 config=normalized_config,
@@ -519,13 +597,13 @@ async def create_job(  # noqa: PLR0913
         except Exception as exc:
             raise HTTPException(
                 status_code=503,
-                detail="Unable to generate the external training package.",
+                detail="Unable to generate the remote training package.",
             ) from exc
-        entity.metrics_json = external_result.metrics
-        entity.logs_json = external_result.logs
-        entity.portable_export_json = external_result.portable_export
-        entity.export_checksum = external_result.export_checksum
-        entity.export_storage_key = external_result.export_storage_key
+        entity.metrics_json = remote_result.metrics
+        entity.logs_json = remote_result.logs
+        entity.portable_export_json = remote_result.portable_export
+        entity.export_checksum = remote_result.export_checksum
+        entity.export_storage_key = remote_result.export_storage_key
 
     await AuditRepository(db).log(
         "crystal.training_job.created",
@@ -547,7 +625,65 @@ async def create_job(  # noqa: PLR0913
             return existing
         raise HTTPException(status_code=409, detail="Training submission conflict.") from None
     await db.refresh(entity)
+    logger.info(
+        "Training job created provider=%s status=%s",
+        provider,
+        entity.status,
+        extra={
+            "event": "training_job_created",
+            "job_id": entity.id,
+            "provider": provider,
+            "status": entity.status,
+        },
+    )
+    if provider == "local":
+        await _start_dedicated_training_worker(entity.id)
     return entity
+
+
+async def _start_dedicated_training_worker(job_id: str) -> None:
+    """Start the on-demand ai-batch worker and dispatch queued training immediately.
+
+    The dev worker supervisor spawns a dedicated worker process; the outbox
+    dispatcher publishes pending training events to its queue without waiting
+    for the beat scheduler.
+    """
+    from backend.core.db.session import SessionLocal  # noqa: PLC0415
+    from backend.workers.dev_worker_supervisor import signal_worker_start  # noqa: PLC0415
+    from backend.workers.tasks import run_crystal_training_task  # noqa: PLC0415
+
+    logger.info(
+        "Signaling dedicated training worker job_id=%s",
+        job_id,
+        extra={"event": "training_worker_start_signaled", "job_id": job_id},
+    )
+    try:
+        await signal_worker_start("ai-batch")
+    except Exception:
+        logger.warning(
+            "Unable to signal the ai-batch worker start; the queued job stays pending.",
+            extra={"event": "training_worker_start_failed", "job_id": job_id},
+        )
+    try:
+        async with SessionLocal() as dispatch_db:
+            published = await dispatch_training_outbox(
+                dispatch_db,
+                publisher=lambda **kwargs: run_crystal_training_task.apply_async(  # type: ignore[attr-defined]
+                    kwargs=kwargs,
+                    task_id=kwargs["event_id"],
+                ),
+            )
+        logger.info(
+            "Training outbox dispatched events=%d job_id=%s",
+            published,
+            job_id,
+            extra={"event": "training_outbox_dispatched", "job_id": job_id},
+        )
+    except Exception:
+        logger.warning(
+            "Unable to dispatch the training outbox; the job stays queued for the scheduler.",
+            extra={"event": "training_outbox_dispatch_failed", "job_id": job_id},
+        )
 
 
 async def cancel_job(db: AsyncSession, *, user_id: str, job_id: str) -> CrystalTrainingJob:
@@ -565,7 +701,35 @@ async def cancel_job(db: AsyncSession, *, user_id: str, job_id: str) -> CrystalT
     )
     await db.commit()
     await db.refresh(entity)
+    logger.info(
+        "Training job cancelled job_id=%s",
+        job_id,
+        extra={"event": "training_job_cancelled", "job_id": job_id},
+    )
     return entity
+
+
+async def delete_job(db: AsyncSession, *, user_id: str, job_id: str) -> None:
+    await authorize_crystal_operator(db, user_id, editor=True)
+    entity = await get_job(db, user_id=user_id, job_id=job_id)
+    if entity.status in {TrainingStatus.QUEUED.value, TrainingStatus.RUNNING.value}:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot delete a job that is queued or running. Cancel it first.",
+        )
+    await training_repository.delete_job(db, entity)
+    await AuditRepository(db).log(
+        "crystal.training_job.deleted",
+        user_id=user_id,
+        resource_type="crystal_training_job",
+        resource_id=job_id,
+    )
+    await db.commit()
+    logger.info(
+        "Training job deleted job_id=%s",
+        job_id,
+        extra={"event": "training_job_deleted", "job_id": job_id},
+    )
 
 
 async def _attempt_active(db: AsyncSession, attempt: training_repository.TrainingAttempt) -> bool:
@@ -656,9 +820,11 @@ async def _complete_local_training(
 
     test_metrics = result.metrics.get("test", {})
     evaluation_schema = (
-        AnomalyEvaluation
-        if dataset_version.manifest_json.get("task_type") == "anomaly"
-        else HeldOutEvaluation
+        {
+            "anomaly": AnomalyEvaluation,
+            "classification": ClassificationEvaluation,
+            "semantic_segmentation": SegmentationEvaluation,
+        }.get(dataset_version.manifest_json.get("task_type"), HeldOutEvaluation)
     )
     try:
         test_metrics = evaluation_schema.model_validate(test_metrics).model_dump()
@@ -714,6 +880,18 @@ async def _execute_claimed_training(
     if claimed.config_json["seed"] != claimed.seed:
         raise ValueError("Stored training seed does not match the job.")
     provider = get_training_provider(claimed.provider)
+    logger.info(
+        "Training execution started provider=%s base_model=%s device=%s",
+        claimed.provider,
+        claimed.config_json.get("base_model"),
+        claimed.config_json.get("device"),
+        extra={
+            "event": "training_execution_started",
+            "job_id": claimed.id,
+            "provider": claimed.provider,
+            "attempt": attempt.attempt_count,
+        },
+    )
     if claimed.provider == "external":
         result = await asyncio.to_thread(
             provider.execute,
@@ -787,6 +965,18 @@ async def execute_job(
     # Capture identity before any subsequent query, heartbeat, or commit can
     # refresh the ORM identity map.
     attempt = training_repository.TrainingAttempt.from_job(claimed)
+    logger.info(
+        "Training job claimed provider=%s attempt=%d",
+        claimed.provider,
+        attempt.attempt_count,
+        extra={
+            "event": "training_job_claimed",
+            "job_id": attempt.job_id,
+            "provider": claimed.provider,
+            "attempt": attempt.attempt_count,
+        },
+    )
+    started = perf_counter()
 
     dataset_version = await workspace_get(db, CrystalDatasetVersion, claimed.dataset_version_id)
     if dataset_version is None or dataset_version.status != DatasetVersionStatus.PUBLISHED.value:
@@ -812,21 +1002,63 @@ async def execute_job(
 
     try:
         await _execute_claimed_training(db, claimed, dataset_version, attempt)
-    except TimeoutError:
-        await training_repository.finalize_failure(
+    except TimeoutError as exc:
+        outcome = await training_repository.finalize_failure(
             db,
             job_id=attempt.job_id,
             lease_owner=attempt.lease_owner,
             attempt_count=attempt.attempt_count,
             error_message="Training timed out.",
         )
-    except Exception:
-        await training_repository.finalize_failure(
+        logger.warning(
+            "Training job timed out job_id=%s attempt=%d outcome=%s",
+            attempt.job_id,
+            attempt.attempt_count,
+            outcome,
+            extra={
+                "event": "training_job_failed",
+                "job_id": attempt.job_id,
+                "attempt": attempt.attempt_count,
+                "outcome": outcome,
+                "error_type": type(exc).__name__,
+                "duration_ms": round((perf_counter() - started) * 1000, 1),
+            },
+        )
+    except Exception as exc:
+        outcome = await training_repository.finalize_failure(
             db,
             job_id=attempt.job_id,
             lease_owner=attempt.lease_owner,
             attempt_count=attempt.attempt_count,
-            error_message="Training failed. See the training job logs.",
+            error_message=f"Training failed: {exc}"[:500],
+        )
+        logger.exception(
+            "Training job execution failed job_id=%s attempt=%d outcome=%s error=%s",
+            attempt.job_id,
+            attempt.attempt_count,
+            outcome,
+            exc,
+            extra={
+                "event": "training_job_failed",
+                "job_id": attempt.job_id,
+                "attempt": attempt.attempt_count,
+                "outcome": outcome,
+                "error_type": type(exc).__name__,
+                "duration_ms": round((perf_counter() - started) * 1000, 1),
+            },
+        )
+    else:
+        logger.info(
+            "Training job completed job_id=%s",
+            attempt.job_id,
+            extra={
+                "event": "training_job_completed",
+                "job_id": attempt.job_id,
+                "provider": claimed.provider,
+                "attempt": attempt.attempt_count,
+                "outcome": "success",
+                "duration_ms": round((perf_counter() - started) * 1000, 1),
+            },
         )
     return await _current_training_job(db, job_id)
 

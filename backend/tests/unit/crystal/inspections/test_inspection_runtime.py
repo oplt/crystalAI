@@ -14,6 +14,8 @@ from unittest.mock import AsyncMock
 import pytest
 from backend.modules.crystal.inspections import service as inspection_service
 from backend.modules.crystal.inspections.runtime import (
+    IPCInferenceResponse,
+    PersistentRuntimeClient,
     RuntimeContractError,
     RuntimeInferenceRequest,
     RuntimeInferenceResponse,
@@ -144,6 +146,91 @@ def test_subprocess_forwards_normalization_metadata() -> None:
     std_index = command.index("--std")
     assert command[mean_index + 1 : mean_index + 4] == ["1.0", "2.0", "3.0"]
     assert command[std_index + 1 : std_index + 4] == ["4.0", "5.0", "6.0"]
+
+
+def test_subprocess_forwards_primary_task_signature_and_checksum() -> None:
+    request = _runtime_request()
+    request.runtime.update(
+        {
+            "task": "classification",
+            "signature": {
+                "input_name": "image",
+                "output_name": "scores",
+                "input_shape": [1, 3, 224, 224],
+                "output_shape": [1, 3],
+                "num_classes": 3,
+                "class_names": ["good", "scratch", "dent"],
+            },
+        }
+    )
+    command = SubprocessRuntimeClient(command=["crystal-runtime"])._command_for(
+        request, Path("image.png"), Path("model.onnx")
+    )
+
+    assert command[command.index("--task") + 1] == "classification"
+    assert command[command.index("--model-checksum") + 1] == request.model_checksum
+    signature = json.loads(command[command.index("--signature") + 1])
+    assert signature["class_names"] == ["good", "scratch", "dent"]
+
+
+@pytest.mark.asyncio
+async def test_persistent_client_forwards_task_options_without_checksum_copy(tmp_path) -> None:
+    captured = []
+
+    async def handle(reader, writer):
+        size = int.from_bytes(await reader.readexactly(4), "big")
+        request = json.loads(await reader.readexactly(size))
+        captured.append(request)
+        response = IPCInferenceResponse(
+            request_id=request["request_id"],
+            inspection_id=request["inspection_id"],
+            model_id=request["model_id"],
+            model_version_id=request["model_version_id"],
+            model_version=request["model_version"],
+            inference_time_ms=1.0,
+            runtime_latency_ms=2.0,
+            rule_evaluation={"decision": "PASS", "results": []},
+            lineage={"checksum": request["model_checksum"]},
+            attempt_generation=request["attempt_generation"],
+            accepted=True,
+        )
+        payload = response.model_dump_json().encode()
+        writer.write(len(payload).to_bytes(4, "big") + payload)
+        await writer.drain()
+        writer.close()
+        await writer.wait_closed()
+
+    socket_path = tmp_path / "runtime.sock"
+    server = await asyncio.start_unix_server(handle, path=str(socket_path))
+    request = _runtime_request()
+    request.runtime.update(
+        {
+            "provider": "onnx",
+            "task": "classification",
+            "model_id": "logical-model",
+            "signature": {
+                "input_name": "image",
+                "output_name": "scores",
+                "input_shape": [1, 3, 224, 224],
+                "output_shape": [1, 3],
+                "num_classes": 3,
+            },
+        }
+    )
+    try:
+        await PersistentRuntimeClient(str(socket_path)).infer(
+            request,
+            image_bytes=b"image",
+            model_bytes=b"model",
+            attempt_generation=4,
+        )
+    finally:
+        server.close()
+        await server.wait_closed()
+
+    assert captured[0]["options"]["task"] == "classification"
+    assert captured[0]["options"]["signature"]["num_classes"] == 3
+    assert "model_checksum" not in captured[0]["options"]
 
 
 def test_subprocess_rejects_missing_wire_identity(monkeypatch) -> None:

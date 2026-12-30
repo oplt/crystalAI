@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { GraduationCap } from "lucide-react";
+import { toast } from "sonner";
 import { crystalApi, type CrystalModule } from "@/api/crystal";
 import { PageHeader, PageShell, Stack } from "@/components/PageLayout";
 import { Button } from "@/components/ui/button";
@@ -15,12 +16,25 @@ import { shouldPollTrainingJob } from "../components/trainingUtils";
 
 function TrainingWorkspace({ module, canWrite }: { module: CrystalModule; canWrite: boolean }) {
     const [params, setParams] = useSearchParams();
+    const queryClient = useQueryClient();
     const jobs = useQuery({
         queryKey: queryKeys.crystal.training,
         queryFn: ({ signal }) => crystalApi.listTrainingJobs(signal),
         refetchInterval: (query) =>
             query.state.status !== "error" && query.state.data?.some(shouldPollTrainingJob) ? 3000 : false,
         refetchIntervalInBackground: false,
+    });
+    const deleteMutation = useMutation({
+        mutationFn: (jobId: string) => crystalApi.deleteTrainingJob(jobId),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: queryKeys.crystal.training });
+            queryClient.invalidateQueries({ queryKey: queryKeys.crystal.modelsAll });
+            queryClient.invalidateQueries({ queryKey: queryKeys.crystal.modelAll });
+            toast.success("Training job deleted");
+        },
+        onError: (error: Error) => {
+            toast.error(error.message || "Failed to delete training job");
+        },
     });
     const selected = jobs.data?.find((job) => job.id === params.get("job"));
     return (
@@ -63,7 +77,19 @@ function TrainingWorkspace({ module, canWrite }: { module: CrystalModule; canWri
                         }
                     />
                     <TrainingCapabilities module={module} />
-                    <TrainingJobList jobs={jobs.data ?? []} onOpen={(id) => setParams({ job: id })} />
+                    <TrainingJobList
+                        jobs={jobs.data ?? []}
+                        onOpen={(id) => setParams({ job: id })}
+                        onDelete={
+                            canWrite
+                                ? (id) => {
+                                      if (confirm("Are you sure you want to delete this training job?")) {
+                                          deleteMutation.mutate(id);
+                                      }
+                                  }
+                                : undefined
+                        }
+                    />
                 </Stack>
             )}
         </ResourceBoundary>

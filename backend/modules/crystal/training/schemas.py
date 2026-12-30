@@ -18,8 +18,17 @@ DetectionBaseModel = Literal[
 ]
 AnomalyBaseModel = Literal["crystal_conv_autoencoder", "efficientad", "patchcore"]
 ANOMALY_BASE_MODELS = frozenset(get_args(AnomalyBaseModel))
-TrainingBaseModel = DetectionBaseModel | AnomalyBaseModel
-APPROVED_BASE_MODELS = frozenset(get_args(DetectionBaseModel)) | ANOMALY_BASE_MODELS
+ClassificationBaseModel = Literal["crystal_classifier"]
+SegmentationBaseModel = Literal["crystal_binary_segmenter"]
+CLASSIFICATION_BASE_MODELS = frozenset(get_args(ClassificationBaseModel))
+SEGMENTATION_BASE_MODELS = frozenset(get_args(SegmentationBaseModel))
+SUPERVISED_BASE_MODELS = CLASSIFICATION_BASE_MODELS | SEGMENTATION_BASE_MODELS
+TrainingBaseModel = DetectionBaseModel | AnomalyBaseModel | ClassificationBaseModel | SegmentationBaseModel
+APPROVED_BASE_MODELS = (
+    frozenset(get_args(DetectionBaseModel))
+    | ANOMALY_BASE_MODELS
+    | SUPERVISED_BASE_MODELS
+)
 APPROVED_DEVICES = frozenset({"cpu", "cuda:0", "cuda:1", "cuda:2", "cuda:3"})
 
 
@@ -31,9 +40,13 @@ class TrainingQualityGates(BaseModel):
     precision: float | None = Field(default=None, ge=0.0, le=1.0)
     recall: float | None = Field(default=None, ge=0.0, le=1.0)
     f1: float | None = Field(default=None, ge=0.0, le=1.0)
+    macro_f1: float | None = Field(default=None, ge=0.0, le=1.0)
+    iou: float | None = Field(default=None, ge=0.0, le=1.0)
     accuracy: float | None = Field(default=None, ge=0.0, le=1.0)
 
-    @field_validator("map50", "map50_95", "precision", "recall", "f1", "accuracy")
+    @field_validator(
+        "map50", "map50_95", "precision", "recall", "f1", "macro_f1", "iou", "accuracy"
+    )
     @classmethod
     def finite_gate(cls, value: float | None) -> float | None:
         if value is not None and not math.isfinite(value):
@@ -50,6 +63,8 @@ class TrainingQualityGates(BaseModel):
                 self.precision,
                 self.recall,
                 self.f1,
+                self.macro_f1,
+                self.iou,
                 self.accuracy,
             )
         ):
@@ -116,11 +131,26 @@ class AnomalyEvaluation(BaseModel):
     accuracy: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
 
 
+class ClassificationEvaluation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    accuracy: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
+    macro_f1: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
+    sample_count: int = Field(gt=0, strict=True)
+
+
+class SegmentationEvaluation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    precision: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
+    recall: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
+    f1: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
+    iou: float = Field(ge=0, le=1, strict=True, allow_inf_nan=False)
+
+
 class ExternalTrainingImport(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     dataset_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
-    evaluation: HeldOutEvaluation | AnomalyEvaluation
+    evaluation: HeldOutEvaluation | AnomalyEvaluation | ClassificationEvaluation | SegmentationEvaluation
     model_name: str | None = Field(default=None, min_length=1, max_length=128)
     model_id: str | None = Field(default=None, min_length=1, max_length=36)
     version: str | None = Field(default=None, min_length=1, max_length=64)
@@ -130,7 +160,7 @@ class TrainingJobCreate(BaseModel):
     dataset_version_id: str = Field(min_length=1, max_length=36)
     model_id: str | None = Field(default=None, min_length=1, max_length=36)
     name: str = Field(min_length=1, max_length=128)
-    provider: str = Field(default="local", pattern="^(local|external)$")
+    provider: str = Field(default="local", pattern="^(local|external|kaggle|colab)$")
     epochs: int = Field(default=50, ge=1, le=1000)
     batch_size: int = Field(default=16, ge=1, le=1024)
     image_size: int = Field(default=640, ge=32, le=4096)

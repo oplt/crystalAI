@@ -63,6 +63,15 @@ async def get_dataset(
     )
 
 
+@router.delete("/datasets/{dataset_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_dataset(
+    dataset_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+) -> None:
+    await service.delete_dataset(db, user_id=current_user.id, dataset_id=dataset_id)
+
+
 @router.get("/datasets/{dataset_id}/classes", response_model=list[DatasetClassResponse])
 async def list_classes(
     dataset_id: str,
@@ -219,7 +228,9 @@ async def publish_version(
 )
 async def import_native_dataset(  # noqa: PLR0913, PLR0917
     dataset_id: str,
-    source_format: Literal["mvtec", "visa", "mot", "coco", "yolo"] = Form(...),
+    source_format: Literal[
+        "mvtec", "visa", "mot", "coco", "yolo", "classification", "segmentation"
+    ] = Form(...),
     version: str = Form(..., min_length=1, max_length=64),
     license_metadata: str = Form(default="{}", max_length=16384),
     file: UploadFile = File(...),

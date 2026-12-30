@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import asyncio
-import contextlib
-import json
 import logging
 from collections.abc import Iterable
 from typing import Any
@@ -11,37 +8,43 @@ from backend.core.cache import (
     SETTINGS_CONFIG_ENTRIES_CACHE_KEY,
     get_local_cached_json,
     invalidate_settings_config_cache,
+    invalidate_settings_database_cache,
     set_local_cached_json,
 )
-from backend.core.config import ENV_FILE, Settings, settings
+from backend.core.config import Settings, settings
 from backend.modules.admin.settings.config_metadata import (
     CONFIG_EDITOR_KEYS,
     CONFIG_FIELD_METADATA,
-    CONFIG_NOTICE,
     DEPRECATED_CONFIG_KEY_REPLACEMENTS,
     REDACTED_SECRET,
     SENSITIVE_KEY_MARKERS,
     TYPE_LABELS,
 )
-from backend.modules.admin.settings.env_file_store import EnvFileStore
+from backend.modules.admin.settings.repository import SettingsRepository
 from backend.modules.admin.settings.schemas import (
     ConfigEntryResponse,
     ConfigEntryUpdate,
     ConfigSettingsResponse,
 )
 from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
 
 
 class SettingsConfigService:
+    """Database-backed editor for application-facing configuration keys.
+
+    Values are stored in the app_settings table and override environment
+    variables when the application starts.
+    """
+
     @classmethod
-    async def list_config_entries(cls) -> ConfigSettingsResponse:
+    async def list_config_entries(cls, db: AsyncSession) -> ConfigSettingsResponse:
         cached = get_local_cached_json(SETTINGS_CONFIG_ENTRIES_CACHE_KEY)
         if cached is not None:
             return ConfigSettingsResponse.model_validate(cached)
-
-        response = await asyncio.to_thread(cls._build_config_entries)
+        response = await cls._build_config_entries(db)
         set_local_cached_json(
             SETTINGS_CONFIG_ENTRIES_CACHE_KEY,
             response.model_dump(mode="json"),
@@ -50,36 +53,75 @@ class SettingsConfigService:
         return response
 
     @classmethod
-    def _build_config_entries(cls) -> ConfigSettingsResponse:
+    async def _build_config_entries(cls, db: AsyncSession) -> ConfigSettingsResponse:
+        persisted = await cls._persisted_values(db)
         items: list[ConfigEntryResponse] = []
-        known_fields = Settings.model_fields
-        persisted: dict[str, str] = {}
-        if ENV_FILE.exists():
-            for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
-                parsed = cls._parse_env_line(line)
-                if parsed and parsed[0] in CONFIG_EDITOR_KEYS:
-                    persisted[parsed[0]] = parsed[1]
         for key in CONFIG_EDITOR_KEYS:
-            if key not in known_fields:
+            if key not in Settings.model_fields:
                 continue
+            is_secret = cls._is_secret_key(key)
             value = persisted.get(key, cls._serialize_value(getattr(settings, key)))
-
             items.append(
                 ConfigEntryResponse(
                     key=key,
-                    value=REDACTED_SECRET if cls._is_secret_key(key) and value else value,
+                    value=REDACTED_SECRET if is_secret and value else value,
                     value_type=cls._get_value_type(key),
                     description=CONFIG_FIELD_METADATA[key]["description"],
                     requires_restart=CONFIG_FIELD_METADATA[key]["requires_restart"],
                     is_custom=False,
-                    is_secret=cls._is_secret_key(key),
+                    is_secret=is_secret,
                 )
             )
+        return ConfigSettingsResponse(items=items)
 
-        return ConfigSettingsResponse(items=items, notice=CONFIG_NOTICE)
+    @staticmethod
+    async def _persisted_values(db: AsyncSession) -> dict[str, str]:
+        rows = await SettingsRepository(db).list_all()
+        return {row.key: row.value for row in rows}
 
     @classmethod
-    def _collect_config_updates(cls, updates: Iterable[ConfigEntryUpdate]) -> dict[str, str]:
+    async def update_config_entries(
+        cls, db: AsyncSession, updates: Iterable[ConfigEntryUpdate]
+    ) -> ConfigSettingsResponse:
+        if settings.is_production:
+            raise HTTPException(status_code=403, detail="Configuration editing is disabled")
+        raw_updates = cls._collect_config_updates(list(updates))
+        repo = SettingsRepository(db)
+        persisted = await cls._persisted_values(db)
+        merged = settings.model_dump()
+        merged.update({key: value for key, value in persisted.items() if key in merged})
+        for key, raw_value in raw_updates.items():
+            value = raw_value
+            if cls._is_secret_key(key) and value == REDACTED_SECRET:
+                value = persisted.get(key, cls._serialize_value(getattr(settings, key, "")))
+            merged[key] = value
+        try:
+            validated = Settings.model_validate(merged)
+        except Exception as exc:
+            fields = sorted(
+                {str(error["loc"][-1]) for error in getattr(exc, "errors", lambda: [])()}
+            )
+            raise HTTPException(
+                status_code=422,
+                detail={"message": "Invalid configuration value", "fields": fields},
+            ) from None
+        for key in raw_updates:
+            serialized = cls._serialize_value(getattr(validated, key))
+            description = CONFIG_FIELD_METADATA[key]["description"]
+            existing = await repo.get_by_key(key)
+            if existing is None:
+                await repo.create(key=key, value=serialized, description=description)
+            else:
+                existing.value = serialized
+                existing.description = description
+        await db.flush()
+        invalidate_settings_config_cache()
+        await invalidate_settings_database_cache()
+        logger.info("Database config updated keys=%s", sorted(raw_updates))
+        return await cls._build_config_entries(db)
+
+    @classmethod
+    def _collect_config_updates(cls, updates: list[ConfigEntryUpdate]) -> dict[str, str]:
         seen_keys: set[str] = set()
         raw_updates: dict[str, str] = {}
 
@@ -101,52 +143,6 @@ class SettingsConfigService:
             raw_updates[key] = item.value
         return raw_updates
 
-    @classmethod
-    def _update_config_entries_sync(
-        cls, updates: Iterable[ConfigEntryUpdate]
-    ) -> ConfigSettingsResponse:
-        if settings.is_production:
-            raise HTTPException(status_code=403, detail="Configuration editing is disabled")
-        raw_updates = cls._collect_config_updates(updates)
-
-        def validate_and_normalize(current: dict[str, str]) -> dict[str, str]:
-            merged = settings.model_dump()
-            merged.update({key: value for key, value in current.items() if key in merged})
-            for key, raw_value in raw_updates.items():
-                value = raw_value
-                if cls._is_secret_key(key) and value == REDACTED_SECRET:
-                    value = current.get(key, cls._serialize_value(getattr(settings, key, "")))
-                merged[key] = value
-            try:
-                validated = Settings.model_validate(merged)
-            except Exception as exc:
-                fields = sorted(
-                    {str(error["loc"][-1]) for error in getattr(exc, "errors", lambda: [])()}
-                )
-                raise HTTPException(
-                    status_code=422,
-                    detail={"message": "Invalid configuration value", "fields": fields},
-                ) from None
-            return {
-                key: json.dumps(cls._serialize_value(getattr(validated, key)))
-                for key in raw_updates
-            }
-
-        EnvFileStore(ENV_FILE).update_from_current(
-            validate_and_normalize,
-            parse_line=cls._parse_env_line,
-        )
-
-        invalidate_settings_config_cache()
-        logger.info("Environment config updated keys=%s", sorted(raw_updates))
-        return cls._build_config_entries()
-
-    @classmethod
-    async def update_config_entries(
-        cls, updates: Iterable[ConfigEntryUpdate]
-    ) -> ConfigSettingsResponse:
-        return await asyncio.to_thread(cls._update_config_entries_sync, list(updates))
-
     @staticmethod
     def _get_value_type(key: str) -> str:
         field = Settings.model_fields.get(key)
@@ -164,19 +160,3 @@ class SettingsConfigService:
     def _is_secret_key(key: str) -> bool:
         normalized = key.upper()
         return any(marker in normalized for marker in SENSITIVE_KEY_MARKERS)
-
-    @staticmethod
-    def _parse_env_line(line: str) -> tuple[str, str] | None:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in line:
-            return None
-
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip()
-        if value.startswith('"'):
-            with contextlib.suppress(json.JSONDecodeError):
-                value = json.loads(value)
-        if not key:
-            return None
-        return key, value

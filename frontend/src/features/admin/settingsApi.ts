@@ -12,7 +12,6 @@ export type ConfigEntry = {
 
 export type ConfigSettingsResponse = {
     items: ConfigEntry[];
-    notice: string;
 };
 
 export type ConfigSettingsUpdateRequest = {

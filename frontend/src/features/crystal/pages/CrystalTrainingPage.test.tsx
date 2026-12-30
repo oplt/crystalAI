@@ -128,7 +128,7 @@ it("creates an anomaly package from a named published version with compatible mo
     await userEvent.click(await screen.findByRole("button", { name: "New training job" }));
     const dialog = screen.getByRole("dialog", { name: "New training job" });
     expect(await within(dialog).findByRole("option", { name: "bottle-v1" })).toBeInTheDocument();
-    const provider = within(dialog).getByLabelText("Provider");
+    const provider = within(dialog).getByLabelText("Execution provider");
     expect(within(provider).queryByRole("option", { name: "Choose…" })).not.toBeInTheDocument();
     expect(provider).toHaveValue("external");
     const base = within(dialog).getByLabelText("Base model");
@@ -233,7 +233,7 @@ it("keeps local training available for a ready worker with compatible checkpoint
     mount();
     await userEvent.click(await screen.findByRole("button", { name: "New training job" }));
     await screen.findByRole("option", { name: "bottle-v1" });
-    await userEvent.selectOptions(screen.getByLabelText("Provider"), "local");
+    await userEvent.selectOptions(screen.getByLabelText("Execution provider"), "local");
     expect(screen.getByLabelText("Base model")).toHaveValue("yolo26n.pt");
     expect(screen.getByLabelText("Image size")).toHaveValue(640);
     await userEvent.type(screen.getByLabelText("Job name"), "Bottle detector");
@@ -261,7 +261,7 @@ it("reuses the automatic request key when retrying a failed submission", async (
     expect(create.mock.calls[1][0].idempotency_key).toBe(create.mock.calls[0][0].idempotency_key);
 });
 
-it("shows a disabled provider field when no provider is ready", async () => {
+it("shows all execution providers even when none report ready", async () => {
     vi.mocked(crystalApi.overview).mockResolvedValue({
         role: "editor",
         modules: [
@@ -270,17 +270,18 @@ it("shows a disabled provider field when no provider is ready", async () => {
                 available: true,
                 providers: {
                     external: { ...providers.external, enabled: false, ready: false },
-                    local: providers.local,
+                    local: { ...providers.local, enabled: false, ready: false },
                 },
             },
         ],
     });
     mount();
     await userEvent.click(await screen.findByRole("button", { name: "New training job" }));
-    const field = screen.getByLabelText("Provider");
-    expect(field).toBeDisabled();
-    expect(within(field).getByRole("option", { name: "No providers available" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Create training package" })).toBeDisabled();
+    const field = screen.getByLabelText("Execution provider");
+    expect(field).toBeEnabled();
+    for (const name of ["Local training", "External training", "Kaggle (remote GPU)", "Google Colab (remote GPU)"]) {
+        expect(within(field).getByRole("option", { name })).toBeInTheDocument();
+    }
 });
 
 it("shows a disabled base model field when no compatible model is available", async () => {

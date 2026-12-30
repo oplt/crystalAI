@@ -439,24 +439,37 @@ def test_zero_box_metric_survives_and_top_level_metrics_are_ignored():
 
 
 @pytest.mark.asyncio
-async def test_local_submission_rejected_before_dataset_access(monkeypatch):
+async def test_local_submission_starts_dedicated_worker(monkeypatch):
     monkeypatch.setattr(training_service, "authorize_crystal_operator", AsyncMock())
-    dataset = AsyncMock()
-    monkeypatch.setattr(training_service, "_published_training_dataset", dataset)
-    with pytest.raises(HTTPException) as error:
-        await training_service.create_job(
-            Mock(),
-            user_id="user",
-            dataset_version_id="dataset",
-            model_id=None,
-            name="local",
-            provider="local",
-            config={},
-            idempotency_key="request",
-        )
-    assert error.value.status_code == 503
-    assert "worker health" in error.value.detail
-    dataset.assert_not_awaited()
+    monkeypatch.setattr(
+        training_service,
+        "_published_training_dataset",
+        AsyncMock(return_value=SimpleNamespace(checksum="snapshot", manifest_json={})),
+    )
+    start_worker = AsyncMock()
+    monkeypatch.setattr(training_service, "_start_dedicated_training_worker", start_worker)
+    monkeypatch.setattr(
+        training_service, "AuditRepository", lambda _db: SimpleNamespace(log=AsyncMock())
+    )
+    db = Mock(
+        scalar=AsyncMock(return_value=None),
+        add=Mock(),
+        flush=AsyncMock(),
+        commit=AsyncMock(),
+        refresh=AsyncMock(),
+    )
+    job = await training_service.create_job(
+        db,
+        user_id="user",
+        dataset_version_id="dataset",
+        model_id=None,
+        name="local",
+        provider="local",
+        config={},
+        idempotency_key="request",
+    )
+    assert job.status == "queued"
+    start_worker.assert_awaited_once()
 
 
 def test_external_capability_does_not_depend_on_local_readiness():

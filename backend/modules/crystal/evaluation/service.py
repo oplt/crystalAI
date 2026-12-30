@@ -14,6 +14,7 @@ from backend.core.config import settings
 from backend.modules.crystal.datasets.models import CrystalDatasetVersion
 from backend.modules.crystal.evaluation.metrics import (
     compute_anomaly_metrics,
+    compute_classification_metrics,
     compute_detection_metrics,
     compute_operational_rates,
     compute_segmentation_metrics,
@@ -45,6 +46,7 @@ def run_evaluation(
 ) -> EvaluationReport:
     """Execute deterministic per-task evaluation linked to artifact and dataset checksums."""
     detection = None
+    classification = None
     anomaly = None
     segmentation = None
     tracking = None
@@ -54,6 +56,11 @@ def run_evaluation(
             gt_boxes=inputs.get("gt_boxes", []),
             pred_boxes=inputs.get("pred_boxes", []),
             iou_threshold=float(inputs.get("iou_threshold", 0.5)),
+        )
+    elif link.task_type == "classification":
+        classification = compute_classification_metrics(
+            gt_labels=inputs.get("gt_labels", []),
+            pred_labels=inputs.get("pred_labels", []),
         )
     elif link.task_type == "anomaly":
         anomaly = compute_anomaly_metrics(
@@ -92,6 +99,8 @@ def run_evaluation(
         "tracking": tracking.model_dump(mode="json") if tracking else None,
         "operational": operational.model_dump(mode="json"),
     }
+    if classification is not None:
+        body["classification"] = classification.model_dump(mode="json")
     report_checksum = _hash_report_payload(body)
     return EvaluationReport(
         **body,
@@ -163,6 +172,12 @@ def evaluate_promotion_policy(
         "detection.recall",
         report.detection.recall if report.detection else None,
         minimum=policy.min_detection_recall,
+    )
+    _check_threshold(
+        reasons,
+        "classification.accuracy",
+        report.classification.accuracy if report.classification else None,
+        minimum=policy.min_classification_accuracy,
     )
     _check_threshold(
         reasons,

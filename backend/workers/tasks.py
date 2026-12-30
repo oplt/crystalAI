@@ -1,6 +1,10 @@
 """Celery tasks for the retained Crystal operational module."""
 
+import logging
+
 from backend.workers.celery_app import celery_app
+
+logger = logging.getLogger(__name__)
 
 
 @celery_app.task(name="backend.workers.tasks.run_inspection_task")
@@ -18,6 +22,13 @@ def run_crystal_training_task(
     from backend.core.db.session import SessionLocal  # noqa: PLC0415
     from backend.modules.crystal.training import service  # noqa: PLC0415
     from backend.workers.async_dispatch import run_async_in_sync_context  # noqa: PLC0415
+
+    logger.info(
+        "Training task received job_id=%s attempt=%s",
+        job_id,
+        attempt,
+        extra={"event": "training_task_received", "job_id": job_id, "attempt": attempt},
+    )
 
     async def execute() -> None:
         async with SessionLocal() as db:
@@ -93,7 +104,7 @@ def dispatch_crystal_training_outbox_task(*, limit: int = 100) -> int:
 
     async def dispatch() -> int:
         async with SessionLocal() as db:
-            return await service.dispatch_training_outbox(
+            published = await service.dispatch_training_outbox(
                 db,
                 publisher=lambda **kwargs: run_crystal_training_task.apply_async(  # type: ignore[attr-defined]
                     kwargs=kwargs,
@@ -101,5 +112,12 @@ def dispatch_crystal_training_outbox_task(*, limit: int = 100) -> int:
                 ),
                 limit=limit,
             )
+        if published:
+            logger.info(
+                "Training outbox dispatched events=%d",
+                published,
+                extra={"event": "training_outbox_dispatched"},
+            )
+        return published
 
     return run_async_in_sync_context(dispatch())

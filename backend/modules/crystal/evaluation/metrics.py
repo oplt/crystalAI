@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 from backend.modules.crystal.evaluation.schemas import (
     AnomalyMetrics,
+    ClassificationMetrics,
     DetectionMetrics,
     OperationalErrorRates,
     SegmentationMetrics,
@@ -82,6 +83,28 @@ def compute_detection_metrics(
         tp=tp,
         fp=fp,
         fn=fn,
+    )
+
+
+def compute_classification_metrics(
+    *, gt_labels: Sequence[int], pred_labels: Sequence[int]
+) -> ClassificationMetrics:
+    if not gt_labels or len(gt_labels) != len(pred_labels):
+        raise ValueError("Classification labels must be non-empty with matching lengths.")
+    if any(type(label) is not int or label < 0 for label in (*gt_labels, *pred_labels)):
+        raise ValueError("Classification labels must be non-negative integer class IDs.")
+    classes = set(gt_labels) | set(pred_labels)
+    pairs = list(zip(gt_labels, pred_labels, strict=True))
+    f1_scores = []
+    for label in classes:
+        tp = sum(gt == label and pred == label for gt, pred in pairs)
+        fp = sum(gt != label and pred == label for gt, pred in pairs)
+        fn = sum(gt == label and pred != label for gt, pred in pairs)
+        f1_scores.append(2 * tp / (2 * tp + fp + fn))
+    return ClassificationMetrics(
+        accuracy=sum(gt == pred for gt, pred in pairs) / len(pairs),
+        macro_f1=sum(f1_scores) / len(classes),
+        sample_count=len(pairs),
     )
 
 

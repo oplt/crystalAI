@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 DatasetTaskType = Literal[
     "detection",
+    "classification",
     "anomaly",
     "semantic_segmentation",
     "instance_segmentation",
@@ -16,6 +17,7 @@ DatasetTaskType = Literal[
 
 AnnotationFormat = Literal[
     "yolo",
+    "class_label",
     "anomaly_mask",
     "segmentation_mask",
     "instance_polygon",
@@ -24,6 +26,7 @@ AnnotationFormat = Literal[
 
 ANNOTATION_FORMAT_BY_TASK: dict[str, str] = {
     "detection": "yolo",
+    "classification": "class_label",
     "anomaly": "anomaly_mask",
     "semantic_segmentation": "segmentation_mask",
     "instance_segmentation": "instance_polygon",

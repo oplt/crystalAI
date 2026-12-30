@@ -64,6 +64,33 @@ class SequentialPipeline:
         frame = source.acquire()
         acquisition_ms = (time.perf_counter() - stage_started) * 1000.0
 
+        task_predict = getattr(self._provider, "predict_image", None)
+        if callable(task_predict):
+            stage_started = time.perf_counter()
+            detections, rule_detections, inference_ms, task_runtime = task_predict(frame.image)
+            total_ms = (time.perf_counter() - total_started) * 1000.0
+            latency = LatencyMetrics(
+                acquisition_ms=round(acquisition_ms, 3),
+                inference_ms=round(inference_ms, 3),
+                postprocessing_ms=round(
+                    max(0.0, (time.perf_counter() - stage_started) * 1000 - inference_ms), 3
+                ),
+                total_ms=round(total_ms, 3),
+            )
+            return PipelineResult(
+                source=frame.source,
+                provider=getattr(self._provider, "name", "advanced"),
+                model_id=self._config.model_metadata.model_id,
+                model_version=self._config.model_metadata.model_version,
+                image_width=frame.width,
+                image_height=frame.height,
+                inference_time_ms=round(inference_ms, 3),
+                runtime=task_runtime,
+                detections=detections,
+                rule_detections=rule_detections if include_rule_candidates else [],
+                latency=latency,
+            )
+
         stage_started = time.perf_counter()
         preprocessed = preprocess_image(frame, self._config.model_metadata)
         preprocessing_ms = (time.perf_counter() - stage_started) * 1000.0

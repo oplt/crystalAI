@@ -177,9 +177,11 @@ export interface CrystalTrainingJobImportInput {
     jobId: string;
     file: File;
     datasetChecksum: string;
-    evaluation: { precision: number; recall: number } & (
-        { map50: number; map50_95: number } | { f1: number; accuracy: number }
-    );
+    evaluation:
+        | ({ precision: number; recall: number } & { map50: number; map50_95: number })
+        | { precision: number; recall: number; f1: number; accuracy: number }
+        | { accuracy: number; macro_f1: number; sample_count: number }
+        | { precision: number; recall: number; f1: number; iou: number };
     metadata?: object;
     modelName?: string;
     version?: string;
@@ -257,6 +259,8 @@ export const crystalApi = {
         apiFetch<CrystalDataset[]>(`/crystal/datasets`, { signal, cache: "no-store" }),
     createDataset: (payload: import("@/lib/generated/types").DatasetCreate) =>
         apiFetch<CrystalDataset>("/crystal/datasets", { method: "POST", body: JSON.stringify(payload) }),
+    deleteDataset: (datasetId: string) =>
+        apiFetch<void>(`/crystal/datasets/${encodeURIComponent(datasetId)}`, { method: "DELETE" }),
     listDatasetClasses: (datasetId: string, signal?: AbortSignal) =>
         apiFetch<CrystalDatasetClass[]>(`/crystal/datasets/${encodeURIComponent(datasetId)}/classes`, {
             signal,
@@ -291,7 +295,7 @@ export const crystalApi = {
         datasetId: string,
         input: {
             file: File;
-            source_format: "mvtec" | "visa" | "mot" | "coco" | "yolo";
+            source_format: "mvtec" | "visa" | "mot" | "coco" | "yolo" | "classification" | "segmentation";
             version: string;
             license_metadata: string;
         },
@@ -326,6 +330,8 @@ export const crystalApi = {
         }),
     downloadTrainingPackage: (jobId: string) =>
         apiFetchBlob(`/crystal/training/jobs/${encodeURIComponent(jobId)}/package`),
+    downloadTrainingNotebook: (jobId: string) =>
+        apiFetchBlob(`/crystal/training/jobs/${encodeURIComponent(jobId)}/notebook`),
     exportTrainingJob: (jobId: string, signal?: AbortSignal) =>
         apiFetch<CrystalTrainingJobExport>(`/crystal/training/jobs/${encodeURIComponent(jobId)}/export`, {
             signal,
@@ -346,6 +352,8 @@ export const crystalApi = {
     },
     cancelTrainingJob: (jobId: string) =>
         apiFetch<CrystalTrainingJob>(`/crystal/training/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" }),
+    deleteTrainingJob: (jobId: string) =>
+        apiFetch<void>(`/crystal/training/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" }),
     listCalibrations: (signal?: AbortSignal) =>
         apiFetch<CrystalCalibration[]>("/crystal/calibrations?limit=100", { signal, cache: "no-store" }),
     createCalibration: (payload: import("@/lib/generated/types").CalibrationCreate) =>

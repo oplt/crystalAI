@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from crystal_runtime.acquisition import LocalImageSource
+from crystal_runtime.cli import _build_metadata, build_parser
 from crystal_runtime.cli import main as cli_main
 from crystal_runtime.config import RuntimeConfig
 from crystal_runtime.exceptions import ImageAcquisitionError
@@ -52,3 +53,38 @@ def test_cli_runs_on_synthetic_image(tmp_path: Path, capsys: pytest.CaptureFixtu
     payload = json.loads(captured.out)
     assert payload["provider"] == "mock"
     assert len(payload["detections"]) == 2
+
+
+def test_cli_preserves_primary_task_signature_and_artifact_identity() -> None:
+    signature = {
+        "input_name": "image",
+        "output_name": "scores",
+        "input_shape": [1, 3, 224, 224],
+        "output_shape": [1, 3],
+        "num_classes": 3,
+        "class_names": ["good", "scratch", "dent"],
+        "output_kind": "probabilities",
+    }
+    args = build_parser().parse_args(
+        [
+            "--image",
+            "image.png",
+            "--provider",
+            "onnx",
+            "--task",
+            "classification",
+            "--signature",
+            json.dumps(signature),
+            "--model-checksum",
+            "a" * 64,
+            "--model-version-id",
+            "version-1",
+        ]
+    )
+
+    metadata = _build_metadata(args)
+
+    assert metadata.task == "classification"
+    assert metadata.signature == signature
+    assert metadata.model_checksum == "a" * 64
+    assert metadata.artifact_version_id == "version-1"

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 TaskType = Literal[
     "detection",
+    "classification",
     "anomaly",
     "semantic_segmentation",
     "instance_segmentation",
@@ -45,6 +46,14 @@ class DetectionMetrics(BaseModel):
     tp: int = Field(ge=0)
     fp: int = Field(ge=0)
     fn: int = Field(ge=0)
+
+
+class ClassificationMetrics(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    accuracy: float = Field(ge=0.0, le=1.0)
+    macro_f1: float = Field(ge=0.0, le=1.0)
+    sample_count: int = Field(gt=0)
 
 
 class AnomalyMetrics(BaseModel):
@@ -98,6 +107,7 @@ class EvaluationReport(BaseModel):
     evidence_kind: Literal["software_test_fixture", "held_out_evaluation"] = "held_out_evaluation"
     manufacturing_accuracy_proof: Literal[False] = False
     detection: DetectionMetrics | None = None
+    classification: ClassificationMetrics | None = None
     anomaly: AnomalyMetrics | None = None
     segmentation: SegmentationMetrics | None = None
     tracking: TrackingMetrics | None = None
@@ -114,6 +124,7 @@ class PromotionPolicy(BaseModel):
     expected_dataset_checksum: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     min_detection_ap50: float | None = Field(default=None, ge=0.0, le=1.0)
     min_detection_recall: float | None = Field(default=None, ge=0.0, le=1.0)
+    min_classification_accuracy: float | None = Field(default=None, ge=0.0, le=1.0)
     min_anomaly_image_auroc: float | None = Field(default=None, ge=0.0, le=1.0)
     min_anomaly_pixel_dice: float | None = Field(default=None, ge=0.0, le=1.0)
     min_segmentation_iou: float | None = Field(default=None, ge=0.0, le=1.0)

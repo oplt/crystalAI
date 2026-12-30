@@ -44,14 +44,16 @@ def anomaly_package(
         "scripts/train_external_anomaly.py": (
             source / "scripts/train_external_anomaly.py"
         ).read_bytes(),
+        "pyproject.toml": (source / "pyproject.toml").read_bytes(),
+        "uv.lock": (source / "uv.lock").read_bytes(),
         "exporters/__init__.py": (source / "exporters/__init__.py").read_bytes(),
         "exporters/anomaly.py": (source / "exporters/anomaly.py").read_bytes(),
         "exporters/anomalib_adapter.py": (source / "exporters/anomalib_adapter.py").read_bytes(),
         "exporters/calibration.py": (source / "exporters/calibration.py").read_bytes(),
         "README.txt": (
-            b"Use the locked crystal-training environment.\n"
-            b"python train_anomaly.py --verify-only\n"
-            b"python train_anomaly.py --output /output\n"
+            b"Install uv, then run: uv sync --frozen --project .\n"
+            b"Verify: uv run --project . python train_anomaly.py --verify-only\n"
+            b"Train: uv run --project . python train_anomaly.py --output /output\n"
             b"Import score.onnx, evaluation.json and metadata.json into this training job.\n"
             b"Only normal training/validation images are used for fitting/calibration.\n"
             b"Test data is used exclusively for final evaluation.\n"

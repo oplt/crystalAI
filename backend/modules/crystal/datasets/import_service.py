@@ -27,12 +27,13 @@ from backend.modules.crystal.datasets.importers.detection_native import (
     import_coco_dataset,
     import_yolo_dataset,
 )
+from backend.modules.crystal.datasets.importers.supervised import import_supervised_dataset
 from backend.modules.crystal.datasets.importers.visa import import_visa_dataset
 from backend.modules.crystal.datasets.models import CrystalDatasetVersion, DatasetVersionStatus
 from backend.modules.crystal.permissions import authorize_crystal_operator
 from backend.modules.crystal.training.dataset_validation import validate_training_snapshot
 
-NativeFormat = Literal["mvtec", "visa", "mot", "coco", "yolo"]
+NativeFormat = Literal["mvtec", "visa", "mot", "coco", "yolo", "classification", "segmentation"]
 
 
 def parse_archive(content: bytes, root: Path, source_format: NativeFormat, license_metadata: dict):
@@ -54,6 +55,10 @@ def parse_archive(content: bytes, root: Path, source_format: NativeFormat, licen
         return import_coco_dataset(root, license_metadata=license_metadata)
     if source_format == "yolo":
         return import_yolo_dataset(root, license_metadata=license_metadata)
+    if source_format in {"classification", "segmentation"}:
+        return import_supervised_dataset(
+            root, segmentation=source_format == "segmentation", license_metadata=license_metadata
+        )
     raise ValueError("Unsupported native import format.")
 
 

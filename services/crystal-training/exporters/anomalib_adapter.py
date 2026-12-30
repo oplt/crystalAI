@@ -35,6 +35,10 @@ class ScoreModel(nn.Module):
         self.register_buffer(
             "std", torch.tensor([0.229, 0.224, 0.225]).reshape(1, 3, 1, 1)
         )
+        # The legacy ONNX exporter calls train() on the top-level module when it
+        # is in training mode, which recurses into submodules and would flip
+        # self.model back to training mode. Keep the whole tree in eval mode.
+        self.eval()
 
     def raw(self, image: torch.Tensor) -> torch.Tensor:
         if self.family == "patchcore":
@@ -112,6 +116,9 @@ def _fit(
         default_root_dir=str(output / "anomalib-runs"),
         logger=False,
         enable_checkpointing=False,
+        # anomalib 2.9 adds a ModelCheckpoint callback unless barebones is set;
+        # lightning >= 2.6 rejects enable_checkpointing=False with that callback.
+        barebones=True,
     )
     engine.fit(model=module, datamodule=data)
     return module.model.eval()

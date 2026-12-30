@@ -30,9 +30,6 @@ export function ConfigSettingsSection({ configData, model }: Props) {
             }
         >
             <Stack gap="md">
-                <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
-                    {configData.notice}
-                </div>
                 {model.configMutation.isSuccess && (
                     <div role="alert" className="rounded-lg border border-border p-3 text-sm/5">
                         Config saved. Restart the backend if a startup-bound value changed.

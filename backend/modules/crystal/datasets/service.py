@@ -24,14 +24,62 @@ from backend.modules.crystal.repository import workspace_get, workspace_select
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
 
 
-async def _put(storage_key: str, content: bytes, content_type: str) -> None:
-    if (
-        not storage_key
-        or storage_key.startswith("/")
-        or "\\" in storage_key
-        or "\x00" in storage_key
-        or any(part in {"", ".", ".."} for part in storage_key.split("/"))
+def _is_valid_storage_key(storage_key: str) -> bool:
+    return (
+        bool(storage_key)
+        and not storage_key.startswith("/")
+        and "\\" not in storage_key
+        and "\x00" not in storage_key
+        and all(part not in {"", ".", ".."} for part in storage_key.split("/"))
+    )
+
+
+def _collect_storage_key(keys: set[str], storage_key: object, dataset_id: str) -> None:
+    if not isinstance(storage_key, str) or not _is_valid_storage_key(storage_key):
+        return
+    if storage_key.startswith(f"crystal/datasets/{dataset_id}/") or storage_key.startswith(
+        "crystal/datasets/imports/"
     ):
+        keys.add(storage_key)
+
+
+def _collect_annotation_keys(keys: set[str], annotations: object, dataset_id: str) -> None:
+    if not isinstance(annotations, list):
+        return
+    for annotation in annotations:
+        if not isinstance(annotation, dict):
+            continue
+        mask = annotation.get("mask")
+        if isinstance(mask, dict):
+            _collect_storage_key(keys, mask.get("storage_key"), dataset_id)
+
+
+def _dataset_storage_keys(
+    dataset_id: str,
+    items: list[CrystalDatasetItem],
+    versions: list[CrystalDatasetVersion],
+) -> set[str]:
+    keys: set[str] = set()
+    for item in items:
+        _collect_storage_key(keys, item.storage_key, dataset_id)
+        _collect_annotation_keys(keys, item.annotations_json, dataset_id)
+    for version in versions:
+        manifest = version.manifest_json
+        if not isinstance(manifest, dict):
+            continue
+        entries = manifest.get("items")
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            _collect_storage_key(keys, entry.get("storage_key"), dataset_id)
+            _collect_annotation_keys(keys, entry.get("annotations"), dataset_id)
+    return keys
+
+
+async def _put(storage_key: str, content: bytes, content_type: str) -> None:
+    if not _is_valid_storage_key(storage_key):
         raise ValueError("Invalid dataset storage key.")
     storage = ObjectStorage()
     await storage.upload_bytes(
@@ -86,6 +134,54 @@ async def get_dataset(db: AsyncSession, *, user_id: str, dataset_id: str) -> Cry
     if entity is None:
         raise HTTPException(status_code=404, detail="Dataset not found.")
     return entity
+
+
+async def delete_dataset(db: AsyncSession, *, user_id: str, dataset_id: str) -> None:
+    await authorize_crystal_operator(db, user_id, editor=True)
+    entity = await workspace_get(db, CrystalDataset, dataset_id)
+    if entity is None:
+        raise HTTPException(status_code=404, detail="Dataset not found.")
+    items = list(
+        (
+            await db.execute(
+                workspace_select(CrystalDatasetItem).where(
+                    CrystalDatasetItem.dataset_id == dataset_id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    versions = list(
+        (
+            await db.execute(
+                workspace_select(CrystalDatasetVersion).where(
+                    CrystalDatasetVersion.dataset_id == dataset_id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    storage_keys = _dataset_storage_keys(dataset_id, items, versions)
+    try:
+        await db.delete(entity)
+        await AuditRepository(db).log(
+            "crystal.dataset.deleted",
+            user_id=user_id,
+            resource_type="crystal_dataset",
+            resource_id=dataset_id,
+        )
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Dataset is referenced by training jobs and cannot be deleted.",
+        ) from exc
+    storage = ObjectStorage()
+    for storage_key in sorted(storage_keys):
+        await storage.delete_object(storage_key)
 
 
 async def list_classes(

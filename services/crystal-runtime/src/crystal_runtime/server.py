@@ -67,6 +67,9 @@ SESSION_OVERHEAD_BYTES = 4 * 1024 * 1024
 _PEER_CRED_SIZE = struct.calcsize("3i")
 
 _SESSION_OPTION_KEYS = (
+    "task",
+    "signature",
+    "model_checksum",
     "input_width",
     "input_height",
     "input_name",
@@ -406,10 +409,14 @@ def _stable_json(value: Any) -> str:
 def _build_metadata(options: dict[str, Any]) -> ModelMetadata:
     values: dict[str, Any] = {}
     scalar_keys = (
+        "task",
+        "signature",
+        "model_checksum",
         "input_width",
         "input_height",
         "model_id",
         "model_version",
+        "artifact_version_id",
         "input_name",
         "output_name",
         "class_names",
@@ -787,6 +794,8 @@ class PersistentRuntimeServer:
         metadata = _build_metadata(request.options)
         metadata.model_id = request.model_id or request.model_version_id
         metadata.model_version = request.model_version
+        metadata.artifact_version_id = request.model_version_id
+        metadata.model_checksum = request.model_checksum
         cache_key = self._cache.cache_key(request)
         size_bytes = self._cache._size_for(model_bytes, request.provider)
 
@@ -819,13 +828,35 @@ class PersistentRuntimeServer:
                     }
                 )
 
-                def initialize_onnx() -> OnnxObjectDetectionProvider:
+                def initialize_onnx() -> Any:
                     model_path = _install_artifact(
                         model_bytes, request.model_checksum, self.cache_dir
                     )
-                    provider = OnnxObjectDetectionProvider(metadata=metadata, config=config)
+                    if metadata.task == "object_detection":
+                        provider = OnnxObjectDetectionProvider(metadata=metadata, config=config)
+                    else:
+                        from crystal_runtime.providers.anomaly_segmentation import (
+                            create_primary_task_provider,
+                        )
+
+                        if metadata.signature is None:
+                            raise CrystalRuntimeError(
+                                IPCErrorCodes.ARTIFACT_INVALID,
+                                "Advanced primary tasks require a validated "
+                                "signature and checksum.",
+                            )
+                        provider = create_primary_task_provider(
+                            task=metadata.task,
+                            model_path=model_path,
+                            checksum=request.model_checksum,
+                            model_version_id=request.model_version_id,
+                            model_version=request.model_version,
+                            signature=metadata.signature,
+                            config=config,
+                        )
                     try:
-                        provider.load(str(model_path))
+                        if metadata.task == "object_detection":
+                            provider.load(str(model_path))
                     except BaseException:
                         provider.close()
                         raise
@@ -888,17 +919,24 @@ class PersistentRuntimeServer:
         queue_started = time.perf_counter()
         with session.inference_lock:
             inference_queue_ms = (time.perf_counter() - queue_started) * 1000.0
-            preprocessed = preprocess_image(frame, session.metadata)
-            inference_result = session.provider.predict(preprocessed.tensor)
-            inference_ms = float(getattr(inference_result, "inference_time_ms", 0.0) or 0.0)
-            detections = postprocess_detections(
-                inference_result=inference_result,
-                model_meta=session.metadata,
-                preprocess_meta=preprocessed.metadata,
-                confidence_threshold=float(request.options.get("confidence_threshold", 0.25)),
-                iou_threshold=float(request.options.get("iou_threshold", 0.45)),
-                max_detections=int(request.options.get("max_detections", 100) or 100),
-            )
+            task_predict = getattr(session.provider, "predict_image", None)
+            if callable(task_predict):
+                detections, rule_candidates, inference_ms, task_runtime = task_predict(frame.image)
+                inference_result = None
+            else:
+                preprocessed = preprocess_image(frame, session.metadata)
+                inference_result = session.provider.predict(preprocessed.tensor)
+                inference_ms = float(getattr(inference_result, "inference_time_ms", 0.0) or 0.0)
+                detections = postprocess_detections(
+                    inference_result=inference_result,
+                    model_meta=session.metadata,
+                    preprocess_meta=preprocessed.metadata,
+                    confidence_threshold=float(request.options.get("confidence_threshold", 0.25)),
+                    iou_threshold=float(request.options.get("iou_threshold", 0.45)),
+                    max_detections=int(request.options.get("max_detections", 100) or 100),
+                )
+                rule_candidates = []
+                task_runtime = {}
             rule_configs = [InspectionRuleConfig.model_validate(rule) for rule in request.rules]
             rule_candidates = (
                 postprocess_detections(
@@ -909,8 +947,8 @@ class PersistentRuntimeServer:
                     iou_threshold=float(request.options.get("iou_threshold", 0.45)),
                     max_detections=None,
                 )
-                if request.rules
-                else detections
+                if request.rules and inference_result is not None
+                else (rule_candidates or detections)
             )
             rule_evaluation = RuleEvaluator(rule_configs).evaluate(rule_candidates)
             total_ms = (time.perf_counter() - started) * 1000.0
@@ -934,6 +972,7 @@ class PersistentRuntimeServer:
                     "device": request.device,
                     "checksum": request.model_checksum,
                     **getattr(session.provider, "runtime_metadata", {}),
+                    **task_runtime,
                 },
                 attempt_generation=request.attempt_generation,
                 accepted=True,

@@ -19,31 +19,65 @@ export function trainingStatusLabel(status: string) {
     return labels[status] ?? status.replaceAll("_", " ");
 }
 export function trainingProviderLabel(provider: string) {
-    return provider === "local" ? "Local training" : "External training";
+    const labels: Record<string, string> = {
+        local: "Local training",
+        external: "External training",
+        kaggle: "Kaggle (remote CPU)",
+        colab: "Google Colab (remote CPU)",
+    };
+    return labels[provider] ?? provider;
 }
 export function trainingTaskLabel(task: unknown) {
     if (task === "anomaly") return "Anomaly detection";
     return task === "detection" || task === undefined ? "Object detection" : String(task).replaceAll("_", " ");
 }
 export function versionTask(version: CrystalDatasetVersion | undefined) {
-    return version?.manifest_json.task_type ?? "detection";
+    const task = version?.manifest_json.task_type;
+    return typeof task === "string" ? task : "detection";
 }
 export function supportedTrainingVersions(versions: readonly CrystalDatasetVersion[]) {
     return versions
         .filter(
             (version) =>
-                version.status === "published" && ["detection", "anomaly"].includes(String(versionTask(version))),
+                version.status === "published" &&
+                ["detection", "anomaly", "classification", "semantic_segmentation"].includes(
+                    String(versionTask(version)),
+                ),
         )
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 export function readyTrainingProviders(module: CrystalModule | undefined) {
-    return ["external", "local"]
+    return ["external", "local", "kaggle", "colab"]
         .filter((name) => {
             const provider = module?.providers?.[name];
             return provider?.enabled && provider.ready;
         })
         .map((name) => ({ id: name, name: trainingProviderLabel(name) }));
 }
+
+export const ALL_TRAINING_PROVIDERS = ["local", "external", "kaggle", "colab"] as const;
+
+export function allTrainingProviders() {
+    return ALL_TRAINING_PROVIDERS.map((name) => ({ id: name, name: trainingProviderLabel(name) }));
+}
+
+const FALLBACK_DETECTION_BASES = [
+    "yolo11n.pt",
+    "yolo11s.pt",
+    "yolo11m.pt",
+    "yolo11l.pt",
+    "yolo11x.pt",
+    "yolo26n.pt",
+    "yolo26s.pt",
+    "yolo26m.pt",
+    "yolo26l.pt",
+    "yolo26x.pt",
+];
+const FALLBACK_ANOMALY_BASES = ["crystal_conv_autoencoder", "efficientad", "patchcore"];
+const FALLBACK_CLASSIFICATION_BASES = ["crystal_classifier"];
+const FALLBACK_SEGMENTATION_BASES = ["crystal_binary_segmenter"];
+const FALLBACK_DEVICES = ["cpu", "cuda:0", "cuda:1", "cuda:2", "cuda:3"];
+
 export function trainingChoices(
     module: CrystalModule | undefined,
     provider: string,
@@ -51,23 +85,53 @@ export function trainingChoices(
     selectedBase: string,
 ) {
     const capability = module?.providers?.[provider];
-    const anomaly = versionTask(version) === "anomaly";
-    const bases = (capability?.base_models ?? []).filter((name) =>
-        anomaly ? ["crystal_conv_autoencoder", "efficientad", "patchcore"].includes(name) : name.startsWith("yolo") && name.endsWith(".pt"),
+    const task = versionTask(version);
+    const anomaly = task === "anomaly";
+    const supervised = task === "classification" || task === "semantic_segmentation";
+    // Local worker readiness is resolved on demand at job creation; fall back to
+    // the approved catalog when no worker has published readiness yet.
+    const useFallback = provider === "local" && !(capability?.base_models?.length);
+    const baseCatalog = useFallback
+        ? anomaly
+            ? FALLBACK_ANOMALY_BASES
+            : task === "classification"
+              ? FALLBACK_CLASSIFICATION_BASES
+              : task === "semantic_segmentation"
+                ? FALLBACK_SEGMENTATION_BASES
+                : FALLBACK_DETECTION_BASES
+        : (capability?.base_models ?? []);
+    const bases = baseCatalog.filter((name) =>
+        anomaly
+            ? FALLBACK_ANOMALY_BASES.includes(name)
+            : task === "classification"
+              ? FALLBACK_CLASSIFICATION_BASES.includes(name)
+              : task === "semantic_segmentation"
+                ? FALLBACK_SEGMENTATION_BASES.includes(name)
+                : name.startsWith("yolo") && name.endsWith(".pt"),
     );
     const base = bases.includes(selectedBase) ? selectedBase : (bases[0] ?? "");
-    const devices = (capability?.devices ?? []).filter((device) => !anomaly || device === "cpu");
-    const ready = providerSupportsTask(capability, anomaly);
-    return { anomaly, bases, base, devices, ready };
+    const deviceCatalog = useFallback ? FALLBACK_DEVICES : (capability?.devices ?? []);
+    const devices = deviceCatalog.filter((device) => !(anomaly || supervised) || device === "cpu");
+    const ready = useFallback
+        ? Boolean(capability?.enabled)
+        : providerSupportsTask(capability, task);
+    return { anomaly, supervised, task, bases, base, devices, ready };
 }
 
 function providerSupportsTask(
     capability: NonNullable<CrystalModule["providers"]>[string] | undefined,
-    anomaly: boolean,
+    task: string,
 ) {
+    type ProviderTask = NonNullable<NonNullable<CrystalModule["providers"]>[string]>["supported_tasks"][number];
+    const providerTask: ProviderTask | undefined =
+        task === "detection"
+            ? "object_detection"
+            : task === "anomaly" || task === "classification" || task === "semantic_segmentation"
+              ? task
+              : undefined;
     return Boolean(
         capability?.enabled &&
         capability.ready &&
-        capability.supported_tasks.includes(anomaly ? "anomaly" : "object_detection"),
+        providerTask && capability.supported_tasks.includes(providerTask),
     );
 }

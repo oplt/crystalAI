@@ -110,6 +110,11 @@ def _validate_items(  # noqa: C901 - cross-partition invariants are checked in o
         for annotation in item["annotations"]:
             _validate_annotation_for_format(annotation, class_ids, expected_format)
             positives += 1
+        if (
+            expected_format in {"class_label", "segmentation_mask"}
+            and len(item["annotations"]) != 1
+        ):
+            raise ValueError("Supervised images require exactly one label or mask.")
     if require_training_partitions and (not all(counts.values()) or not positives):
         raise ValueError("Dataset requires non-empty partitions and annotated defects.")
 
@@ -129,10 +134,18 @@ def _validate_annotation_for_format(
         if not isinstance(annotation.get("is_anomaly"), bool):
             raise ValueError("Anomaly annotation requires boolean is_anomaly.")
         return
-    if annotation_format in {"segmentation_mask", "instance_polygon"}:
+    if annotation_format in {"class_label", "segmentation_mask", "instance_polygon"}:
         class_id = annotation.get("class_id")
         if type(class_id) is not int or class_id not in class_ids:
             raise ValueError("Dataset annotation references an unknown class.")
+        if annotation_format == "segmentation_mask":
+            mask = annotation.get("mask")
+            if (
+                not isinstance(mask, dict)
+                or not mask.get("checksum")
+                or not (mask.get("storage_key") or mask.get("relative_path"))
+            ):
+                raise ValueError("Segmentation annotation requires a checksummed mask.")
         return
     raise ValueError(f"Unsupported annotation format: {annotation_format!r}.")
 

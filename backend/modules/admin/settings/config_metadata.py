@@ -4,20 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
-CONFIG_NOTICE = (
-    "Config values are saved to backend/.env. Restart the backend and workers"
-    " for changes to take effect."
-)
-
 # Only application-facing policies and limits belong in the administrator's
-# settings editor. Deployment configuration, credentials, provider details and
-# arbitrary environment variables remain operator-managed.
+# settings editor. They are stored in the app_settings database table.
+# Deployment configuration and arbitrary environment variables remain
+# operator-managed.
 CONFIG_EDITOR_KEYS = (
     "REQUIRE_EMAIL_VERIFICATION",
     "SMTP_FROM",
     "STORAGE_AVATAR_MAX_BYTES",
     "STORAGE_MAX_OBJECT_BYTES",
     "STORAGE_QUOTA_BYTES_PER_USER",
+    "KAGGLE_API_TOKEN",
 )
 
 DEPRECATED_CONFIG_KEY_REPLACEMENTS = {
@@ -154,6 +151,10 @@ CONFIG_FIELD_METADATA: dict[str, dict[str, Any]] = {
     "STORAGE_QUOTA_BYTES_PER_USER": {
         "description": "Maximum storage quota per user in bytes.",
         "requires_restart": False,
+    },
+    "KAGGLE_API_TOKEN": {
+        "description": "Kaggle API access token (KGAT_...) used for remote GPU training.",
+        "requires_restart": True,
     },
     "AI_DEFAULT_PROVIDER": {
         "description": "Default provider key used for AI generation.",

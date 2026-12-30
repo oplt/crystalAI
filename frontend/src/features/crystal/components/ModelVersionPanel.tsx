@@ -5,7 +5,6 @@ import { crystalApi, type CrystalModelDetail, type CrystalModelVersion } from "@
 import { EmptyState, ErrorState } from "@/components/Feedback";
 import { ActionBar, Stack } from "@/components/PageLayout";
 import { SectionCard } from "@/components/Section";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FileUploader } from "@/components/ui/FileUploader";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -13,15 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { crystalErrorPresentation } from "../utils";
 
-export type VersionAction = "validate" | "approve" | "archive";
-
-const STATUS: Record<string, { label: string; hint: string }> = {
-    uploaded: { label: "Uploaded", hint: "Next step: validate the file." },
-    rejected: { label: "Failed validation", hint: "Upload a fixed file as a new version, or validate again." },
-    ready: { label: "Ready for approval", hint: "Passed validation. Next step: approve it." },
-    approved: { label: "Approved", hint: "Cleared for use." },
-    archived: { label: "Archived", hint: "No further actions." },
-};
+import { ModelVersionItem, type VersionAction } from "./ModelVersionItem";
 
 function runAction(action: VersionAction, versionId: string) {
     if (action === "validate") return crystalApi.validateModelVersion(versionId);
@@ -35,6 +26,14 @@ function newestFirst(versions: readonly CrystalModelVersion[]) {
 
 function suggestVersion(latest?: string) {
     return latest ? latest.replace(/\d+$/, (patch) => String(Number(patch) + 1)) : "1.0.0";
+}
+
+function versionTagFor(tag: string | null, versions: readonly CrystalModelVersion[]) {
+    return tag ?? suggestVersion(versions[0]?.version);
+}
+
+function uploadDisabled(pending: boolean, file: File | null, tag: string, metadataValid: boolean) {
+    return pending || !file || !tag.trim() || !metadataValid;
 }
 
 function parseMetadata(text: string) {
@@ -57,9 +56,8 @@ export function ModelVersionPanel({ model, onChanged }: ModelVersionPanelProps) 
     const [file, setFile] = useState<File | null>(null);
     const [tag, setTag] = useState<string | null>(null);
     const [metadata, setMetadata] = useState("{}");
-    const [confirmId, setConfirmId] = useState<string | null>(null);
     const versions = newestFirst(model.versions);
-    const versionTag = tag ?? suggestVersion(versions[0]?.version);
+    const versionTag = versionTagFor(tag, versions);
     const metadataValid = parseMetadata(metadata);
     const showUpload = uploadOpen || !versions.length;
 
@@ -82,7 +80,6 @@ export function ModelVersionPanel({ model, onChanged }: ModelVersionPanelProps) 
     const lifecycle = useMutation({
         mutationFn: (input: { action: VersionAction; versionId: string }) => runAction(input.action, input.versionId),
         onSuccess: async () => {
-            setConfirmId(null);
             await onChanged();
         },
     });
@@ -90,20 +87,6 @@ export function ModelVersionPanel({ model, onChanged }: ModelVersionPanelProps) 
     function submit(event: FormEvent) {
         event.preventDefault();
         if (file && versionTag.trim() && metadataValid) upload.mutate(file);
-    }
-
-    function actionButton(version: CrystalModelVersion, action: VersionAction, label: string) {
-        const busy = lifecycle.isPending && lifecycle.variables?.versionId === version.id;
-        return (
-            <Button
-                type="button"
-                size="sm"
-                disabled={lifecycle.isPending}
-                onClick={() => lifecycle.mutate({ action, versionId: version.id })}
-            >
-                {busy ? "Working…" : label}
-            </Button>
-        );
     }
 
     return (
@@ -124,6 +107,7 @@ export function ModelVersionPanel({ model, onChanged }: ModelVersionPanelProps) 
                                     files={file ? [file] : []}
                                     onFilesChange={(files) => setFile(files[0] ?? null)}
                                     accept=".onnx"
+                                    maxSizeBytes={512 * 1024 * 1024}
                                     disabled={upload.isPending}
                                     inputId="crystal-onnx-file"
                                     inputAriaLabel="ONNX file"
@@ -142,6 +126,14 @@ export function ModelVersionPanel({ model, onChanged }: ModelVersionPanelProps) 
                                 <summary className="cursor-pointer text-sm font-medium">
                                     Advanced: runtime metadata
                                 </summary>
+                                <p className="text-sm text-muted-foreground">
+                                    The task follows this model ({model.task_type.replaceAll("_", " ")}). Static tensor
+                                    names and shapes are discovered for anomaly, classification and binary segmentation.
+                                    Preprocessing defaults to stretched RGB divided by 255. Supply a signature to
+                                    override normalization, class names or mask threshold for your export.
+                                    Classification output defaults to logits; set signature.output_kind to probabilities
+                                    if needed.
+                                </p>
                                 <Textarea
                                     aria-label="Runtime metadata (JSON)"
                                     aria-invalid={!metadataValid}
@@ -166,7 +158,7 @@ export function ModelVersionPanel({ model, onChanged }: ModelVersionPanelProps) 
                                 ) : null}
                                 <Button
                                     type="submit"
-                                    disabled={upload.isPending || !file || !versionTag.trim() || !metadataValid}
+                                    disabled={uploadDisabled(upload.isPending, file, versionTag, metadataValid)}
                                 >
                                     {upload.isPending ? "Uploading…" : "Upload version"}
                                 </Button>
@@ -177,67 +169,15 @@ export function ModelVersionPanel({ model, onChanged }: ModelVersionPanelProps) 
                 {lifecycle.error ? <ErrorState title="Action failed" description={describe(lifecycle.error)} /> : null}
                 {versions.length ? (
                     <ul className="flex flex-col divide-y divide-border" aria-label="Model versions">
-                        {versions.map((version) => {
-                            const status = STATUS[version.status] ?? { label: version.status, hint: "" };
-                            return (
-                                <li key={version.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                                    <div className="min-w-0 flex-1">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <span className="font-medium">Version {version.version}</span>
-                                            <Badge
-                                                variant={
-                                                    version.status === "approved"
-                                                        ? "success"
-                                                        : version.status === "rejected"
-                                                          ? "destructive"
-                                                          : "secondary"
-                                                }
-                                            >
-                                                {status.label}
-                                            </Badge>
-                                        </div>
-                                        <p className="text-sm text-muted-foreground">{status.hint}</p>
-                                        {version.validation_error ? (
-                                            <p className="text-sm break-words text-destructive-deep">
-                                                {version.validation_error}
-                                            </p>
-                                        ) : null}
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        {version.status === "uploaded" || version.status === "rejected"
-                                            ? actionButton(version, "validate", "Validate")
-                                            : null}
-                                        {version.status === "ready"
-                                            ? actionButton(version, "approve", "Approve")
-                                            : null}
-                                        {version.status !== "ready" &&
-                                        version.status !== "approved" ? null : confirmId === version.id ? (
-                                            <>
-                                                <span className="text-sm">Archive this version?</span>
-                                                {actionButton(version, "archive", "Yes, archive")}
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    onClick={() => setConfirmId(null)}
-                                                >
-                                                    Keep
-                                                </Button>
-                                            </>
-                                        ) : (
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                variant="ghost"
-                                                onClick={() => setConfirmId(version.id)}
-                                            >
-                                                Archive
-                                            </Button>
-                                        )}
-                                    </div>
-                                </li>
-                            );
-                        })}
+                        {versions.map((version) => (
+                            <ModelVersionItem
+                                key={version.id}
+                                version={version}
+                                pending={lifecycle.isPending}
+                                busy={lifecycle.isPending && lifecycle.variables?.versionId === version.id}
+                                onAction={(action) => lifecycle.mutate({ action, versionId: version.id })}
+                            />
+                        ))}
                     </ul>
                 ) : (
                     <EmptyState

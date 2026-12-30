@@ -1207,6 +1207,7 @@ class ContinuousPipeline:
         if provider is None or not (
             callable(getattr(provider, "predict", None))
             or callable(getattr(provider, "infer", None))
+            or callable(getattr(provider, "predict_image", None))
         ):
             raise InferenceError("Recipe reload returned an invalid inference provider")
         provider_metadata = getattr(provider, "metadata", None) or getattr(

@@ -123,6 +123,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model-id", default="default-detector")
     parser.add_argument("--model-version", default="demo-v1")
     parser.add_argument("--model-version-id", default=None)
+    parser.add_argument(
+        "--task",
+        choices=("object_detection", "anomaly", "segmentation", "classification"),
+        default="object_detection",
+    )
+    parser.add_argument("--signature", default=None, help="Validated advanced task signature JSON.")
+    parser.add_argument("--model-checksum", default=None)
     parser.add_argument("--contract-version", choices=["1.0"], default="1.0")
     parser.add_argument("--inspection-id", default=None)
     parser.add_argument("--class-names", default=None, help="Comma-separated class names.")
@@ -285,6 +292,26 @@ def _create_provider(config: RuntimeConfig) -> Any:
     if config.provider == "onnx":
         if config.model_path is None:
             raise CrystalRuntimeError("--model is required when --provider onnx is selected.")
+        if config.model_metadata.task != "object_detection":
+            from crystal_runtime.providers.anomaly_segmentation import create_primary_task_provider
+
+            checksum = config.model_metadata.model_checksum
+            signature = config.model_metadata.signature
+            if not checksum or signature is None:
+                raise CrystalRuntimeError(
+                    "Advanced primary tasks require a validated signature and model checksum."
+                )
+            return create_primary_task_provider(
+                task=config.model_metadata.task,
+                model_path=config.model_path,
+                checksum=checksum,
+                model_version_id=(
+                    config.model_metadata.artifact_version_id or config.model_metadata.model_id
+                ),
+                model_version=config.model_metadata.model_version,
+                signature=signature,
+                config=config,
+            )
         provider = OnnxObjectDetectionProvider(
             metadata=config.model_metadata,
             config=config,
@@ -315,6 +342,22 @@ def _recipe_provider_factory(config: RuntimeConfig, api_client: Any) -> Any:
         with tempfile.TemporaryDirectory(prefix="crystal-recipe-reload-") as directory:
             path = Path(directory) / "model.onnx"
             path.write_bytes(content)
+            if metadata.task != "object_detection":
+                from crystal_runtime.providers.anomaly_segmentation import (
+                    create_primary_task_provider,
+                )
+
+                if metadata.signature is None:
+                    raise CrystalRuntimeError("Advanced recipe model signature is missing.")
+                return create_primary_task_provider(
+                    task=metadata.task,
+                    model_path=path,
+                    checksum=checksum,
+                    model_version_id=recipe.model_version_id,
+                    model_version=metadata.model_version,
+                    signature=metadata.signature,
+                    config=config,
+                )
             provider = OnnxObjectDetectionProvider(metadata=metadata, config=config)
             provider.load(path)
             return provider
@@ -360,6 +403,9 @@ def _build_metadata(args: argparse.Namespace) -> ModelMetadata:
     values: dict[str, Any] = {
         "model_id": args.model_id,
         "model_version": args.model_version,
+        "artifact_version_id": getattr(args, "model_version_id", None),
+        "task": getattr(args, "task", "object_detection"),
+        "model_checksum": getattr(args, "model_checksum", None),
         "input_name": args.input_name,
         "output_name": args.output_name,
         "output_format": SupportedOutputFormat(args.output_format),
@@ -368,6 +414,12 @@ def _build_metadata(args: argparse.Namespace) -> ModelMetadata:
         "normalized_boxes": args.normalized_boxes,
         "resize_strategy": ResizeStrategy(args.resize_strategy),
     }
+    raw_signature = getattr(args, "signature", None)
+    if raw_signature:
+        signature = json.loads(raw_signature)
+        if not isinstance(signature, dict):
+            raise ValueError("--signature must be a JSON object.")
+        values["signature"] = signature
     if args.input_width is not None:
         values["input_width"] = args.input_width
     if args.input_height is not None:

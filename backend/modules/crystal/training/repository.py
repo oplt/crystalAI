@@ -835,3 +835,8 @@ async def mark_outbox_failure(
     except Exception:
         await db.rollback()
         raise
+
+
+async def delete_job(db: AsyncSession, job: CrystalTrainingJob) -> None:
+    await db.delete(job)
+    await db.flush()

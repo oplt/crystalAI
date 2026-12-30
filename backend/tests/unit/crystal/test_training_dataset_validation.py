@@ -100,6 +100,8 @@ async def test_queued_job_rechecks_snapshot_before_launching_provider(monkeypatc
         dataset_checksum=checksum(value),
         lease_owner="worker-a",
         attempt_count=1,
+        provider="local",
+        config_json={"seed": 42},
     )
     current = SimpleNamespace(
         status="failed", error_message="Dataset leakage detected across partitions."

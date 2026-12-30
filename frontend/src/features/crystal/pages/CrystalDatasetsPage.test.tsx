@@ -55,6 +55,7 @@ beforeEach(() => {
     vi.spyOn(crystalApi, "listDatasetVersions").mockResolvedValue([version]);
     vi.spyOn(crystalApi, "listDatasetClasses").mockResolvedValue([]);
     vi.spyOn(crystalApi, "listDatasetItems").mockResolvedValue([]);
+    vi.spyOn(crystalApi, "deleteDataset").mockResolvedValue(undefined);
 });
 
 it("shows a catalog with confirmed snapshot counts and no inline forms", async () => {
@@ -136,6 +137,60 @@ it("hides mutation actions for viewers", async () => {
     await screen.findByRole("tab", { name: "Versions" });
     expect(screen.queryByRole("button", { name: "Create version" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Import native dataset" })).not.toBeInTheDocument();
+});
+
+it("hides dataset deletion in the catalog for viewers", async () => {
+    vi.mocked(crystalApi.overview).mockResolvedValue({ role: "viewer", modules: [] });
+    mount();
+    await screen.findByRole("table", { name: "Dataset catalog" });
+    expect(screen.queryByRole("button", { name: "Delete bottle" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New dataset" })).not.toBeInTheDocument();
+});
+
+it("confirms dataset deletion from the catalog and refreshes it", async () => {
+    const remove = vi.mocked(crystalApi.deleteDataset);
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete bottle" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Delete dataset?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(remove).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Delete bottle" }));
+    const confirmDialog = screen.getByRole("alertdialog", { name: "Delete dataset?" });
+    await userEvent.click(within(confirmDialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("bottle"));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(crystalApi.listDatasets).toHaveBeenCalledTimes(2));
+});
+
+it("disables deletion while the request is pending", async () => {
+    let resolveDelete!: () => void;
+    const pendingDelete = new Promise<void>((resolve) => {
+        resolveDelete = resolve;
+    });
+    vi.mocked(crystalApi.deleteDataset).mockReturnValue(pendingDelete);
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete bottle" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Delete dataset?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Deleting…" })).toBeDisabled());
+    resolveDelete();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+});
+
+it("keeps the delete dialog open and shows the failure", async () => {
+    vi.mocked(crystalApi.deleteDataset).mockRejectedValue(
+        new Error("Dataset is referenced by training jobs and cannot be deleted."),
+    );
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete bottle" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Delete dataset?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        "Dataset is referenced by training jobs and cannot be deleted.",
+    );
+    expect(screen.getByRole("alertdialog", { name: "Delete dataset?" })).toBeInTheDocument();
 });
 
 it("browses imported snapshot images and classes when editable records are empty", async () => {

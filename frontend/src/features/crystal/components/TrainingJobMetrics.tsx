@@ -16,13 +16,15 @@ export function TrainingJobMetrics({ job }: { job: CrystalTrainingJob }) {
         precision: "Precision",
         recall: "Recall",
         f1: "F1",
+        macro_f1: "Macro F1",
+        iou: "IoU",
         accuracy: "Accuracy",
     };
     const metrics = Object.entries(evaluation).filter(
         ([key, value]) => key in labels && typeof value === "number" && Number.isFinite(value),
     );
     return (
-        <SectionCard title={job.provider === "external" ? "Externally reported metrics" : "Held-out test metrics"}>
+        <SectionCard title={job.provider === "local" ? "Held-out test metrics" : "Externally reported metrics"}>
             {metrics.length ? (
                 <div className="space-y-3">
                     <Table aria-label="Evaluation metrics">
@@ -41,7 +43,7 @@ export function TrainingJobMetrics({ job }: { job: CrystalTrainingJob }) {
                             ))}
                         </TableBody>
                     </Table>
-                    {job.provider === "external" ? (
+                    {job.provider !== "local" ? (
                         <p className="text-sm text-muted-foreground">
                             These metrics were supplied with the imported model and are not independently verified.
                         </p>
