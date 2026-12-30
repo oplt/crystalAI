@@ -13,78 +13,96 @@ import { TrainingJobMetrics } from "./TrainingJobMetrics";
 import { TrainingProgress, TrainingStatus } from "./TrainingJobList";
 import { isTrainingJobActive, trainingProviderLabel, trainingTaskLabel } from "./trainingUtils";
 
-function TrainingNextStep({ job, canWrite }: { job: CrystalTrainingJob; canWrite: boolean }) {
+const importTitles: Record<string, string> = {
+    kaggle: "Finish Kaggle training and import the result",
+    colab: "Run the Colab notebook and import the result",
+    external: "Train externally and import the result",
+};
+
+function kaggleKernelUrl(job: CrystalTrainingJob) {
     const remoteId = job.portable_export_json.remote_id;
-    const kaggleUrl =
-        typeof remoteId === "string" && /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(remoteId)
-            ? `https://www.kaggle.com/code/${remoteId}`
-            : null;
-    if (job.status === "waiting_import" && ["external", "kaggle", "colab"].includes(job.provider))
-        return (
-            <SectionCard
-                title={
-                    job.provider === "kaggle"
-                        ? "Finish Kaggle training and import the result"
-                        : job.provider === "colab"
-                          ? "Run the Colab notebook and import the result"
-                          : "Train externally and import the result"
-                }
-            >
-                <Stack gap="md">
-                    <ol className="list-decimal space-y-2 pl-5 text-sm">
-                        {job.provider === "kaggle" ? (
-                            <>
-                                <li>Open the private Kaggle kernel and wait for its CPU run to finish.</li>
-                                <li>Download the ONNX model, evaluation.json and metadata.json from the kernel output.</li>
-                            </>
-                        ) : job.provider === "colab" ? (
-                            <>
-                                <li>Download the notebook and training package, then place the package at the notebook path.</li>
-                                <li>Run the notebook with a CPU runtime and collect model.onnx, evaluation.json and metadata.json.</li>
-                            </>
-                        ) : (
-                            <>
-                                <li>Download the package containing this job’s immutable dataset snapshot and training configuration.</li>
-                                <li>Run the included trainer in your external training environment.</li>
-                            </>
-                        )}
-                        <li>
-                            Import the ONNX model and held-out evaluation
-                            {["anomaly", "classification", "semantic_segmentation"].includes(
-                                String(job.dataset_snapshot_json?.task_type),
-                            )
-                                ? ", plus metadata.json for this task."
-                                : "."}
-                        </li>
-                    </ol>
-                    <Inline>
-                        {job.provider === "colab" ? (
-                            <TrainingNotebookDownload jobId={job.id} />
-                        ) : null}
-                        {job.provider !== "kaggle" && job.export_storage_key ? (
-                            <TrainingPackageDownload jobId={job.id} label="Download training package" />
-                        ) : (
-                            job.provider !== "kaggle" ? (
-                                <p className="text-sm text-muted-foreground">The training package is not available yet.</p>
-                            ) : null
-                        )}
-                        {job.provider === "kaggle" && kaggleUrl ? (
-                            <a className="content-link" href={kaggleUrl} target="_blank" rel="noreferrer">
-                                Open private Kaggle kernel
-                            </a>
-                        ) : null}
-                        {canWrite ? (
-                            <DatasetActionDialog
-                                title="Import result"
-                                description="Register the trained ONNX model with its held-out evaluation and dataset lineage."
-                            >
-                                {(close) => <ExternalTrainingImportForm job={job} onSuccess={close} />}
-                            </DatasetActionDialog>
-                        ) : null}
-                    </Inline>
-                </Stack>
-            </SectionCard>
-        );
+    return typeof remoteId === "string" && /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(remoteId)
+        ? `https://www.kaggle.com/code/${remoteId}`
+        : null;
+}
+
+function TrainingImportInstructions({ job }: { job: CrystalTrainingJob }) {
+    const instructions: Record<string, [string, string]> = {
+        kaggle: [
+            "Open the private Kaggle kernel and wait for its CPU run to finish.",
+            "Download the ONNX model, evaluation.json and metadata.json from the kernel output.",
+        ],
+        colab: [
+            "Download the notebook and training package, then place the package at the notebook path.",
+            "Run the notebook with a CPU runtime and collect model.onnx, evaluation.json and metadata.json.",
+        ],
+        external: [
+            "Download the package containing this job’s immutable dataset snapshot and training configuration.",
+            "Run the included trainer in your external training environment.",
+        ],
+    };
+    const [first, second] = instructions[job.provider] ?? instructions.external;
+    const task = String(job.dataset_snapshot_json?.task_type);
+    const metadataTasks = new Set(["anomaly", "classification", "semantic_segmentation"]);
+    return (
+        <>
+            <li>{first}</li>
+            <li>{second}</li>
+            <li>
+                Import the ONNX model and held-out evaluation
+                {metadataTasks.has(task) ? ", plus metadata.json for this task." : "."}
+            </li>
+        </>
+    );
+}
+
+function TrainingImportDownloads({ job }: { job: CrystalTrainingJob }) {
+    const url = kaggleKernelUrl(job);
+    return (
+        <>
+            {job.provider === "colab" ? <TrainingNotebookDownload jobId={job.id} /> : null}
+            {job.provider !== "kaggle" && job.export_storage_key ? (
+                <TrainingPackageDownload jobId={job.id} label="Download training package" />
+            ) : null}
+            {job.provider !== "kaggle" && !job.export_storage_key ? (
+                <p className="text-sm text-muted-foreground">The training package is not available yet.</p>
+            ) : null}
+            {job.provider === "kaggle" && url ? (
+                <a className="content-link" href={url} target="_blank" rel="noreferrer">
+                    Open private Kaggle kernel
+                </a>
+            ) : null}
+        </>
+    );
+}
+
+function TrainingImportStep({ job, canWrite }: { job: CrystalTrainingJob; canWrite: boolean }) {
+    return (
+        <SectionCard title={importTitles[job.provider] ?? importTitles.external}>
+            <Stack gap="md">
+                <ol className="list-decimal space-y-2 pl-5 text-sm">
+                    <TrainingImportInstructions job={job} />
+                </ol>
+                <Inline>
+                    <TrainingImportDownloads job={job} />
+                    {canWrite ? (
+                        <DatasetActionDialog
+                            title="Import result"
+                            description="Register the trained ONNX model with its held-out evaluation and dataset lineage."
+                        >
+                            {(close) => <ExternalTrainingImportForm job={job} onSuccess={close} />}
+                        </DatasetActionDialog>
+                    ) : null}
+                </Inline>
+            </Stack>
+        </SectionCard>
+    );
+}
+
+function TrainingNextStep({ job, canWrite }: { job: CrystalTrainingJob; canWrite: boolean }) {
+    if (job.status === "waiting_import" && ["external", "kaggle", "colab"].includes(job.provider)) {
+        return <TrainingImportStep job={job} canWrite={canWrite} />;
+    }
     if (job.status === "completed")
         return (
             <SectionCard title="Training complete">

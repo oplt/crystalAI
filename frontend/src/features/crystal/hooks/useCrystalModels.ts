@@ -16,6 +16,9 @@ export function useCrystalModels() {
             queryKey: queryKeys.crystal.model(model.id),
             queryFn: ({ signal }: { signal: AbortSignal }) => crystalApi.getModel(model.id, signal),
             staleTime: QUERY_STALE_TIMES.crystalOverview,
+            refetchInterval: (query: { state: { data?: CrystalModelDetail } }) =>
+                query.state.data?.versions.some((version) => version.status === "converting") ? 1_500 : false,
+            refetchIntervalInBackground: false,
         })),
     });
     const details = detailQueries

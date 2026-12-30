@@ -6,6 +6,14 @@ import { Button } from "@/components/ui/button";
 export type VersionAction = "validate" | "approve" | "archive";
 
 const STATUS: Record<string, { label: string; hint: string }> = {
+    converting: {
+        label: "Converting to ONNX",
+        hint: "The checkpoint is being converted by the isolated worker.",
+    },
+    conversion_failed: {
+        label: "Conversion failed",
+        hint: "Upload a supported Ultralytics YOLO checkpoint as a new version.",
+    },
     uploaded: { label: "Uploaded", hint: "Next step: validate the file." },
     validating: {
         label: "Validating",

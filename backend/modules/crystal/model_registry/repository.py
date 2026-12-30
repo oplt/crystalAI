@@ -65,15 +65,19 @@ async def create_version(  # noqa: PLR0913
     metadata_json: dict,
     created_by_id: str,
     provenance_json: dict | None = None,
+    status: str = "uploaded",
+    conversion_source_key: str | None = None,
 ) -> CrystalModelVersion:
     entity = CrystalModelVersion(
         model_id=model_id,
         version=version,
         format=model_format,
         storage_key=storage_key,
+        conversion_source_key=conversion_source_key,
         checksum=checksum,
         metadata_json=metadata_json,
         provenance_json=provenance_json or {},
+        status=status,
         created_by_id=created_by_id,
     )
     db.add(entity)
@@ -129,6 +133,43 @@ async def update_version_status(
     if updated is None:
         raise ModelVersionConflict("Model version changed concurrently.")
     return updated
+
+
+async def finish_conversion(  # noqa: PLR0913 - atomic artifact/state update
+    db: AsyncSession,
+    *,
+    version: CrystalModelVersion,
+    source_key: str,
+    status: str,
+    checksum: str | None = None,
+    metadata_json: dict | None = None,
+    storage_key: str | None = None,
+    validation_error: str | None = None,
+) -> CrystalModelVersion | None:
+    values: dict[str, object] = {
+        "status": status,
+        "conversion_source_key": None,
+        "validation_error": validation_error,
+    }
+    if checksum is not None:
+        values["checksum"] = checksum
+    if metadata_json is not None:
+        values["metadata_json"] = metadata_json
+    if storage_key is not None:
+        values["storage_key"] = storage_key
+    statement = (
+        update(CrystalModelVersion)
+        .where(CrystalModelVersion.workspace_id == CRYSTAL_WORKSPACE_ID)
+        .where(
+            CrystalModelVersion.id == version.id,
+            CrystalModelVersion.status == "converting",
+            CrystalModelVersion.conversion_source_key == source_key,
+        )
+        .values(**values)
+        .returning(CrystalModelVersion)
+        .execution_options(populate_existing=True)
+    )
+    return (await db.execute(statement)).scalar_one_or_none()
 
 
 class ModelVersionConflict(Exception):

@@ -10,8 +10,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-ALLOWED_MODEL_FORMATS = {"onnx"}
-FORBIDDEN_EXTENSIONS = {".pt", ".pth", ".pkl", ".pickle", ".joblib", ".py"}
+ALLOWED_MODEL_FORMATS = {"onnx", "pt"}
+FORBIDDEN_EXTENSIONS = {".pth", ".pkl", ".pickle", ".joblib", ".py"}
 MAX_ARTIFACT_BYTES = 512 * 1024 * 1024  # 512 MiB
 MAX_UPLOAD_FILENAME_LENGTH = 255
 
@@ -29,13 +29,15 @@ def validate_upload_filename(filename: str, model_format: str) -> None:
     """Reject unsupported formats and dangerous extensions before storage."""
     if len(filename) > MAX_UPLOAD_FILENAME_LENGTH:
         raise ValueError(f"filename exceeds the {MAX_UPLOAD_FILENAME_LENGTH}-character limit.")
-    if model_format.lower() not in ALLOWED_MODEL_FORMATS:
-        raise ValueError(f"Unsupported model format '{model_format}'. Only ONNX is supported.")
+    normalized_format = model_format.lower()
+    if normalized_format not in ALLOWED_MODEL_FORMATS:
+        raise ValueError(f"Unsupported model format '{model_format}'. Use ONNX or a YOLO .pt file.")
     suffix = Path(filename).suffix.lower()
     if suffix in FORBIDDEN_EXTENSIONS:
         raise ValueError(f"Forbidden artifact extension '{suffix}'.")
-    if suffix != ".onnx":
-        raise ValueError(f"Expected '.onnx' artifact file, got '{suffix or 'none'}'.")
+    expected_suffix = f".{normalized_format}"
+    if suffix != expected_suffix:
+        raise ValueError(f"Expected '{expected_suffix}' artifact file, got '{suffix or 'none'}'.")
 
 
 def validate_onnx_artifact_isolated(  # noqa: PLR0911 - explicit validation outcomes

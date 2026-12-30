@@ -65,7 +65,7 @@ export function ModelVersionPanel({ model, onChanged }: ModelVersionPanelProps) 
         mutationFn: (artifact: File) => {
             const formData = new FormData();
             formData.append("version", versionTag.trim());
-            formData.append("format", "onnx");
+            formData.append("format", artifact.name.toLowerCase().endsWith(".pt") ? "pt" : "onnx");
             formData.append("metadata", metadata);
             formData.append("file", artifact);
             return crystalApi.uploadModelVersion(model.id, formData);
@@ -102,16 +102,20 @@ export function ModelVersionPanel({ model, onChanged }: ModelVersionPanelProps) 
                     <form onSubmit={submit}>
                         <FieldGroup>
                             <Field>
-                                <FieldLabel htmlFor="crystal-onnx-file">ONNX file</FieldLabel>
+                                <FieldLabel htmlFor="crystal-model-file">ONNX or YOLO checkpoint (.pt)</FieldLabel>
                                 <FileUploader
                                     files={file ? [file] : []}
                                     onFilesChange={(files) => setFile(files[0] ?? null)}
-                                    accept=".onnx"
+                                    accept=".onnx,.pt"
                                     maxSizeBytes={512 * 1024 * 1024}
                                     disabled={upload.isPending}
-                                    inputId="crystal-onnx-file"
-                                    inputAriaLabel="ONNX file"
+                                    inputId="crystal-model-file"
+                                    inputAriaLabel="ONNX or YOLO checkpoint file"
                                 />
+                                <p className="text-xs text-muted-foreground">
+                                    Only upload trusted Ultralytics YOLO checkpoints. PyTorch checkpoint files can
+                                    contain executable code.
+                                </p>
                             </Field>
                             <Field>
                                 <FieldLabel htmlFor="crystal-version-tag">Version number</FieldLabel>
@@ -183,7 +187,7 @@ export function ModelVersionPanel({ model, onChanged }: ModelVersionPanelProps) 
                     <EmptyState
                         icon={<PackageOpen aria-hidden="true" />}
                         title="No versions yet"
-                        description="Choose an ONNX file above to upload the first one."
+                        description="Choose an ONNX file or Ultralytics YOLO .pt checkpoint above to upload the first version."
                     />
                 )}
             </Stack>

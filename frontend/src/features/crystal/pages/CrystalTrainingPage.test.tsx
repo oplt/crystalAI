@@ -279,7 +279,7 @@ it("shows all execution providers even when none report ready", async () => {
     await userEvent.click(await screen.findByRole("button", { name: "New training job" }));
     const field = screen.getByLabelText("Execution provider");
     expect(field).toBeEnabled();
-    for (const name of ["Local training", "External training", "Kaggle (remote GPU)", "Google Colab (remote GPU)"]) {
+    for (const name of ["Local training", "External training", "Kaggle (remote CPU)", "Google Colab (remote CPU)"]) {
         expect(within(field).getByRole("option", { name })).toBeInTheDocument();
     }
 });

@@ -14,6 +14,8 @@ from backend.modules.crystal.models import WorkspaceScoped
 class ModelVersionStatus(StrEnum):
     """Lifecycle states for an immutable model version."""
 
+    CONVERTING = "converting"
+    CONVERSION_FAILED = "conversion_failed"
     UPLOADED = "uploaded"
     VALIDATING = "validating"
     READY = "ready"
@@ -68,6 +70,7 @@ class CrystalModelVersion(WorkspaceScoped, Base):
     version: Mapped[str] = mapped_column(String(64), nullable=False)
     format: Mapped[str] = mapped_column(String(32), nullable=False, default="onnx")
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    conversion_source_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
     checksum: Mapped[str] = mapped_column(String(128), nullable=False)
     metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     provenance_json: Mapped[dict] = mapped_column(

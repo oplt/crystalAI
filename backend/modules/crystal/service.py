@@ -80,7 +80,10 @@ def training_provider_capabilities() -> dict[str, TrainingProviderCapability]:
             reason=(
                 "Kaggle CLI and credentials are available for private CPU training."
                 if kaggle_ready
-                else "Install and authenticate the Kaggle CLI, then configure the Kaggle username and API token."
+                else (
+                    "Install and authenticate the Kaggle CLI, then configure the Kaggle "
+                    "username and API token."
+                )
             ),
             base_models=tuple(sorted(APPROVED_BASE_MODELS)),
             devices=("cpu",),

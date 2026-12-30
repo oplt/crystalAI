@@ -23,11 +23,11 @@ SegmentationBaseModel = Literal["crystal_binary_segmenter"]
 CLASSIFICATION_BASE_MODELS = frozenset(get_args(ClassificationBaseModel))
 SEGMENTATION_BASE_MODELS = frozenset(get_args(SegmentationBaseModel))
 SUPERVISED_BASE_MODELS = CLASSIFICATION_BASE_MODELS | SEGMENTATION_BASE_MODELS
-TrainingBaseModel = DetectionBaseModel | AnomalyBaseModel | ClassificationBaseModel | SegmentationBaseModel
+TrainingBaseModel = (
+    DetectionBaseModel | AnomalyBaseModel | ClassificationBaseModel | SegmentationBaseModel
+)
 APPROVED_BASE_MODELS = (
-    frozenset(get_args(DetectionBaseModel))
-    | ANOMALY_BASE_MODELS
-    | SUPERVISED_BASE_MODELS
+    frozenset(get_args(DetectionBaseModel)) | ANOMALY_BASE_MODELS | SUPERVISED_BASE_MODELS
 )
 APPROVED_DEVICES = frozenset({"cpu", "cuda:0", "cuda:1", "cuda:2", "cuda:3"})
 
@@ -150,7 +150,9 @@ class ExternalTrainingImport(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     dataset_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
-    evaluation: HeldOutEvaluation | AnomalyEvaluation | ClassificationEvaluation | SegmentationEvaluation
+    evaluation: (
+        HeldOutEvaluation | AnomalyEvaluation | ClassificationEvaluation | SegmentationEvaluation
+    )
     model_name: str | None = Field(default=None, min_length=1, max_length=128)
     model_id: str | None = Field(default=None, min_length=1, max_length=36)
     version: str | None = Field(default=None, min_length=1, max_length=64)

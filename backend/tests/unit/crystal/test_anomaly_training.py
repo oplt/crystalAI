@@ -152,7 +152,9 @@ async def test_anomaly_submission_rejects_incompatible_choices(problem):
     else:
         config["device"] = "cuda:0"
     with pytest.raises(HTTPException) as error:
-        await service._validate_training_choices(None, dataset.manifest_json, config, None)
+        await service._validate_training_choices(
+            None, dataset.manifest_json, config, provider="external", model_id=None
+        )
     assert error.value.status_code == 422
 
 

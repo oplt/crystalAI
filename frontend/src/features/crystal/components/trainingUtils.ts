@@ -86,36 +86,67 @@ export function trainingChoices(
 ) {
     const capability = module?.providers?.[provider];
     const task = versionTask(version);
-    const anomaly = task === "anomaly";
-    const supervised = task === "classification" || task === "semantic_segmentation";
     // Local worker readiness is resolved on demand at job creation; fall back to
     // the approved catalog when no worker has published readiness yet.
     const useFallback = provider === "local" && !(capability?.base_models?.length);
-    const baseCatalog = useFallback
-        ? anomaly
-            ? FALLBACK_ANOMALY_BASES
-            : task === "classification"
-              ? FALLBACK_CLASSIFICATION_BASES
-              : task === "semantic_segmentation"
-                ? FALLBACK_SEGMENTATION_BASES
-                : FALLBACK_DETECTION_BASES
-        : (capability?.base_models ?? []);
-    const bases = baseCatalog.filter((name) =>
-        anomaly
-            ? FALLBACK_ANOMALY_BASES.includes(name)
-            : task === "classification"
-              ? FALLBACK_CLASSIFICATION_BASES.includes(name)
-              : task === "semantic_segmentation"
-                ? FALLBACK_SEGMENTATION_BASES.includes(name)
-                : name.startsWith("yolo") && name.endsWith(".pt"),
-    );
-    const base = bases.includes(selectedBase) ? selectedBase : (bases[0] ?? "");
-    const deviceCatalog = useFallback ? FALLBACK_DEVICES : (capability?.devices ?? []);
-    const devices = deviceCatalog.filter((device) => !(anomaly || supervised) || device === "cpu");
-    const ready = useFallback
-        ? Boolean(capability?.enabled)
-        : providerSupportsTask(capability, task);
-    return { anomaly, supervised, task, bases, base, devices, ready };
+    return {
+        anomaly: task === "anomaly",
+        supervised: isSupervisedTask(task),
+        task,
+        ...baseChoices(capability, task, useFallback, selectedBase),
+        devices: deviceChoices(capability, task, useFallback),
+        ready: providerReady(capability, task, useFallback),
+    };
+}
+
+function isSupervisedTask(task: string) {
+    return task === "classification" || task === "semantic_segmentation";
+}
+
+function baseChoices(
+    capability: NonNullable<CrystalModule["providers"]>[string] | undefined,
+    task: string,
+    useFallback: boolean,
+    selectedBase: string,
+) {
+    const catalog = useFallback ? fallbackBases(task) : (capability?.base_models ?? []);
+    const bases = catalog.filter((name) => baseMatchesTask(name, task));
+    return { bases, base: bases.includes(selectedBase) ? selectedBase : (bases[0] ?? "") };
+}
+
+function deviceChoices(
+    capability: NonNullable<CrystalModule["providers"]>[string] | undefined,
+    task: string,
+    useFallback: boolean,
+) {
+    const devices = useFallback ? FALLBACK_DEVICES : (capability?.devices ?? []);
+    return devices.filter((device) => supportsDevice(task, device));
+}
+
+function fallbackBases(task: string) {
+    if (task === "anomaly") return FALLBACK_ANOMALY_BASES;
+    if (task === "classification") return FALLBACK_CLASSIFICATION_BASES;
+    if (task === "semantic_segmentation") return FALLBACK_SEGMENTATION_BASES;
+    return FALLBACK_DETECTION_BASES;
+}
+
+function baseMatchesTask(name: string, task: string) {
+    if (task === "anomaly") return FALLBACK_ANOMALY_BASES.includes(name);
+    if (task === "classification") return FALLBACK_CLASSIFICATION_BASES.includes(name);
+    if (task === "semantic_segmentation") return FALLBACK_SEGMENTATION_BASES.includes(name);
+    return name.startsWith("yolo") && name.endsWith(".pt");
+}
+
+function supportsDevice(task: string, device: string) {
+    return !["anomaly", "classification", "semantic_segmentation"].includes(task) || device === "cpu";
+}
+
+function providerReady(
+    capability: NonNullable<CrystalModule["providers"]>[string] | undefined,
+    task: string,
+    useFallback: boolean,
+) {
+    return useFallback ? Boolean(capability?.enabled) : providerSupportsTask(capability, task);
 }
 
 function providerSupportsTask(

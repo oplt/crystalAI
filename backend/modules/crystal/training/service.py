@@ -35,11 +35,11 @@ from backend.modules.crystal.training.models import (
 from backend.modules.crystal.training.providers import get_training_provider
 from backend.modules.crystal.training.schemas import (
     ANOMALY_BASE_MODELS,
-    AnomalyEvaluation,
     CLASSIFICATION_BASE_MODELS,
+    SEGMENTATION_BASE_MODELS,
+    AnomalyEvaluation,
     ClassificationEvaluation,
     HeldOutEvaluation,
-    SEGMENTATION_BASE_MODELS,
     SegmentationEvaluation,
     TrainingExecutionLimits,
     ValidatedTrainingConfig,
@@ -47,6 +47,8 @@ from backend.modules.crystal.training.schemas import (
 )
 
 _MAX_ANOMALY_IMAGE_SIZE = 1024
+_MAX_SUPERVISED_IMAGE_SIZE = 512
+_MIN_SUPERVISED_CLASSES = 2
 _ANOMALY_LEARNING_RATE = 0.001
 
 
@@ -61,8 +63,10 @@ def _training_task(base_model: str) -> str:
 
 
 def _inference_task(dataset_task: str) -> str:
-    return "segmentation" if dataset_task == "semantic_segmentation" else (
-        "object_detection" if dataset_task == "detection" else dataset_task
+    return (
+        "segmentation"
+        if dataset_task == "semantic_segmentation"
+        else ("object_detection" if dataset_task == "detection" else dataset_task)
     )
 
 
@@ -76,7 +80,7 @@ def _validate_supervised_snapshot_choices(manifest: dict, task: str) -> None:
             )
         return
     expected = set(range(len(classes)))
-    if len(expected) < 2:
+    if len(expected) < _MIN_SUPERVISED_CLASSES:
         raise HTTPException(
             status_code=422,
             detail="Classification training requires at least two classes.",
@@ -92,6 +96,7 @@ def _validate_supervised_snapshot_choices(manifest: dict, task: str) -> None:
                 status_code=422,
                 detail=f"Every classification class must appear in the {split} split.",
             )
+
 
 logger = logging.getLogger(__name__)
 
@@ -116,11 +121,14 @@ def training_inference_metadata(
                 raise ValueError("Supervised model signature does not match the dataset.")
             if expected_task == "classification":
                 if signature.get("class_names") != [
-                    item["name"] for item in sorted(manifest.get("classes", []), key=lambda item: item["id"])
+                    item["name"]
+                    for item in sorted(manifest.get("classes", []), key=lambda item: item["id"])
                 ]:
                     raise ValueError("Classification class names do not match the dataset.")
             elif signature.get("output_shape") != [1, 1, size, size]:
-                raise ValueError("Segmentation output shape does not match the configured image size.")
+                raise ValueError(
+                    "Segmentation output shape does not match the configured image size."
+                )
             return parsed
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -398,11 +406,17 @@ async def _published_training_dataset(
             status_code=409, detail="Training requires a published immutable dataset version."
         )
     if dataset_version.manifest_json.get("task_type", "detection") not in {
-        "detection", "anomaly", "classification", "semantic_segmentation"
+        "detection",
+        "anomaly",
+        "classification",
+        "semantic_segmentation",
     }:
         raise HTTPException(
             status_code=409,
-            detail=("Training jobs support detection, anomaly, classification and binary semantic segmentation."),
+            detail=(
+                "Training jobs support detection, anomaly, classification and binary "
+                "semantic segmentation."
+            ),
         )
     try:
         validate_training_snapshot(dataset_version.manifest_json, dataset_version.checksum)
@@ -429,20 +443,23 @@ def _require_provider_ready(provider: str) -> None:
 
 
 async def _validate_training_choices(
-    db: AsyncSession, manifest: dict, config: dict, model_id: str | None
+    db: AsyncSession, manifest: dict, config: dict, provider: str, model_id: str | None
 ) -> None:
     task = manifest.get("task_type", "detection")
     expected_task = _training_task(config["base_model"])
     if task != expected_task:
         raise HTTPException(
             status_code=422,
-            detail=(
-                "Choose a base model that matches the dataset task."
-            ),
+            detail=("Choose a base model that matches the dataset task."),
         )
     anomaly = expected_task == "anomaly"
+    if provider in {"kaggle", "colab"} and config["device"] != "cpu":
+        raise HTTPException(
+            status_code=422,
+            detail="Kaggle and Colab training packages use the locked CPU runtime.",
+        )
     if expected_task in {"classification", "semantic_segmentation"} and (
-        config["device"] != "cpu" or config["image_size"] > 512
+        config["device"] != "cpu" or config["image_size"] > _MAX_SUPERVISED_IMAGE_SIZE
     ):
         raise HTTPException(
             status_code=422,
@@ -525,7 +542,9 @@ async def create_job(  # noqa: PLR0913, C901
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     dataset_version = await _published_training_dataset(db, dataset_version_id, max_items)
-    await _validate_training_choices(db, dataset_version.manifest_json, normalized_config, model_id)
+    await _validate_training_choices(
+        db, dataset_version.manifest_json, normalized_config, provider, model_id
+    )
 
     payload = {
         "dataset_version_id": dataset_version_id,
@@ -819,13 +838,11 @@ async def _complete_local_training(
         return
 
     test_metrics = result.metrics.get("test", {})
-    evaluation_schema = (
-        {
-            "anomaly": AnomalyEvaluation,
-            "classification": ClassificationEvaluation,
-            "semantic_segmentation": SegmentationEvaluation,
-        }.get(dataset_version.manifest_json.get("task_type"), HeldOutEvaluation)
-    )
+    evaluation_schema = {
+        "anomaly": AnomalyEvaluation,
+        "classification": ClassificationEvaluation,
+        "semantic_segmentation": SegmentationEvaluation,
+    }.get(dataset_version.manifest_json.get("task_type"), HeldOutEvaluation)
     try:
         test_metrics = evaluation_schema.model_validate(test_metrics).model_dump()
     except ValueError as exc:

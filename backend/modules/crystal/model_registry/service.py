@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import hashlib
+import logging
 import re
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -15,6 +16,7 @@ from backend.core.audit import AuditRepository
 from backend.core.config import settings
 from backend.core.storage import ObjectStorage
 from backend.modules.crystal.model_registry import repository
+from backend.modules.crystal.model_registry.conversion import convert_yolo_checkpoint
 from backend.modules.crystal.model_registry.models import (
     CrystalModel,
     CrystalModelVersion,
@@ -33,6 +35,7 @@ from backend.modules.crystal.model_registry.validation import (
 from backend.modules.crystal.permissions import authorize_crystal_operator
 
 _SAFE_STORAGE_COMPONENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+logger = logging.getLogger(__name__)
 
 
 def _validate_storage_component(value: str, *, label: str, max_length: int = 128) -> None:
@@ -138,8 +141,10 @@ async def delete_model(db: AsyncSession, *, user_id: str, model_id: str) -> None
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found.")
     # Delete artifacts from storage (best-effort; DB deletion should still proceed)
     for version in model.versions:
-        with contextlib.suppress(Exception):
-            await _delete_artifact(version.storage_key)
+        for storage_key in (version.storage_key, version.conversion_source_key):
+            if storage_key:
+                with contextlib.suppress(Exception):
+                    await _delete_artifact(storage_key)
     await repository.delete_model(db, model)
     await AuditRepository(db).log(
         "crystal.model.deleted",
@@ -169,6 +174,34 @@ async def _prepare_upload_metadata(content: bytes, metadata: dict, *, task: str)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
+async def _prepare_model_upload_metadata(
+    content: bytes,
+    metadata: dict,
+    *,
+    task: str,
+    model_format: str,
+    commit: bool,
+) -> dict:
+    if model_format != "pt":
+        return await _prepare_upload_metadata(content, metadata, task=task)
+    if not commit:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="YOLO checkpoint conversion requires a committed model version.",
+        )
+    if task not in {"object_detection", "classification"}:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="YOLO checkpoints support object detection or classification models.",
+        )
+    if metadata.get("task", task) != task:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Artifact task must match the registered model task.",
+        )
+    return {**metadata, "task": task}
+
+
 async def upload_model_version(  # noqa: PLR0913
     db: AsyncSession,
     *,
@@ -183,10 +216,11 @@ async def upload_model_version(  # noqa: PLR0913
     commit: bool = True,
 ) -> CrystalModelVersion:
     model = await get_model(db, user_id=user_id, model_id=model_id, editor=True)
+    normalized_format = model_format.lower()
     try:
         _validate_storage_component(model.id, label="model identifier")
         _validate_storage_component(version, label="model version", max_length=64)
-        validate_upload_filename(filename, model_format)
+        validate_upload_filename(filename, normalized_format)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
@@ -207,39 +241,197 @@ async def upload_model_version(  # noqa: PLR0913
             detail="Uploaded artifact exceeds the maximum allowed size.",
         )
 
-    metadata_json = await _prepare_upload_metadata(
-        content, metadata_json, task=getattr(model, "task_type", "object_detection")
+    task_type = getattr(model, "task_type", "object_detection")
+    metadata_json = await _prepare_model_upload_metadata(
+        content,
+        metadata_json,
+        task=task_type,
+        model_format=normalized_format,
+        commit=commit,
     )
 
     checksum = hashlib.sha256(content).hexdigest()
+    is_checkpoint = normalized_format == "pt"
     storage_key = f"crystal/models/{model.id}/{version}/{uuid4()}.onnx"
+    source_key = f"crystal/model-conversions/{model.id}/{uuid4()}.pt" if is_checkpoint else None
     try:
-        await _store_artifact(storage_key, content)
+        await _store_artifact(source_key or storage_key, content)
         entity = await repository.create_version(
             db,
             model_id=model.id,
             version=version,
-            model_format=model_format.lower(),
+            model_format="onnx" if is_checkpoint else normalized_format,
             storage_key=storage_key,
             checksum=checksum,
             metadata_json=metadata_json,
             provenance_json=provenance_json,
             created_by_id=user_id,
+            status=(
+                ModelVersionStatus.CONVERTING.value
+                if is_checkpoint
+                else ModelVersionStatus.UPLOADED.value
+            ),
+            conversion_source_key=source_key,
         )
         if commit:
             await db.commit()
         return entity
     except IntegrityError as exc:
         await db.rollback()
-        await _delete_artifact(storage_key)
+        await _delete_artifact(source_key or storage_key)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Version '{version}' already exists for this model.",
         ) from exc
     except Exception:
         await db.rollback()
-        await _delete_artifact(storage_key)
+        await _delete_artifact(source_key or storage_key)
         raise
+
+
+async def queue_model_conversion(db: AsyncSession, version: CrystalModelVersion) -> None:
+    source_key = version.conversion_source_key
+    if version.status != ModelVersionStatus.CONVERTING.value or not source_key:
+        return
+    from backend.workers.dev_worker_supervisor import signal_worker_start  # noqa: PLC0415
+    from backend.workers.tasks import convert_crystal_model_checkpoint_task  # noqa: PLC0415
+
+    try:
+        try:
+            await signal_worker_start("ai-batch")
+        except Exception as exc:
+            logger.warning(
+                "Unable to signal the ai-batch worker for model conversion error_type=%s",
+                type(exc).__name__,
+                extra={"event": "model_conversion_worker_start_failed", "version_id": version.id},
+            )
+        await asyncio.to_thread(
+            convert_crystal_model_checkpoint_task.apply_async,
+            kwargs={"version_id": version.id},
+            task_id=f"model-conversion-{version.id}",
+        )
+    except Exception as exc:
+        await db.rollback()
+        current = await repository.get_version(db, version.id)
+        if current and current.status == ModelVersionStatus.CONVERTING.value:
+            await repository.finish_conversion(
+                db,
+                version=current,
+                source_key=source_key,
+                status=ModelVersionStatus.CONVERSION_FAILED.value,
+                validation_error="Could not queue checkpoint conversion. Upload the file again.",
+            )
+            await db.commit()
+        try:
+            await _delete_artifact(source_key)
+        except Exception as cleanup_error:
+            logger.warning(
+                "Could not clean unqueued model checkpoint version_id=%s error_type=%s",
+                version.id,
+                type(cleanup_error).__name__,
+                extra={"event": "model_conversion_source_cleanup_failed", "version_id": version.id},
+            )
+        logger.exception(
+            "Unable to queue model checkpoint conversion version_id=%s",
+            version.id,
+            extra={"event": "model_conversion_enqueue_failed", "version_id": version.id},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not queue checkpoint conversion. Try uploading again.",
+        ) from exc
+
+
+async def convert_model_version(db: AsyncSession, *, version_id: str) -> None:
+    version = await repository.get_version(db, version_id)
+    if (
+        version is None
+        or version.status != ModelVersionStatus.CONVERTING.value
+        or not version.conversion_source_key
+    ):
+        return
+    source_key = version.conversion_source_key
+    output_written = False
+    converted_storage_key: str | None = None
+    cleanup_source = False
+    try:
+        checkpoint = await _load_artifact(source_key)
+        if hashlib.sha256(checkpoint).hexdigest() != version.checksum:
+            raise ValueError("Uploaded checkpoint checksum mismatch.")
+        converted = await asyncio.to_thread(
+            convert_yolo_checkpoint,
+            checkpoint,
+            task_type=version.model.task_type,
+        )
+        metadata = await _prepare_upload_metadata(
+            converted, version.metadata_json, task=version.model.task_type
+        )
+        validation = await asyncio.to_thread(
+            validate_onnx_artifact_isolated, converted, metadata=metadata
+        )
+        if not validation.valid:
+            raise ValueError(validation.error or "Converted ONNX artifact is invalid.")
+        converted_storage_key = (
+            f"crystal/models/{version.model_id}/{version.version}/{uuid4()}.onnx"
+        )
+        await _store_artifact(converted_storage_key, converted)
+        output_written = True
+        updated = await repository.finish_conversion(
+            db,
+            version=version,
+            source_key=source_key,
+            status=ModelVersionStatus.UPLOADED.value,
+            checksum=hashlib.sha256(converted).hexdigest(),
+            metadata_json=metadata,
+            storage_key=converted_storage_key,
+        )
+        if updated is None:
+            await db.rollback()
+            await _delete_artifact(converted_storage_key)
+            output_written = False
+            cleanup_source = True
+            return
+        await db.commit()
+        cleanup_source = True
+    except Exception:
+        await db.rollback()
+        current = await repository.get_version(db, version_id)
+        if current and current.status == ModelVersionStatus.CONVERTING.value:
+            await repository.finish_conversion(
+                db,
+                version=current,
+                source_key=source_key,
+                status=ModelVersionStatus.CONVERSION_FAILED.value,
+                validation_error=(
+                    "Could not convert this checkpoint. Verify it is a supported Ultralytics "
+                    "YOLO model for this task."
+                ),
+            )
+            await db.commit()
+            cleanup_source = True
+        else:
+            cleanup_source = True
+        if output_written and converted_storage_key is not None:
+            await _delete_artifact(converted_storage_key)
+        logger.exception(
+            "Model checkpoint conversion failed version_id=%s",
+            version_id,
+            extra={"event": "model_conversion_failed", "version_id": version_id},
+        )
+    finally:
+        if cleanup_source:
+            try:
+                await _delete_artifact(source_key)
+            except Exception as exc:
+                logger.warning(
+                    "Could not clean staged model checkpoint version_id=%s error_type=%s",
+                    version_id,
+                    type(exc).__name__,
+                    extra={
+                        "event": "model_conversion_source_cleanup_failed",
+                        "version_id": version_id,
+                    },
+                )
 
 
 async def list_model_versions(

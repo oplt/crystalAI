@@ -19,25 +19,6 @@ const detectionSchema = fields
         ...rest,
         evaluation: { map50, map50_95, precision, recall },
     }));
-const metadataSchema = z
-    .string()
-    .min(1, "Paste metadata.json from the anomaly trainer.")
-    .transform((value, ctx) => {
-        try {
-            const parsed: unknown = JSON.parse(value);
-            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
-        } catch {
-            /* Report malformed JSON as a field error. */
-        }
-        ctx.addIssue({ code: "custom", message: "Calibration metadata must be a JSON object." });
-        return z.NEVER;
-    });
-const anomalySchema = fields
-    .extend({ precision: metric, recall: metric, f1: metric, accuracy: metric, metadata: metadataSchema })
-    .transform(({ precision, recall, f1, accuracy, ...rest }) => ({
-        ...rest,
-        evaluation: { precision, recall, f1, accuracy },
-    }));
 function parseMetadata(label: string) {
     return z
         .string()
@@ -53,18 +34,73 @@ function parseMetadata(label: string) {
             return z.NEVER;
         });
 }
-const supervisedMetadataSchema = fields
+const anomalySchema = fields
+    .extend({
+        precision: metric,
+        recall: metric,
+        f1: metric,
+        accuracy: metric,
+        metadata: parseMetadata("calibration metadata.json"),
+    })
+    .transform(({ precision, recall, f1, accuracy, ...rest }) => ({
+        ...rest,
+        evaluation: { precision, recall, f1, accuracy },
+    }));
+const classificationSchema = fields
     .extend({
         accuracy: metric,
         macroF1: metric,
         sampleCount: z.coerce.number().int().positive(),
         metadata: parseMetadata("metadata.json"),
     })
-    .transform(({ accuracy, macroF1, sampleCount, metadata, ...rest }) => ({
+    .transform(({ accuracy, macroF1, sampleCount, ...rest }) => ({
         ...rest,
-        metadata,
         evaluation: { accuracy, macro_f1: macroF1, sample_count: sampleCount },
     }));
+const segmentationSchema = fields
+    .extend({
+        precision: metric,
+        recall: metric,
+        f1: metric,
+        iou: metric,
+        metadata: parseMetadata("metadata.json"),
+    })
+    .transform(({ precision, recall, f1, iou, ...rest }) => ({
+        ...rest,
+        evaluation: { precision, recall, f1, iou },
+    }));
+
+const metricsByTask: Record<string, { name: string; label: string }[]> = {
+    detection: [
+        { name: "map50", label: "mAP50" },
+        { name: "map50_95", label: "mAP50–95" },
+        { name: "precision", label: "Precision" },
+        { name: "recall", label: "Recall" },
+    ],
+    anomaly: [
+        { name: "precision", label: "Precision" },
+        { name: "recall", label: "Recall" },
+        { name: "f1", label: "F1" },
+        { name: "accuracy", label: "Accuracy" },
+    ],
+    classification: [
+        { name: "accuracy", label: "Accuracy" },
+        { name: "macroF1", label: "Macro F1" },
+    ],
+    semantic_segmentation: [
+        { name: "precision", label: "Precision" },
+        { name: "recall", label: "Recall" },
+        { name: "f1", label: "F1" },
+        { name: "iou", label: "IoU" },
+    ],
+};
+
+function importSchema(task: string): z.ZodType<Omit<CrystalTrainingJobImportInput, "jobId">> {
+    if (task === "anomaly") return anomalySchema;
+    if (task === "classification") return classificationSchema;
+    if (task === "semantic_segmentation") return segmentationSchema;
+    return detectionSchema;
+}
 
 function testSampleCount(job: CrystalTrainingJob) {
     const items = job.dataset_snapshot_json?.items;
@@ -75,45 +111,14 @@ function testSampleCount(job: CrystalTrainingJob) {
 }
 
 export function ExternalTrainingImportForm({ job, onSuccess }: { job: CrystalTrainingJob; onSuccess?: () => void }) {
-    const task = job.dataset_snapshot_json?.task_type;
+    const rawTask = job.dataset_snapshot_json?.task_type;
+    const task = typeof rawTask === "string" ? rawTask : "detection";
     const anomaly = task === "anomaly";
     const classification = task === "classification";
-    const segmentation = task === "semantic_segmentation";
     const metadataId = useId();
-    const supervised = classification || segmentation;
-    const schema: z.ZodType<Omit<CrystalTrainingJobImportInput, "jobId">> = anomaly
-        ? anomalySchema
-        : classification
-          ? supervisedMetadataSchema
-          : segmentation
-            ? fields
-                  .extend({ precision: metric, recall: metric, f1: metric, iou: metric, metadata: parseMetadata("metadata.json") })
-                  .transform(({ precision, recall, f1, iou, metadata, ...rest }) => ({
-                      ...rest,
-                      metadata,
-                      evaluation: { precision, recall, f1, iou },
-                  }))
-            : detectionSchema;
-    const metrics = classification
-        ? [{ name: "accuracy", label: "Accuracy" }, { name: "macroF1", label: "Macro F1" }]
-        : segmentation
-          ? [
-                { name: "precision", label: "Precision" },
-                { name: "recall", label: "Recall" },
-                { name: "f1", label: "F1" },
-                { name: "iou", label: "IoU" },
-            ]
-          : anomaly
-            ? [
-                  { name: "f1", label: "F1" },
-                  { name: "accuracy", label: "Accuracy" },
-              ]
-            : [
-                  { name: "map50", label: "mAP50" },
-                  { name: "map50_95", label: "mAP50–95" },
-                  { name: "precision", label: "Precision" },
-                  { name: "recall", label: "Recall" },
-              ];
+    const schema = importSchema(task);
+    const metrics = metricsByTask[task] ?? metricsByTask.detection;
+    const requiresMetadata = task !== "detection";
     return (
         <OperationForm
             schema={schema}
@@ -133,7 +138,7 @@ export function ExternalTrainingImportForm({ job, onSuccess }: { job: CrystalTra
             {classification ? (
                 <input type="hidden" name="sampleCount" value={testSampleCount(job)} />
             ) : null}
-            {anomaly || supervised ? (
+            {requiresMetadata ? (
                 <Field>
                     <FieldLabel htmlFor={metadataId}>{anomaly ? "Calibration metadata JSON" : "Model metadata JSON"}</FieldLabel>
                     <Textarea id={metadataId} name="metadata" required maxLength={32768} />

@@ -476,7 +476,12 @@ def test_external_capability_does_not_depend_on_local_readiness():
     capabilities = training_service.training_provider_capabilities()
     assert not capabilities["local"].ready
     assert capabilities["external"].enabled and capabilities["external"].ready
-    assert capabilities["external"].supported_tasks == ("object_detection", "anomaly")
+    assert capabilities["external"].supported_tasks == (
+        "object_detection",
+        "anomaly",
+        "classification",
+        "semantic_segmentation",
+    )
 
 
 @pytest.mark.asyncio

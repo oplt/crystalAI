@@ -38,6 +38,20 @@ def run_crystal_training_task(
     run_async_in_sync_context(execute())
 
 
+@celery_app.task(name="backend.workers.tasks.convert_crystal_model_checkpoint_task")
+def convert_crystal_model_checkpoint_task(*, version_id: str) -> None:
+    """Convert one staged Ultralytics checkpoint into the registered ONNX artifact."""
+    from backend.core.db.session import SessionLocal  # noqa: PLC0415
+    from backend.modules.crystal.model_registry import service  # noqa: PLC0415
+    from backend.workers.async_dispatch import run_async_in_sync_context  # noqa: PLC0415
+
+    async def execute() -> None:
+        async with SessionLocal() as db:
+            await service.convert_model_version(db, version_id=version_id)
+
+    run_async_in_sync_context(execute())
+
+
 @celery_app.task(name="backend.workers.tasks.run_crystal_evaluation_task")
 def run_crystal_evaluation_task(
     *,

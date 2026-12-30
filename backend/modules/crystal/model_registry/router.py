@@ -116,10 +116,11 @@ async def upload_model_version(  # noqa: PLR0913, PLR0917 - multipart form bound
         model_id=model_id,
         version=version,
         model_format=model_format,
-        filename=file.filename or "model.onnx",
+        filename=file.filename or ("model.pt" if model_format.lower() == "pt" else "model.onnx"),
         content=content,
         metadata_json=metadata_json,
     )
+    await service.queue_model_conversion(db, entity)
     return _version_response(entity)
 
 

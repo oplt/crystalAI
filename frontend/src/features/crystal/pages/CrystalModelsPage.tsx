@@ -149,7 +149,7 @@ export default function CrystalModelsPage() {
             <Stack gap="lg">
                 <PageHeader
                     title="Models"
-                    description="Upload ONNX versions, validate them, and approve them for use."
+                    description="Upload ONNX models or Ultralytics YOLO checkpoints, then validate and approve versions for use."
                     icon={<Box aria-hidden="true" />}
                     primaryAction={
                         <div className="flex gap-2">

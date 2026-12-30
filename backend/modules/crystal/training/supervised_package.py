@@ -72,7 +72,8 @@ def supervised_package(dataset_version, config: dict, storage: ObjectStorage) ->
                     if hashlib.sha256(content).hexdigest() != record["checksum"]:
                         raise ValueError("Dataset object checksum mismatch.")
                     extension = Path(key).suffix.lower()
-                    path = f"dataset/{position:06d}{'-mask' if key != item['storage_key'] else ''}{extension}"
+                    suffix = "-mask" if key != item["storage_key"] else ""
+                    path = f"dataset/{position:06d}{suffix}{extension}"
                     index[key] = path
                     write(path, content)
             write("archive-index.json", json.dumps(index, sort_keys=True).encode())

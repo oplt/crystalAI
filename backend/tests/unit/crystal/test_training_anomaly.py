@@ -111,7 +111,9 @@ async def test_anomaly_dataset_can_create_external_job_and_verified_package(monk
 async def test_dataset_task_must_match_training_base(task, base):
     config = {**anomaly_config(), "base_model": base}
     with pytest.raises(HTTPException) as error:
-        await service._validate_training_choices(Mock(), {"task_type": task}, config, None)
+        await service._validate_training_choices(
+            Mock(), {"task_type": task}, config, provider="external", model_id=None
+        )
     assert error.value.status_code == 422
 
 
@@ -119,7 +121,9 @@ async def test_dataset_task_must_match_training_base(task, base):
 @pytest.mark.parametrize("base", ["efficientad", "patchcore"])
 async def test_anomalib_base_is_accepted_for_anomaly_snapshot(base):
     config = {**anomaly_config(), "base_model": base, "image_size": 256}
-    await service._validate_training_choices(Mock(), {"task_type": "anomaly"}, config, None)
+    await service._validate_training_choices(
+        Mock(), {"task_type": "anomaly"}, config, provider="external", model_id=None
+    )
 
 
 @pytest.mark.parametrize(

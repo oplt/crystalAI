@@ -11,12 +11,29 @@ from backend.modules.crystal.inspections.schemas import (
 )
 from backend.modules.crystal.inspections.service import validate_image_upload
 from backend.modules.crystal.model_registry import service
+from backend.modules.crystal.model_registry.validation import validate_upload_filename
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 
 PNG_1X1 = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 )
+
+
+@pytest.mark.parametrize(("filename", "model_format"), [("model.onnx", "onnx"), ("model.pt", "pt")])
+def test_model_upload_accepts_supported_artifact_format(filename: str, model_format: str) -> None:
+    validate_upload_filename(filename, model_format)
+
+
+@pytest.mark.parametrize(
+    ("filename", "model_format"),
+    [("model.pt", "onnx"), ("model.onnx", "pt"), ("model.pth", "pt"), ("model.pkl", "pt")],
+)
+def test_model_upload_rejects_mismatched_or_unsafe_artifact_format(
+    filename: str, model_format: str
+) -> None:
+    with pytest.raises(ValueError):
+        validate_upload_filename(filename, model_format)
 
 
 def test_image_filename_length_is_bounded() -> None:
@@ -69,6 +86,40 @@ async def test_model_version_rejects_path_traversal(monkeypatch) -> None:
 
     assert exc_info.value.status_code == 400
     store.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_pt_model_version_stages_checkpoint_for_async_onnx_conversion(monkeypatch) -> None:
+    model = SimpleNamespace(id="model-1", task_type="object_detection")
+    monkeypatch.setattr(service, "get_model", AsyncMock(return_value=model))
+    store = AsyncMock()
+    monkeypatch.setattr(service, "_store_artifact", store)
+    create_version = AsyncMock(
+        return_value=SimpleNamespace(
+            id="version-1", status="converting", conversion_source_key="staged.pt"
+        )
+    )
+    monkeypatch.setattr(service.repository, "create_version", create_version)
+    db = SimpleNamespace(commit=AsyncMock())
+
+    version = await service.upload_model_version(
+        db,
+        user_id="user-1",
+        model_id=model.id,
+        version="1.0.0",
+        model_format="pt",
+        filename="checkpoint.pt",
+        content=b"checkpoint",
+        metadata_json={},
+    )
+
+    assert version.status == "converting"
+    assert store.await_args.args[0].endswith(".pt")
+    assert store.await_args.args[1] == b"checkpoint"
+    assert create_version.await_args.kwargs["model_format"] == "onnx"
+    assert create_version.await_args.kwargs["status"] == "converting"
+    assert create_version.await_args.kwargs["conversion_source_key"].endswith(".pt")
+    assert db.commit.await_count == 1
 
 
 @pytest.mark.asyncio

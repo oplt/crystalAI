@@ -6,7 +6,7 @@ import { OperationForm, RecordSelect, TextField } from "../configuration/Operati
 import { useTrainingDataset } from "../hooks/useTrainingDataset";
 import { TrainingDatasetPicker } from "./TrainingDatasetPicker";
 import { TrainingParameters } from "./TrainingParameters";
-import { allTrainingProviders, trainingChoices } from "./trainingUtils";
+import { allTrainingProviders, trainingChoices, trainingProviderLabel } from "./trainingUtils";
 
 const createJobSchema = z.object({
     name: z.string().trim().min(1, "Job name is required.").max(128),
@@ -30,6 +30,69 @@ function activeProvider(selected: string, providers: { id: string }[], module: C
     const available = (id: string) => Boolean(module?.providers?.[id]?.enabled);
     if (providers.some((item) => item.id === selected) && (!module || available(selected))) return selected;
     return providers.find((item) => available(item.id))?.id ?? providers[0]?.id ?? "external";
+}
+
+type TrainingChoices = ReturnType<typeof trainingChoices>;
+
+function actionLabel(provider: string) {
+    const labels: Record<string, string> = {
+        local: "Start training",
+        kaggle: "Submit to Kaggle",
+        colab: "Create Colab notebook",
+    };
+    return labels[provider] ?? "Create training package";
+}
+
+function providerHelp(provider: string) {
+    const descriptions: Record<string, string> = {
+        local: "Train automatically on a connected local worker.",
+        kaggle: "Submit a private Kaggle CPU kernel. Import the trained model and evaluation back here.",
+        colab: "Generate a Google Colab CPU notebook. Run it and import the trained model back here.",
+    };
+    return descriptions[provider] ?? "Train in your own environment using a downloadable package.";
+}
+
+function providerIssue(
+    capability: NonNullable<CrystalModule["providers"]>[string] | undefined,
+    provider: string,
+    task: string,
+) {
+    if (capability?.enabled && !capability.ready) return capability.reason;
+    return `${trainingProviderLabel(provider)} does not support ${task.replaceAll("_", " ")} training.`;
+}
+
+function BaseModelHelp({ choices }: { choices: TrainingChoices }) {
+    const descriptions: Record<string, string> = {
+        anomaly:
+            "The starting model learns from normal training images and calibrates on normal validation images. The test split stays held out.",
+        classification:
+            "A compact classifier learns one image class per sample and is measured only on the held out test split.",
+        semantic_segmentation:
+            "A compact binary mask model learns background and defect pixels; test masks are reserved for final evaluation.",
+    };
+    return (
+        <p className="text-sm text-muted-foreground" id="training-base-help">
+            {descriptions[choices.task] ??
+                "The starting checkpoint for training a detector. Uploaded ONNX files are for inference; training needs a trainable YOLO checkpoint."}
+        </p>
+    );
+}
+
+function TrainingReview({ provider, anomaly }: { provider: string; anomaly: boolean }) {
+    const review: Record<string, string> = {
+        local: "The isolated worker will queue this snapshot for training on the selected device. Track progress here and review the registered model when training completes.",
+        kaggle:
+            "A private Kaggle dataset and CPU kernel will be created from this snapshot. After the remote training finishes, import the ONNX model and held-out evaluation here to register the result.",
+        colab:
+            "A Google Colab notebook with CPU execution will be generated for this snapshot. Download and run it, then import the ONNX model and held-out evaluation here to register the result.",
+    };
+    const external = `Creates a downloadable package for this published snapshot. Run it in your own training environment, then import the ONNX model and held-out evaluation${anomaly ? " with calibration metadata" : ""}. The selected device applies to that environment.`;
+    return (
+        <div className="space-y-2 rounded-sm border border-border p-4 text-sm" aria-label="Training review">
+            <p className="font-medium">What happens next</p>
+            <p>{review[provider] ?? external}</p>
+        </div>
+    );
 }
 
 export function TrainingJobForm({
@@ -61,15 +124,7 @@ export function TrainingJobForm({
             schema={createJobSchema}
             mutationFn={(payload) => crystalApi.createTrainingJob(payload)}
             invalidate={[queryKeys.crystal.training]}
-            label={
-                provider === "local"
-                    ? "Start training"
-                    : provider === "kaggle"
-                      ? "Submit to Kaggle"
-                      : provider === "colab"
-                        ? "Create Colab notebook"
-                        : "Create training package"
-            }
+            label={actionLabel(provider)}
             submitDisabled={blocked}
             onSuccess={(job) => {
                 setRequestKey(crypto.randomUUID());
@@ -92,20 +147,10 @@ export function TrainingJobForm({
                 }}
             />
             <p id={`${helpId}-provider`} className="text-sm text-muted-foreground">
-                {provider === "local"
-                    ? "Train automatically on a connected local worker."
-                    : provider === "kaggle"
-                      ? "Submit a private Kaggle CPU kernel. Import the trained model and evaluation back here."
-                      : provider === "colab"
-                        ? "Generate a Google Colab CPU notebook. Run it and import the trained model back here."
-                        : "Train in your own environment using a downloadable package."}
+                {providerHelp(provider)}
             </p>
             {!choices.ready ? (
-                <p className="text-sm text-muted-foreground">
-                    {providerCapability?.enabled && !providerCapability.ready
-                        ? providerCapability.reason
-                        : `${trainingProviderLabel(provider)} does not support ${choices.task.replaceAll("_", " ")} training.`}
-                </p>
+                <p className="text-sm text-muted-foreground">{providerIssue(providerCapability, provider, choices.task)}</p>
             ) : null}
             <RecordSelect
                 name="base_model"
@@ -125,15 +170,7 @@ export function TrainingJobForm({
                 value={choices.base}
                 onChange={(event) => setBase(event.target.value)}
             />
-            <p id={`${helpId}-base`} className="text-sm text-muted-foreground">
-                {choices.anomaly
-                    ? "The starting model learns from normal training images and calibrates on normal validation images. The test split stays held out."
-                    : choices.task === "classification"
-                      ? "A compact classifier learns one image class per sample and is measured only on the held out test split."
-                      : choices.task === "semantic_segmentation"
-                        ? "A compact binary mask model learns background and defect pixels; test masks are reserved for final evaluation."
-                    : "The starting checkpoint for training a detector. Uploaded ONNX files are for inference; training needs a trainable YOLO checkpoint."}
-            </p>
+            <BaseModelHelp choices={choices} />
             {choices.anomaly || choices.supervised ? (
                 <input type="hidden" name="device" value="cpu" />
             ) : (
@@ -152,32 +189,7 @@ export function TrainingJobForm({
                 task={choices.task}
             />
             <input type="hidden" name="idempotency_key" value={requestKey} />
-            <div className="space-y-2 rounded-sm border border-border p-4 text-sm" aria-label="Training review">
-                <p className="font-medium">What happens next</p>
-                {provider === "local" ? (
-                    <p>
-                        The isolated worker will queue this snapshot for training on the selected device. Track progress
-                        here and review the registered model when training completes.
-                    </p>
-                ) : provider === "kaggle" ? (
-                    <p>
-                        A private Kaggle dataset and CPU kernel will be created from this snapshot. After the remote
-                        training finishes, import the ONNX model and held-out evaluation here to register the result.
-                    </p>
-                ) : provider === "colab" ? (
-                    <p>
-                        A Google Colab notebook with CPU execution will be generated for this snapshot. Download and
-                        run it, then import the ONNX model and held-out evaluation here to register the result.
-                    </p>
-                ) : (
-                    <p>
-                        Creates a downloadable package for this published snapshot. Run the package in your own training
-                        environment, then import the ONNX model and held-out evaluation
-                        {choices.anomaly ? " with calibration metadata" : ""}. The selected device applies to that
-                        external environment.
-                    </p>
-                )}
-            </div>
+            <TrainingReview provider={provider} anomaly={choices.anomaly} />
         </OperationForm>
     );
 }

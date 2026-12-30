@@ -131,3 +131,98 @@ async def test_validation_repairs_legacy_metadata_using_registry_task(monkeypatc
     prepare.assert_awaited_once_with(artifact, {}, task="anomaly")
     assert updated.status == "ready"
     assert updated.metadata_json["task"] == "anomaly"
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_conversion_persists_only_validated_onnx(monkeypatch):
+    checkpoint = b"trusted-yolo-checkpoint"
+    converted = b"converted-onnx"
+    entity = SimpleNamespace(
+        id="version-1",
+        model_id="model-1",
+        version="1.0.0",
+        status="converting",
+        storage_key="placeholder.onnx",
+        conversion_source_key="staged.pt",
+        checksum=hashlib.sha256(checkpoint).hexdigest(),
+        metadata_json={"task": "object_detection"},
+        model=SimpleNamespace(task_type="object_detection"),
+    )
+    monkeypatch.setattr(service.repository, "get_version", AsyncMock(return_value=entity))
+    monkeypatch.setattr(service, "_load_artifact", AsyncMock(return_value=checkpoint))
+    monkeypatch.setattr(service, "convert_yolo_checkpoint", lambda *_args, **_kwargs: converted)
+    monkeypatch.setattr(
+        service,
+        "_prepare_upload_metadata",
+        AsyncMock(return_value={"task": "object_detection"}),
+    )
+    monkeypatch.setattr(
+        service,
+        "validate_onnx_artifact_isolated",
+        lambda *_args, **_kwargs: ArtifactValidationResult(valid=True),
+    )
+    store = AsyncMock()
+    delete = AsyncMock()
+    monkeypatch.setattr(service, "_store_artifact", store)
+    monkeypatch.setattr(service, "_delete_artifact", delete)
+    finish = AsyncMock(return_value=entity)
+    monkeypatch.setattr(service.repository, "finish_conversion", finish)
+    db = SimpleNamespace(commit=AsyncMock(), rollback=AsyncMock())
+
+    await service.convert_model_version(db, version_id=entity.id)
+
+    assert store.await_args.args[0].endswith(".onnx")
+    assert store.await_args.args[1] == converted
+    assert finish.await_args.kwargs["status"] == "uploaded"
+    assert finish.await_args.kwargs["checksum"] == hashlib.sha256(converted).hexdigest()
+    assert finish.await_args.kwargs["storage_key"] == store.await_args.args[0]
+    delete.assert_awaited_once_with("staged.pt")
+    db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_conversion_failure_is_visible_and_cleans_staging(monkeypatch):
+    checkpoint = b"invalid-yolo-checkpoint"
+    entity = SimpleNamespace(
+        id="version-1",
+        model_id="model-1",
+        version="1.0.0",
+        status="converting",
+        storage_key="placeholder.onnx",
+        conversion_source_key="staged.pt",
+        checksum=hashlib.sha256(checkpoint).hexdigest(),
+        metadata_json={"task": "object_detection"},
+        model=SimpleNamespace(task_type="object_detection"),
+    )
+    monkeypatch.setattr(service.repository, "get_version", AsyncMock(return_value=entity))
+    monkeypatch.setattr(service, "_load_artifact", AsyncMock(return_value=checkpoint))
+
+    def fail_conversion(*_args, **_kwargs):
+        raise RuntimeError("invalid checkpoint")
+
+    monkeypatch.setattr(
+        service,
+        "convert_yolo_checkpoint",
+        fail_conversion,
+    )
+    finish = AsyncMock(side_effect=lambda _db, **kwargs: _finish(entity, **kwargs))
+    monkeypatch.setattr(service.repository, "finish_conversion", finish)
+    store = AsyncMock()
+    delete = AsyncMock()
+    monkeypatch.setattr(service, "_store_artifact", store)
+    monkeypatch.setattr(service, "_delete_artifact", delete)
+    db = SimpleNamespace(commit=AsyncMock(), rollback=AsyncMock())
+
+    await service.convert_model_version(db, version_id=entity.id)
+
+    assert entity.status == "conversion_failed"
+    assert entity.validation_error
+    store.assert_not_awaited()
+    delete.assert_awaited_once_with("staged.pt")
+    db.commit.assert_awaited_once()
+
+
+def _finish(entity, **kwargs):
+    for key, value in kwargs.items():
+        setattr(entity, key, value)
+    return entity

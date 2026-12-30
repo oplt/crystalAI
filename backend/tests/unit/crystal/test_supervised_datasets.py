@@ -16,11 +16,14 @@ def archive(*, segmentation=False, missing_mask=False, multiclass=False, leak=Fa
     with zipfile.ZipFile(output, "w") as source:
         for index, split in enumerate(("train", "val", "test")):
             name = "same" if leak else f"image-{index}"
-            image = io.BytesIO()
-            Image.new("RGB", (4, 4), (index * 50, 20, 40)).save(image, format="PNG")
-            source.writestr(
-                f"{split}/{'images' if segmentation else 'defect'}/{name}.png", image.getvalue()
-            )
+            for class_index, folder in enumerate(
+                ["images"] if segmentation else ["defect", "good"]
+            ):
+                image = io.BytesIO()
+                Image.new("RGB", (4, 4), (index * 50, class_index * 20, 40)).save(
+                    image, format="PNG"
+                )
+                source.writestr(f"{split}/{folder}/{name}.png", image.getvalue())
             if segmentation and not missing_mask:
                 mask = io.BytesIO()
                 Image.new("L", (4, 4), 2 if multiclass else 255).save(mask, format="PNG")
@@ -41,7 +44,8 @@ def test_native_supervised_import_is_a_trainable_snapshot(tmp_path, segmentation
         json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
     validate_training_snapshot(manifest, checksum)
-    assert manifest["counts"] == {"train": 1, "validation": 1, "test": 1}
+    count = 1 if segmentation else 2
+    assert manifest["counts"] == {"train": count, "validation": count, "test": count}
     assert result.items[-1].held_out_benchmark
     assert result.items[0].annotations[0]["class_id"] == int(segmentation)
     if segmentation:

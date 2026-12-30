@@ -1,3 +1,4 @@
+# ruff: noqa: PLC0415
 """CPU-bounded classification and binary semantic-segmentation trainer."""
 
 from __future__ import annotations
@@ -8,6 +9,11 @@ import hashlib
 import json
 import random
 from pathlib import Path
+
+MIN_IMAGE_SIZE = 32
+MAX_IMAGE_SIZE = 512
+MIN_CLASS_COUNT = 2
+MASK_THRESHOLD = 0.5
 
 
 def _safe_file(root: Path, relative: str) -> Path:
@@ -29,7 +35,10 @@ def verify_package(root: Path) -> tuple[dict, dict, dict]:
     manifest = json.loads((root / "manifest.json").read_text())
     options = json.loads((root / "training-config.json").read_text())
     index = json.loads((root / "archive-index.json").read_text())
-    if hashlib.sha256((root / "manifest.json").read_bytes()).hexdigest() != options["dataset_checksum"]:
+    if (
+        hashlib.sha256((root / "manifest.json").read_bytes()).hexdigest()
+        != options["dataset_checksum"]
+    ):
         raise ValueError("Dataset snapshot checksum mismatch.")
     if manifest.get("task_type") not in {"classification", "semantic_segmentation"}:
         raise ValueError("Unsupported supervised training task.")
@@ -85,24 +94,35 @@ def _load_split(root: Path, manifest: dict, index: dict, task: str, split: str, 
     ]
 
 
-def _classification_model(torch, num_classes: int):
+def _classification_model(num_classes: int):
     from torch import nn
 
     return nn.Sequential(
-        nn.Conv2d(3, 8, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
-        nn.Conv2d(8, 16, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
-        nn.Conv2d(16, 32, 3, padding=1), nn.ReLU(), nn.AdaptiveAvgPool2d(1),
-        nn.Flatten(), nn.Linear(32, num_classes),
+        nn.Conv2d(3, 8, 3, padding=1),
+        nn.ReLU(),
+        nn.MaxPool2d(2),
+        nn.Conv2d(8, 16, 3, padding=1),
+        nn.ReLU(),
+        nn.MaxPool2d(2),
+        nn.Conv2d(16, 32, 3, padding=1),
+        nn.ReLU(),
+        nn.AdaptiveAvgPool2d(1),
+        nn.Flatten(),
+        nn.Linear(32, num_classes),
     )
 
 
-def _segmentation_model(torch):
+def _segmentation_model():
     from torch import nn
 
     return nn.Sequential(
-        nn.Conv2d(3, 8, 3, padding=1), nn.ReLU(),
-        nn.Conv2d(8, 16, 3, padding=1), nn.ReLU(),
-        nn.Conv2d(16, 8, 3, padding=1), nn.ReLU(), nn.Conv2d(8, 1, 1),
+        nn.Conv2d(3, 8, 3, padding=1),
+        nn.ReLU(),
+        nn.Conv2d(8, 16, 3, padding=1),
+        nn.ReLU(),
+        nn.Conv2d(16, 8, 3, padding=1),
+        nn.ReLU(),
+        nn.Conv2d(8, 1, 1),
     )
 
 
@@ -113,9 +133,7 @@ def _batches(samples: list, batch_size: int, order: list[int]):
         batch = [samples[index] for index in order[offset : offset + batch_size]]
         targets = [item[1] for item in batch]
         target_batch = (
-            torch.stack(targets)
-            if isinstance(targets[0], torch.Tensor)
-            else torch.tensor(targets)
+            torch.stack(targets) if isinstance(targets[0], torch.Tensor) else torch.tensor(targets)
         )
         yield torch.stack([item[0] for item in batch]), target_batch
 
@@ -159,22 +177,27 @@ def _metrics_from_predictions(predictions, samples: list, task: str) -> dict:
             "sample_count": len(samples),
         }
 
-    predicted = predictions >= 0.5
-    actual = np.stack([sample[1].numpy() for sample in samples]) >= 0.5
+    predicted = predictions >= MASK_THRESHOLD
+    actual = np.stack([sample[1].numpy() for sample in samples]) >= MASK_THRESHOLD
     tp = int(np.logical_and(predicted, actual).sum())
     fp = int(np.logical_and(predicted, ~actual).sum())
     fn = int(np.logical_and(~predicted, actual).sum())
+    union = tp + fp + fn
+    f1_denominator = 2 * tp + fp + fn
     precision = tp / (tp + fp) if tp + fp else 0.0
     recall = tp / (tp + fn) if tp + fn else 0.0
     return {
         "precision": precision,
         "recall": recall,
-        "f1": 2 * precision * recall / (precision + recall) if precision + recall else 0.0,
-        "iou": tp / (tp + fp + fn) if tp + fp + fn else 0.0,
+        # Match the evaluation path: two empty masks score perfect overlap. Precision
+        # and recall remain zero when their denominator is empty.
+        "f1": 2 * tp / f1_denominator if f1_denominator else 1.0,
+        "iou": tp / union if union else 1.0,
     }
 
 
 def _evaluate(model, samples: list, task: str, batch_size: int) -> dict:
+    import numpy as np
     import torch
 
     model.eval()
@@ -185,7 +208,7 @@ def _evaluate(model, samples: list, task: str, batch_size: int) -> dict:
             if task == "semantic_segmentation":
                 output = output.sigmoid()
             outputs.extend(output.detach().numpy())
-    return _metrics_from_predictions(__import__("numpy").asarray(outputs), samples, task)
+    return _metrics_from_predictions(np.asarray(outputs), samples, task)
 
 
 def _evaluate_export(session, samples: list, task: str) -> dict:
@@ -200,86 +223,152 @@ def _evaluate_export(session, samples: list, task: str) -> dict:
 
 
 def train(root: Path, output: Path) -> dict:
-    import onnx
-    import onnxruntime as ort
-    import torch
-
     manifest, options, index = verify_package(root)
     config = options["config"]
     task = manifest["task_type"]
     size = int(config["image_size"])
-    if not 32 <= size <= 512:
-        raise ValueError("Supervised image size must be between 32 and 512.")
     classes = sorted(manifest["classes"], key=lambda entry: entry["id"])
-    if len(classes) < 2:
+    training, validation, test = _load_training_splits(root, manifest, index, task, size, classes)
+    model = _fit_model(training, validation, task, classes, config)
+    return _export_and_evaluate(
+        model,
+        test,
+        {"task": task, "classes": classes, "size": size, "config": config, "output": output},
+    )
+
+
+def _load_training_splits(root, manifest, index, task, size, classes):
+    if not MIN_IMAGE_SIZE <= size <= MAX_IMAGE_SIZE:
+        raise ValueError("Supervised image size must be between 32 and 512.")
+    if len(classes) < MIN_CLASS_COUNT:
         raise ValueError("Supervised training requires at least two classes.")
-    if task == "semantic_segmentation" and len(classes) != 2:
+    if task == "semantic_segmentation" and len(classes) != MIN_CLASS_COUNT:
         raise ValueError("Binary semantic segmentation requires background and foreground classes.")
     sample_count = sum(
         item.get("split") in {"train", "validation", "test"} for item in manifest["items"]
     )
     if sample_count * size * size > 16 * 1024 * 1024:
         raise ValueError("Supervised dataset exceeds the pixel memory budget.")
-    random.seed(int(config["seed"]))
-    torch.manual_seed(int(config["seed"]))
-    torch.set_num_threads(1)
-    training = _load_split(root, manifest, index, task, "train", size)
-    validation = _load_split(root, manifest, index, task, "validation", size)
-    test = _load_split(root, manifest, index, task, "test", size)
+    training, validation, test = (
+        _load_split(root, manifest, index, task, split, size)
+        for split in ("train", "validation", "test")
+    )
     if not training or not validation or not test:
         raise ValueError("Training, validation and held-out test splits must be non-empty.")
     if task == "classification":
-        expected_classes = set(range(len(classes)))
-        for split_name, samples in (("training", training), ("validation", validation), ("test", test)):
-            present = {sample[1] for sample in samples}
-            if present != expected_classes:
-                raise ValueError(f"Every class must appear in the {split_name} split.")
-    model = _classification_model(torch, len(classes)) if task == "classification" else _segmentation_model(torch)
+        _validate_class_coverage(training, validation, test, len(classes))
+    return training, validation, test
+
+
+def _validate_class_coverage(training, validation, test, class_count):
+    expected = set(range(class_count))
+    for split_name, samples in (
+        ("training", training),
+        ("validation", validation),
+        ("test", test),
+    ):
+        present = {sample[1] for sample in samples}
+        if present != expected:
+            raise ValueError(f"Every class must appear in the {split_name} split.")
+
+
+def _fit_model(training, validation, task, classes, config):
+    import torch
+
+    random.seed(int(config["seed"]))
+    torch.manual_seed(int(config["seed"]))
+    torch.set_num_threads(1)
+    model = (
+        _classification_model(len(classes)) if task == "classification" else _segmentation_model()
+    )
     optimizer = torch.optim.Adam(model.parameters(), lr=float(config["learning_rate"]))
-    loss_fn = torch.nn.CrossEntropyLoss() if task == "classification" else torch.nn.BCEWithLogitsLoss()
+    loss_fn = (
+        torch.nn.CrossEntropyLoss() if task == "classification" else torch.nn.BCEWithLogitsLoss()
+    )
     batch_size = int(config["batch_size"])
     best_loss = float("inf")
     best_weights = copy.deepcopy(model.state_dict())
     for _ in range(int(config["epochs"])):
-        model.train()
-        order = list(range(len(training)))
-        random.shuffle(order)
-        for images, labels in _batches(training, batch_size, order):
-            optimizer.zero_grad(set_to_none=True)
-            loss = loss_fn(model(images), labels.long() if task == "classification" else labels.float())
-            if not torch.isfinite(loss):
-                raise ValueError("Training loss became nonfinite.")
-            loss.backward()
-            optimizer.step()
+        _train_epoch(model, optimizer, loss_fn, training, task, batch_size)
         validation_loss = _validation_loss(model, validation, task, batch_size, loss_fn)
         if validation_loss < best_loss:
             best_loss = validation_loss
             best_weights = copy.deepcopy(model.state_dict())
-
     model.load_state_dict(best_weights)
+    return model.eval()
+
+
+def _train_epoch(model, optimizer, loss_fn, training, task, batch_size):
+    import torch
+
+    model.train()
+    order = list(range(len(training)))
+    random.shuffle(order)
+    for images, labels in _batches(training, batch_size, order):
+        optimizer.zero_grad(set_to_none=True)
+        targets = labels.long() if task == "classification" else labels.float()
+        loss = loss_fn(model(images), targets)
+        if not torch.isfinite(loss):
+            raise ValueError("Training loss became nonfinite.")
+        loss.backward()
+        optimizer.step()
+
+
+def _export_and_evaluate(model, test, context):
+    import numpy as np
+    import onnx
+    import onnxruntime as ort
+    import torch
+
+    task = context["task"]
+    classes = context["classes"]
+    size = context["size"]
+    config = context["config"]
+    output = context["output"]
+
     output.mkdir(parents=True, exist_ok=True)
     onnx_path = output / "model.onnx"
-    model.eval()
     example = torch.zeros((1, 3, size, size), dtype=torch.float32)
     task_name = "classification" if task == "classification" else "segmentation"
     output_name = "scores" if task == "classification" else "mask_probabilities"
-    export_model = model if task == "classification" else torch.nn.Sequential(model, torch.nn.Sigmoid())
+    export_model = (
+        model if task == "classification" else torch.nn.Sequential(model, torch.nn.Sigmoid())
+    )
     torch.onnx.export(
-        export_model, example, str(onnx_path), opset_version=17, dynamo=False,
-        input_names=["image"], output_names=[output_name],
+        export_model,
+        example,
+        str(onnx_path),
+        opset_version=17,
+        dynamo=False,
+        input_names=["image"],
+        output_names=[output_name],
     )
     onnx.checker.check_model(onnx.load(str(onnx_path)))
     session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
     expected = export_model(example).detach().numpy()
     actual = session.run([output_name], {"image": example.numpy()})[0]
-    import numpy as np
-
     np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=1e-5)
-    pytorch_metrics = _evaluate(model, test, task, batch_size)
+    pytorch_metrics = _evaluate(model, test, task, int(config["batch_size"]))
     metrics = _evaluate_export(session, test, task)
     if metrics != pytorch_metrics:
         raise ValueError("ONNX held-out evaluation differs from the PyTorch checkpoint.")
-    classes_names = [entry["name"] for entry in classes]
+    metadata = _model_metadata(task_name, output_name, size, classes)
+    (output / "metadata.json").write_text(json.dumps(metadata, sort_keys=True, allow_nan=False))
+    (output / "evaluation.json").write_text(json.dumps(metrics, sort_keys=True, allow_nan=False))
+    return {
+        "onnx_path": str(onnx_path),
+        "metrics": {"test": metrics},
+        "metadata": metadata,
+        "dependencies": {
+            "torch": torch.__version__,
+            "onnx": onnx.__version__,
+            "onnxruntime": ort.__version__,
+        },
+        "seed": config["seed"],
+    }
+
+
+def _model_metadata(task, output_name, size, classes):
     signature = {
         "input_name": "image",
         "output_name": output_name,
@@ -289,19 +378,14 @@ def train(root: Path, output: Path) -> dict:
         "preprocessing": "stretch_rgb_normalized",
     }
     if task == "classification":
-        signature.update(output_shape=[1, len(classes)], num_classes=len(classes), class_names=classes_names)
+        signature.update(
+            output_shape=[1, len(classes)],
+            num_classes=len(classes),
+            class_names=[entry["name"] for entry in classes],
+        )
     else:
         signature.update(output_shape=[1, 1, size, size], mask_layout="NCHW", mask_threshold=0.5)
-    metadata = {"task": task_name, "signature": signature}
-    (output / "metadata.json").write_text(json.dumps(metadata, sort_keys=True, allow_nan=False))
-    (output / "evaluation.json").write_text(json.dumps(metrics, sort_keys=True, allow_nan=False))
-    return {
-        "onnx_path": str(onnx_path),
-        "metrics": {"test": metrics},
-        "metadata": metadata,
-        "dependencies": {"torch": torch.__version__, "onnx": onnx.__version__, "onnxruntime": ort.__version__},
-        "seed": config["seed"],
-    }
+    return {"task": task, "signature": signature}
 
 
 def main() -> None:

@@ -26,8 +26,8 @@ from backend.core.config import settings
 from backend.core.storage import ObjectStorage
 from backend.modules.crystal.training.anomaly_package import training_source_dir
 from backend.modules.crystal.training.schemas import (
-    APPROVED_BASE_MODELS,
     ANOMALY_BASE_MODELS,
+    APPROVED_BASE_MODELS,
     SUPERVISED_BASE_MODELS,
     ValidatedTrainingConfig,
 )
@@ -639,7 +639,7 @@ def _read_bounded_package(package: IO[bytes]) -> bytes:
 class ExternalTrainingProvider:
     name = "external"
 
-    def execute(
+    def execute(  # noqa: PLR0915 - provider packages task-specific immutable datasets
         self, *, job_id: str, dataset_version: object, config: dict, max_items: int = 10000
     ) -> TrainingProviderResult:
         config = ValidatedTrainingConfig.model_validate(config).model_dump(mode="json")
@@ -832,6 +832,8 @@ class ExternalTrainingProvider:
 
 
 def _remote_package(job_id, dataset_version, config, max_items):
+    if config.get("device") != "cpu":
+        raise ValueError("Kaggle and Colab training packages use the locked CPU runtime.")
     result = ExternalTrainingProvider().execute(
         job_id=job_id, dataset_version=dataset_version, config=config, max_items=max_items
     )
@@ -867,9 +869,10 @@ def _package_remote_weight(content: bytes, weight_path: Path, base_model: str) -
         raise RuntimeError("The remote training base model is not approved.")
     checksums: dict[str, str] = {}
     output = io.BytesIO()
-    with zipfile.ZipFile(io.BytesIO(content)) as source, zipfile.ZipFile(
-        output, "w", compression=zipfile.ZIP_DEFLATED
-    ) as archive:
+    with (
+        zipfile.ZipFile(io.BytesIO(content)) as source,
+        zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive,
+    ):
         for member in source.infolist():
             if member.filename == "checksums.json":
                 continue
@@ -937,8 +940,18 @@ def run(package, expected, output, weights):
         ]
     else:
         subprocess.run(
-            [sys.executable, 'train_external_detection.py', '--verify-only'],
-            cwd=root, check=True,
+            [
+                uv,
+                "run",
+                "--frozen",
+                "--project",
+                str(root),
+                "python",
+                "train_external_detection.py",
+                "--verify-only",
+            ],
+            cwd=root,
+            check=True,
         )
         cmd = [
             sys.executable, 'train_external_detection.py',
