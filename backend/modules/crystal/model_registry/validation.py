@@ -4,11 +4,14 @@ This does not provide filesystem, network or syscall sandboxing.
 """
 
 import json
+import logging
 import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_MODEL_FORMATS = {"onnx", "pt"}
 FORBIDDEN_EXTENSIONS = {".pth", ".pkl", ".pickle", ".joblib", ".py"}
@@ -86,6 +89,13 @@ def validate_onnx_artifact_isolated(  # noqa: PLR0911 - explicit validation outc
             except subprocess.TimeoutExpired:
                 return ArtifactValidationResult(valid=False, error="Artifact validation timed out.")
             if proc.returncode != 0:
+                stderr.seek(0)
+                logger.error(
+                    "Resource-limited validator exited with code %d; stderr tail:\n%s",
+                    proc.returncode,
+                    stderr.read()[-4000:],
+                    extra={"event": "model_validator_subprocess_failed"},
+                )
                 return ArtifactValidationResult(
                     valid=False, error="Resource-limited validator failed."
                 )

@@ -321,6 +321,11 @@ export const crystalApi = {
         }),
     listTrainingJobs: (signal?: AbortSignal) =>
         apiFetch<CrystalTrainingJob[]>(`/crystal/training/jobs`, { signal, cache: "no-store" }),
+    listEligibleCheckpoints: (datasetVersionId?: string, signal?: AbortSignal) =>
+        apiFetch<import("@/lib/generated/types").EligibleCheckpointsResponse>(
+            `/crystal/training/checkpoints/eligible${datasetVersionId ? `?dataset_version_id=${encodeURIComponent(datasetVersionId)}` : ""}`,
+            { signal, cache: "no-store" },
+        ),
     createTrainingJob: (payload: Record<string, unknown>) =>
         apiFetch<CrystalTrainingJob>("/crystal/training/jobs", { method: "POST", body: JSON.stringify(payload) }),
     getTrainingJob: (jobId: string, signal?: AbortSignal) =>
@@ -377,6 +382,8 @@ export const crystalApi = {
     listRecipes: (signal?: AbortSignal) => apiFetch<CrystalRecipe[]>(`/crystal/recipes`, { signal, cache: "no-store" }),
     createRecipe: (payload: import("@/lib/generated/types").RecipeCreate) =>
         apiFetch<CrystalRecipe>("/crystal/recipes", { method: "POST", body: JSON.stringify(payload) }),
+    deleteRecipe: (recipeId: string) =>
+        apiFetch<void>(`/crystal/recipes/${encodeURIComponent(recipeId)}`, { method: "DELETE" }),
     listRecipeVersions: (recipeId: string, signal?: AbortSignal) =>
         apiFetch<CrystalRecipeVersion[]>(`/crystal/recipes/${encodeURIComponent(recipeId)}/versions`, {
             signal,
@@ -408,7 +415,8 @@ export const crystalApi = {
             method: "POST",
         }),
     overview: (signal?: AbortSignal) => apiFetch<CrystalOverview>(`/crystal/overview`, { signal, cache: "no-store" }),
-    listModels: (signal?: AbortSignal) => apiFetch<CrystalModel[]>(`/crystal/models`, { signal, cache: "no-store" }),
+    listModels: (signal?: AbortSignal) =>
+        apiFetch<CrystalModelDetail[]>(`/crystal/models`, { signal, cache: "no-store" }),
     createModel: (payload: CrystalModelCreateInput) =>
         apiFetch<CrystalModel>("/crystal/models", {
             method: "POST",
@@ -421,6 +429,10 @@ export const crystalApi = {
         }),
     deleteModel: (modelId: string) =>
         apiFetch<void>(`/crystal/models/${encodeURIComponent(modelId)}`, {
+            method: "DELETE",
+        }),
+    deleteModelVersion: (versionId: string) =>
+        apiFetch<void>(`/crystal/model-versions/${encodeURIComponent(versionId)}`, {
             method: "DELETE",
         }),
     uploadModelVersion: (modelId: string, formData: FormData) =>
@@ -456,6 +468,8 @@ export const crystalApi = {
             signal,
             cache: "no-store",
         }),
+    deleteInspection: (inspectionId: string) =>
+        apiFetch<void>(`/crystal/inspections/${encodeURIComponent(inspectionId)}`, { method: "DELETE" }),
     getInspectionResult: (inspectionId: string, signal?: AbortSignal) =>
         apiFetch<CrystalInspectionResult>(`/crystal/inspections/${encodeURIComponent(inspectionId)}/result`, {
             signal,

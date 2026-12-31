@@ -73,7 +73,7 @@ def _probe_trainer() -> dict[str, Any]:
                 ).is_file():
                     models.extend(("efficientad", "patchcore"))
             source = training_source_dir()
-            if (source / "supervised_runner.py").is_file():
+            if Path(__file__).with_name("supervised_runner.py").is_file():
                 models.extend(sorted(SUPERVISED_BASE_MODELS))
             if models:
                 result = {"base_models": models, "devices": devices}

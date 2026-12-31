@@ -111,8 +111,10 @@ def _fit(
     engine = Engine(
         max_epochs=1 if family == "patchcore" else config["epochs"],
         max_steps=-1 if family == "patchcore" else config["epochs"],
-        accelerator="cpu",
-        devices=1,
+        accelerator="gpu" if config.get("device", "cpu").startswith("cuda") else "cpu",
+        devices=[int(config["device"].split(":")[1])]
+        if config.get("device", "cpu").startswith("cuda")
+        else 1,
         default_root_dir=str(output / "anomalib-runs"),
         logger=False,
         enable_checkpointing=False,
@@ -121,7 +123,7 @@ def _fit(
         barebones=True,
     )
     engine.fit(model=module, datamodule=data)
-    return module.model.eval()
+    return module.model.cpu().eval()
 
 
 def train_and_export(
@@ -133,14 +135,18 @@ def train_and_export(
     validation: list[torch.Tensor],
 ) -> tuple[dict, dict, dict]:
     config = options["config"]
+    if config.get("init_mode", "base") != "base":
+        raise ValueError(
+            "EfficientAD state reuse is unverified; PatchCore requires rebuilding feature memory."
+        )
     family = config["base_model"]
     if family not in _FAMILIES or not validation:
         raise ValueError(
             "Unsupported Anomalib family or missing normal validation images."
         )
     os.environ.update(
-        HF_HUB_OFFLINE="1",
-        TRANSFORMERS_OFFLINE="1",
+        HF_HUB_OFFLINE=os.environ.get("HF_HUB_OFFLINE", "1"),
+        TRANSFORMERS_OFFLINE=os.environ.get("TRANSFORMERS_OFFLINE", "1"),
         TORCH_HOME=os.environ.get("TORCH_HOME", "/opt/crystal-training/cache/torch"),
     )
     raw_model = _fit(root, manifest, index, config, output)

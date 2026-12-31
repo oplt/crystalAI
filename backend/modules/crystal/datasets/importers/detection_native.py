@@ -110,8 +110,8 @@ def _item(
 
 
 def _yolo_labels(path: Path, count: int) -> list[dict]:
-    if not path.is_file():
-        raise ValueError(f"Missing YOLO label file: {path.name}")
+    if not path.exists():
+        return []
     result = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip():

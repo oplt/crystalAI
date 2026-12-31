@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { validateInspectionImage } from "../components/imageValidation";
+import { MODEL_TASK_VALUES } from "../modelUtils";
 
 export const imageSchema = z.object({
     file: z
@@ -16,7 +17,7 @@ export const resourceSchema = z.object({
 });
 export const modelSchema = z.object({
     name: z.string().trim().min(1, "Name is required.").max(128),
-    task_type: z.string().trim().min(1, "Task type is required."),
+    task_type: z.enum(MODEL_TASK_VALUES),
     description: z.string().trim().max(2000).optional(),
 });
 export const versionTag = z.string().trim().min(1, "Version is required.").max(64);

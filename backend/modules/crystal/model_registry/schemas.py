@@ -2,7 +2,7 @@
 
 import math
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
@@ -12,10 +12,13 @@ RGB_CHANNELS = 3
 CLASSIFICATION_BATCHED_RANK = 2
 MAX_CLASS_LABEL_LENGTH = 255
 
+ModelTaskType = Literal["object_detection", "anomaly", "segmentation", "classification"]
+SUPPORTED_MODEL_TASK_TYPES = frozenset(get_args(ModelTaskType))
+
 
 class CrystalModelCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
-    task_type: str = Field(default="object_detection", min_length=1, max_length=64)
+    task_type: ModelTaskType = "object_detection"
     description: str | None = Field(default=None, max_length=2000)
     license: dict[str, Any] = Field(default_factory=dict)
 
@@ -29,6 +32,13 @@ class CrystalModelVersionResponse(BaseModel):
     format: str
     storage_key: str
     checksum: str
+    # Retained trainable checkpoint (independent of the inference artifact).
+    checkpoint_storage_key: str | None = None
+    checkpoint_checksum: str | None = None
+    checkpoint_size_bytes: int | None = None
+    checkpoint_format: str | None = None
+    checkpoint_metadata_json: dict[str, Any] = Field(default_factory=dict)
+    is_inference_only: bool = False
     metadata_json: dict[str, Any]
     provenance_json: dict[str, Any] = Field(default_factory=dict)
     evaluation_evidence_kind: str | None = None
@@ -170,8 +180,12 @@ class TrainingProvenanceMetadata(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     job_id: str = Field(min_length=1, max_length=36)
-    provider: Literal["local", "external"]
+    provider: Literal["local", "external", "kaggle", "colab"]
+    dataset_version_id: str | None = Field(default=None, min_length=1, max_length=36)
     dataset_version_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_model_version_id: str | None = Field(default=None, min_length=1, max_length=36)
+    parent_checkpoint_checksum: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    init_mode: Literal["base", "finetune", "resume"] = "base"
     seed: int = Field(ge=0, le=2**31 - 1)
     dependency_versions: dict[str, str] = Field(default_factory=dict)
     held_out_evaluation: dict[str, float] = Field(default_factory=dict)
@@ -190,9 +204,7 @@ class ModelInferenceMetadata(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     provider: Literal["onnx", "mock"] = "onnx"
-    task: Literal["object_detection", "anomaly", "segmentation", "classification"] = (
-        "object_detection"
-    )
+    task: ModelTaskType = "object_detection"
     signature: (
         AnomalySignatureMetadata
         | SegmentationSignatureMetadata

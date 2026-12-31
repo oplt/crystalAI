@@ -192,6 +192,33 @@ it("shows reported metrics without presenting them as independently verified", a
     expect(screen.queryByRole("button", { name: "Import result" })).not.toBeInTheDocument();
 });
 
+it("switches between metrics, logs and configuration tabs in a job workspace", async () => {
+    vi.mocked(crystalApi.listTrainingJobs).mockResolvedValue([
+        {
+            ...job,
+            status: "completed",
+            evaluation_json: { precision: 0.9 },
+            logs_json: ["epoch 1 complete"],
+            config_json: { base_model: "crystal_conv_autoencoder", image_size: 64 },
+            seed: 7,
+        },
+    ]);
+    mount("/crystal/training?job=job-1");
+
+    expect(await screen.findByRole("tab", { name: "Held-out test metrics" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Precision")).toBeInTheDocument();
+    expect(screen.queryByText("epoch 1 complete")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Training logs" }));
+    expect(screen.getByText("epoch 1 complete")).toBeInTheDocument();
+    expect(screen.queryByText("Precision")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Configuration and provenance" }));
+    expect(screen.getByText("Base model")).toBeInTheDocument();
+    expect(screen.getByText("7")).toBeInTheDocument();
+    expect(screen.queryByText("epoch 1 complete")).not.toBeInTheDocument();
+});
+
 it("keeps viewer access read-only in a job workspace", async () => {
     vi.mocked(crystalApi.overview).mockResolvedValue({
         role: "viewer",
@@ -279,7 +306,7 @@ it("shows all execution providers even when none report ready", async () => {
     await userEvent.click(await screen.findByRole("button", { name: "New training job" }));
     const field = screen.getByLabelText("Execution provider");
     expect(field).toBeEnabled();
-    for (const name of ["Local training", "External training", "Kaggle (remote CPU)", "Google Colab (remote CPU)"]) {
+    for (const name of ["Local training", "External training", "Kaggle (GPU)", "Google Colab (GPU notebook)"]) {
         expect(within(field).getByRole("option", { name })).toBeInTheDocument();
     }
 });

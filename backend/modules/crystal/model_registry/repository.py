@@ -49,7 +49,12 @@ async def delete_model(db: AsyncSession, model: CrystalModel) -> None:
 
 
 async def list_models(db: AsyncSession, *, limit: int = 100) -> list[CrystalModel]:
-    stmt = workspace_select(CrystalModel).order_by(CrystalModel.created_at.desc()).limit(limit)
+    stmt = (
+        workspace_select(CrystalModel)
+        .options(selectinload(CrystalModel.versions))
+        .order_by(CrystalModel.created_at.desc())
+        .limit(limit)
+    )
     result = await db.execute(stmt)
     return list(result.scalars().all())
 
@@ -67,6 +72,12 @@ async def create_version(  # noqa: PLR0913
     provenance_json: dict | None = None,
     status: str = "uploaded",
     conversion_source_key: str | None = None,
+    checkpoint_storage_key: str | None = None,
+    checkpoint_checksum: str | None = None,
+    checkpoint_size_bytes: int | None = None,
+    checkpoint_format: str | None = None,
+    checkpoint_metadata_json: dict | None = None,
+    is_inference_only: bool = True,
 ) -> CrystalModelVersion:
     entity = CrystalModelVersion(
         model_id=model_id,
@@ -79,11 +90,22 @@ async def create_version(  # noqa: PLR0913
         provenance_json=provenance_json or {},
         status=status,
         created_by_id=created_by_id,
+        checkpoint_storage_key=checkpoint_storage_key,
+        checkpoint_checksum=checkpoint_checksum,
+        checkpoint_size_bytes=checkpoint_size_bytes,
+        checkpoint_format=checkpoint_format,
+        checkpoint_metadata_json=checkpoint_metadata_json or {},
+        is_inference_only=is_inference_only,
     )
     db.add(entity)
     await db.flush()
     await db.refresh(entity)
     return entity
+
+
+async def delete_version(db: AsyncSession, version: CrystalModelVersion) -> None:
+    await db.delete(version)
+    await db.flush()
 
 
 async def get_version(db: AsyncSession, version_id: str) -> CrystalModelVersion | None:
@@ -145,6 +167,10 @@ async def finish_conversion(  # noqa: PLR0913 - atomic artifact/state update
     metadata_json: dict | None = None,
     storage_key: str | None = None,
     validation_error: str | None = None,
+    checkpoint_checksum: str | None = None,
+    checkpoint_size_bytes: int | None = None,
+    checkpoint_format: str | None = None,
+    checkpoint_metadata_json: dict | None = None,
 ) -> CrystalModelVersion | None:
     values: dict[str, object] = {
         "status": status,
@@ -157,6 +183,28 @@ async def finish_conversion(  # noqa: PLR0913 - atomic artifact/state update
         values["metadata_json"] = metadata_json
     if storage_key is not None:
         values["storage_key"] = storage_key
+    # Retain the trainable checkpoint independently of the inference artifact.
+    # The source_key becomes the permanent checkpoint storage.
+    if status == "uploaded" and source_key:
+        values["checkpoint_storage_key"] = source_key
+        if checkpoint_checksum is not None:
+            values["checkpoint_checksum"] = checkpoint_checksum
+        if checkpoint_size_bytes is not None:
+            values["checkpoint_size_bytes"] = checkpoint_size_bytes
+        if checkpoint_format is not None:
+            values["checkpoint_format"] = checkpoint_format
+        if checkpoint_metadata_json is not None:
+            values["checkpoint_metadata_json"] = checkpoint_metadata_json
+        values["is_inference_only"] = False
+    if status == "conversion_failed":
+        values.update(
+            checkpoint_storage_key=None,
+            checkpoint_checksum=None,
+            checkpoint_size_bytes=None,
+            checkpoint_format=None,
+            checkpoint_metadata_json={"inspection_status": "failed"},
+            is_inference_only=True,
+        )
     statement = (
         update(CrystalModelVersion)
         .where(CrystalModelVersion.workspace_id == CRYSTAL_WORKSPACE_ID)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -9,11 +10,18 @@ from backend.core.config import settings
 
 _FRONTEND_TELEMETRY_PATH = "/api/v1/observability/frontend-events"
 _FRONTEND_TELEMETRY_MAX_BYTES = 16 * 1024
+_MULTIPART_OVERHEAD_BYTES = 64 * 1024
+_NATIVE_IMPORT_PATH = re.compile(r"/api/v1/crystal/datasets/[^/]+/import")
 
 
 def _body_limit(scope: dict[str, Any]) -> int:
     if scope.get("path") == _FRONTEND_TELEMETRY_PATH:
         return min(settings.MAX_REQUEST_BODY_BYTES, _FRONTEND_TELEMETRY_MAX_BYTES)
+    if scope.get("method") == "POST" and _NATIVE_IMPORT_PATH.fullmatch(scope.get("path", "")):
+        return max(
+            settings.MAX_REQUEST_BODY_BYTES,
+            settings.STORAGE_MAX_OBJECT_BYTES + _MULTIPART_OVERHEAD_BYTES,
+        )
     return settings.MAX_REQUEST_BODY_BYTES
 
 

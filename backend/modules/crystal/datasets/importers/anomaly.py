@@ -9,6 +9,7 @@ from backend.modules.crystal.datasets.importers.contracts import (
     DatasetImportResult,
     ImportConversionReport,
     ImportedItem,
+    reserve_anomaly_calibration,
     sha256_bytes,
     split_for_group_key,
 )
@@ -161,6 +162,7 @@ def import_anomaly_folder_dataset(
         )
     if not items:
         raise ValueError("Anomaly dataset contains no supported images under train/ or test/.")
+    items = reserve_anomaly_calibration(items)
 
     counts = {"train": 0, "validation": 0, "test": 0}
     for item in items:

@@ -1,17 +1,25 @@
 import { TextField } from "../configuration/OperationForm";
 import { FormGrid } from "@/components/ui/FormGrid";
 
+function imageSizeLimits(anomaly: boolean, baseModel: string, task: string) {
+    if (anomaly) return { initial: baseModel === "crystal_conv_autoencoder" ? "64" : "256", max: 1024 };
+    if (["classification", "semantic_segmentation"].includes(task)) return { initial: "128", max: 512 };
+    return { initial: "640", max: 4096 };
+}
+
 export function TrainingParameters({
+    fineTune = false,
     anomaly,
     baseModel,
     task,
 }: {
+    fineTune?: boolean;
     anomaly: boolean;
     baseModel: string;
     task: string;
 }) {
     const patchcore = baseModel === "patchcore";
-    const supervised = task === "classification" || task === "semantic_segmentation";
+    const size = imageSizeLimits(anomaly, baseModel, task);
     return (
         <div className="space-y-4">
             <FormGrid columns="2" className="sm:grid-cols-2">
@@ -22,7 +30,7 @@ export function TrainingParameters({
                         name="epochs"
                         label={anomaly ? "Training steps" : "Epochs"}
                         type="number"
-                        defaultValue="10"
+                        defaultValue={fineTune ? "20" : "10"}
                         min={1}
                         max={1000}
                     />
@@ -31,17 +39,9 @@ export function TrainingParameters({
                     name="image_size"
                     label="Image size"
                     type="number"
-                    defaultValue={
-                        anomaly
-                            ? baseModel === "crystal_conv_autoencoder"
-                                ? "64"
-                                : "256"
-                            : supervised
-                              ? "128"
-                              : "640"
-                    }
+                    defaultValue={size.initial}
                     min={32}
-                    max={anomaly ? 1024 : supervised ? 512 : 4096}
+                    max={size.max}
                 />
             </FormGrid>
             <details className="rounded-sm border border-border p-3">
@@ -62,15 +62,15 @@ export function TrainingParameters({
                                 label="Learning rate"
                                 type="number"
                                 step="0.0001"
-                                defaultValue="0.001"
+                                defaultValue={fineTune ? "0.0001" : "0.001"}
                                 min={0.0001}
                                 max={1}
                             />
                         </>
                     ) : (
                         <p className="text-sm text-muted-foreground">
-                            Anomaly training runs on CPU. EfficientAD uses a fixed learning rate of 0.001; PatchCore
-                            builds a feature memory in one pass.
+                            EfficientAD uses a fixed learning rate of 0.001; PatchCore builds a feature memory in one
+                            pass.
                         </p>
                     )}
                     <TextField name="seed" label="Seed" type="number" defaultValue="42" min={0} max={2 ** 31 - 1} />

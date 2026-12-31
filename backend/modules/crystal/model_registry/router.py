@@ -12,6 +12,8 @@ from backend.modules.crystal.evaluation import service as evaluation_service
 from backend.modules.crystal.evaluation.schemas import (
     EvaluationJobRequest,
     EvaluationOutcomeResponse,
+    MetricComparison,
+    ModelComparisonResponse,
     StoredEvaluationResponse,
 )
 from backend.modules.crystal.model_registry import service
@@ -35,13 +37,19 @@ def _version_response(entity) -> CrystalModelVersionResponse:
     return response
 
 
-@router.get("/models", response_model=list[CrystalModelResponse])
+def _model_detail_response(entity) -> CrystalModelDetailResponse:
+    detail = CrystalModelDetailResponse.model_validate(entity)
+    detail.versions = [_version_response(version) for version in entity.versions]
+    return detail
+
+
+@router.get("/models", response_model=list[CrystalModelDetailResponse])
 async def list_models(
     db: AsyncSession = Depends(get_db),
     current_user: Principal = Depends(get_current_principal),
-) -> list[CrystalModelResponse]:
+) -> list[CrystalModelDetailResponse]:
     models = await service.list_models(db, user_id=current_user.id)
-    return [CrystalModelResponse.model_validate(m) for m in models]
+    return [_model_detail_response(model) for model in models]
 
 
 @router.post("/models", response_model=CrystalModelResponse, status_code=status.HTTP_201_CREATED)
@@ -68,9 +76,7 @@ async def get_model(
     current_user: Principal = Depends(get_current_principal),
 ) -> CrystalModelDetailResponse:
     model = await service.get_model(db, user_id=current_user.id, model_id=model_id)
-    detail = CrystalModelDetailResponse.model_validate(model)
-    detail.versions = [_version_response(version) for version in model.versions]
-    return detail
+    return _model_detail_response(model)
 
 
 @router.delete("/models/{model_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -156,6 +162,15 @@ async def approve_model_version(
     return _version_response(entity)
 
 
+@router.delete("/model-versions/{version_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_model_version(
+    version_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+) -> None:
+    await service.delete_model_version(db, user_id=current_user.id, version_id=version_id)
+
+
 @router.post("/model-versions/{version_id}/archive", response_model=CrystalModelVersionResponse)
 async def archive_model_version(
     version_id: str,
@@ -227,4 +242,146 @@ async def get_model_version_evaluation(
         report=report,
         promotion=promotion,
         recorded_at=recorded_at or entity.updated_at,
+    )
+
+
+@router.get(
+    "/model-versions/compare/{candidate_id}/to/{parent_id}",
+    response_model=ModelComparisonResponse,
+)
+async def compare_model_versions(  # noqa: C901
+    candidate_id: str,
+    parent_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+) -> ModelComparisonResponse:
+    """Compare two model versions using their stored evaluation reports.
+
+    Both versions must have recorded evaluations on the same dataset version.
+    The comparison shows metric deltas and whether the candidate improved.
+    """
+    candidate = await service.get_model_version_evaluation_entity(
+        db, user_id=current_user.id, version_id=candidate_id
+    )
+    parent = await service.get_model_version_evaluation_entity(
+        db, user_id=current_user.id, version_id=parent_id
+    )
+    candidate_stored = evaluation_service.stored_evaluation(candidate)
+    parent_stored = evaluation_service.stored_evaluation(parent)
+    if candidate_stored is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Candidate model version has no recorded evaluation.",
+        )
+    if parent_stored is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Parent model version has no recorded evaluation.",
+        )
+    candidate_report, candidate_promotion = candidate_stored
+    parent_report, parent_promotion = parent_stored
+    # Verify both evaluations used the same dataset.
+    if (
+        candidate_report.link.dataset_version_id != parent_report.link.dataset_version_id
+        or candidate_report.link.dataset_checksum != parent_report.link.dataset_checksum
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Evaluations were not run on the same dataset version.",
+        )
+    comparisons: list[MetricComparison] = []
+
+    def _compare(
+        metric: str,
+        cand: float | None,
+        parent: float | None,
+        higher_is_better: bool = True,
+    ):
+        if cand is None and parent is None:
+            return
+        delta = (cand - parent) if (cand is not None and parent is not None) else None
+        improved = None
+        if delta is not None:
+            improved = delta > 0 if higher_is_better else delta < 0
+        comparisons.append(
+            MetricComparison(
+                metric=metric,
+                candidate_value=cand,
+                parent_value=parent,
+                delta=delta,
+                improved=improved,
+            )
+        )
+
+    # Detection metrics (higher is better)
+    if candidate_report.detection and parent_report.detection:
+        _compare("detection.ap50", candidate_report.detection.ap50, parent_report.detection.ap50)
+        _compare(
+            "detection.precision",
+            candidate_report.detection.precision,
+            parent_report.detection.precision,
+        )
+        _compare(
+            "detection.recall",
+            candidate_report.detection.recall,
+            parent_report.detection.recall,
+        )
+    # Classification metrics (higher is better)
+    if candidate_report.classification and parent_report.classification:
+        _compare(
+            "classification.accuracy",
+            candidate_report.classification.accuracy,
+            parent_report.classification.accuracy,
+        )
+        _compare(
+            "classification.macro_f1",
+            candidate_report.classification.macro_f1,
+            parent_report.classification.macro_f1,
+        )
+    # Segmentation metrics (higher is better)
+    if candidate_report.segmentation and parent_report.segmentation:
+        _compare(
+            "segmentation.mean_iou",
+            candidate_report.segmentation.mean_iou,
+            parent_report.segmentation.mean_iou,
+        )
+        _compare(
+            "segmentation.mean_dice",
+            candidate_report.segmentation.mean_dice,
+            parent_report.segmentation.mean_dice,
+        )
+    # Anomaly metrics (higher is better)
+    if candidate_report.anomaly and parent_report.anomaly:
+        _compare(
+            "anomaly.image_auroc",
+            candidate_report.anomaly.image_auroc,
+            parent_report.anomaly.image_auroc,
+        )
+        _compare(
+            "anomaly.pixel_dice",
+            candidate_report.anomaly.pixel_dice,
+            parent_report.anomaly.pixel_dice,
+        )
+    # Operational rates (lower is better)
+    _compare(
+        "operational.false_accept_rate",
+        candidate_report.operational.false_accept_rate,
+        parent_report.operational.false_accept_rate,
+        higher_is_better=False,
+    )
+    _compare(
+        "operational.false_reject_rate",
+        candidate_report.operational.false_reject_rate,
+        parent_report.operational.false_reject_rate,
+        higher_is_better=False,
+    )
+    return ModelComparisonResponse(
+        candidate_version_id=candidate_id,
+        parent_version_id=parent_id,
+        dataset_version_id=candidate_report.link.dataset_version_id,
+        candidate_report=candidate_report,
+        parent_report=parent_report,
+        comparisons=comparisons,
+        candidate_promotion=candidate_promotion,
+        parent_promotion=parent_promotion,
     )

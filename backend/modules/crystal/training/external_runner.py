@@ -8,6 +8,8 @@ import hashlib
 import importlib.metadata
 import json
 import os
+import runpy
+import sys
 from pathlib import Path
 
 
@@ -26,6 +28,11 @@ def verify_package(root: Path) -> None:
             raise ValueError("Package paths must be confined regular files")
         if hashlib.sha256(path.read_bytes()).hexdigest() != checksum:
             raise ValueError(f"Package checksum mismatch: {name}")
+
+    payload = json.loads((root / "manifest.json").read_text())
+    if "dataset_manifest" in payload and (root / "checkpoint_io.py").is_file():
+        tools = runpy.run_path(str(root / "checkpoint_io.py"))
+        tools["validate_partitions"](payload["dataset_manifest"])
 
 
 def write_resolved_data_yaml(package_dir: Path, output_dir: Path) -> Path:
@@ -50,13 +57,28 @@ def main() -> None:
     verify_package(root)
     if args.verify_only:
         return
-    if args.output is None or args.weights is None:
-        parser.error("--output and --weights are required for training")
+    if args.output is None:
+        parser.error("--output is required for training")
     config = json.loads((root / "manifest.json").read_text())["config"]
-    weights = args.weights.resolve()
-    if weights.name != config["base_model"] or not weights.is_file():
-        raise ValueError("Supply the approved base weight named by manifest.json")
-    os.environ["CRYSTAL_TRAINING_WEIGHTS_DIR"] = str(weights.parent)
+    tools = runpy.run_path(str(root / "checkpoint_io.py"))
+    if tools["run_in_sandbox"](
+        config,
+        root,
+        args.output,
+        [sys.executable, "-I", str(Path(__file__).resolve()), *sys.argv[1:]],
+    ):
+        return
+    source = tools["source_checkpoint"](config, root, args.weights)
+    if source is not None:
+        weights = source
+        os.environ["CRYSTAL_SOURCE_CHECKPOINT"] = str(source)
+    else:
+        if args.weights is None:
+            parser.error("--weights is required for base training")
+        weights = args.weights.resolve()
+        if weights.name != config["base_model"] or not weights.is_file():
+            raise ValueError("Supply the approved base weight named by manifest.json")
+        os.environ["CRYSTAL_TRAINING_WEIGHTS_DIR"] = str(weights.parent)
     import torch  # type: ignore[import-not-found]
     import ultralytics  # type: ignore[import-not-found]
     from training_core import (  # type: ignore[import-not-found]
@@ -70,8 +92,8 @@ def main() -> None:
     output = args.output.resolve()
     data = write_resolved_data_yaml(root, output)
     os.chdir(output)
-    artifact, source, onnx = _train_and_export(data, output, config, YOLO)
-    measured = _held_out_metrics(source, onnx)
+    artifact, source, onnx, parent = _train_and_export(data, output, config, YOLO)
+    measured = _held_out_metrics(source, onnx, parent)
     (output / "evaluation.json").write_text(json.dumps(measured["onnx_test"], allow_nan=False))
     report = {
         "schema_version": 1,

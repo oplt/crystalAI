@@ -1,11 +1,15 @@
 import { useState } from "react";
-import { Camera } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Camera, Play, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { crystalApi } from "@/api/crystal";
 import type { CrystalCamera, CrystalRuntimeEventResult } from "@/api/crystal";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
 import { SectionCard } from "@/components/Section";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
-import { useCrystalCameraPreview } from "../hooks/useCrystalCameras";
+import { queryKeys } from "@/lib/queryKeys";
+import { useCrystalCameraHealth, useCrystalCameraPreview } from "../hooks/useCrystalCameras";
 import { useCrystalCameraStream } from "../hooks/useCrystalCameraStream";
 import { useObjectUrl } from "../hooks/useObjectUrl";
 import { crystalErrorPresentation } from "../utils";
@@ -104,9 +108,30 @@ export function CameraPreview({ camera, result }: CameraPreviewProps) {
     const sourceKey = `${camera.source_type}:${JSON.stringify(camera.source_config_json)}`;
     const stream = useCrystalCameraStream(camera.id, liveEnabled, sourceKey);
     const previewQuery = useCrystalCameraPreview(camera.id, camera.preview_updated_at, !liveEnabled);
+    const healthQuery = useCrystalCameraHealth(camera.id, true, camera.status);
+    const queryClient = useQueryClient();
     const frame = liveEnabled ? stream.frame : previewQuery.data;
     const imageUrl = useObjectUrl(frame);
     const retry = () => (liveEnabled ? stream.retry() : void previewQuery.refetch());
+
+    // Use health's latest_result for live overlay, fall back to prop result for snapshots
+    const healthResult = healthQuery.data?.latest_result ?? null;
+    const displayResult = liveEnabled ? healthResult : (result ?? healthResult);
+
+    const startRuntime = useMutation({
+        mutationFn: () => crystalApi.startCameraRuntime(camera.id),
+        onSuccess: (data) => {
+            toast.success(data.message || "Detection runtime started");
+            queryClient.invalidateQueries({ queryKey: queryKeys.crystal.camerasAll });
+            queryClient.invalidateQueries({
+                queryKey: queryKeys.crystal.cameraHealth(camera.id),
+            });
+        },
+        onError: (error) => {
+            const message = error instanceof Error ? error.message : "Failed to start runtime";
+            toast.error(message);
+        },
+    });
 
     return (
         <SectionCard
@@ -115,6 +140,21 @@ export function CameraPreview({ camera, result }: CameraPreviewProps) {
             description="Saved cameras connect automatically while the app is open. Stopping this preview pauses viewing; background capture continues. Detection overlays are available on saved inspection snapshots."
             action={
                 <div className="flex flex-wrap gap-2">
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={camera.status === "inactive" || startRuntime.isPending}
+                        onClick={() => startRuntime.mutate()}
+                        title="Start continuous inference runtime"
+                    >
+                        {startRuntime.isPending ? (
+                            <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                        ) : (
+                            <Play aria-hidden="true" className="size-3.5" />
+                        )}
+                        {startRuntime.isPending ? "Starting…" : "Run detection"}
+                    </Button>
                     <Button
                         type="button"
                         size="sm"
@@ -143,7 +183,7 @@ export function CameraPreview({ camera, result }: CameraPreviewProps) {
         >
             <PreviewContent
                 camera={camera}
-                result={liveEnabled ? null : result}
+                result={displayResult}
                 imageUrl={imageUrl}
                 hasPublishedPreview={liveEnabled || Boolean(camera.preview_updated_at)}
                 hasData={Boolean(frame)}

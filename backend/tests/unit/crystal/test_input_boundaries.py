@@ -11,6 +11,7 @@ from backend.modules.crystal.inspections.schemas import (
 )
 from backend.modules.crystal.inspections.service import validate_image_upload
 from backend.modules.crystal.model_registry import service
+from backend.modules.crystal.model_registry.schemas import CrystalModelCreate
 from backend.modules.crystal.model_registry.validation import validate_upload_filename
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
@@ -18,6 +19,44 @@ from sqlalchemy.exc import IntegrityError
 PNG_1X1 = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
 )
+
+
+@pytest.mark.parametrize(
+    "task_type", ["object_detection", "anomaly", "segmentation", "classification"]
+)
+def test_model_create_accepts_all_supported_task_types(task_type: str) -> None:
+    model = CrystalModelCreate(name="Fixture model", task_type=task_type)
+
+    assert model.task_type == task_type
+
+
+@pytest.mark.parametrize("task_type", ["detection", "semantic_segmentation", "unknown"])
+def test_model_create_rejects_noncanonical_task_types(task_type: str) -> None:
+    with pytest.raises(ValueError):
+        CrystalModelCreate(name="Fixture model", task_type=task_type)
+
+
+@pytest.mark.asyncio
+async def test_model_creation_service_rejects_unsupported_task_before_authorization(
+    monkeypatch,
+) -> None:
+    authorize = AsyncMock()
+    create_model = AsyncMock()
+    monkeypatch.setattr(service, "authorize_crystal_operator", authorize)
+    monkeypatch.setattr(service.repository, "create_model", create_model)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.create_model(
+            AsyncMock(),
+            user_id="user-1",
+            name="Unsupported",
+            task_type="semantic_segmentation",
+            description=None,
+        )
+
+    assert exc_info.value.status_code == 422
+    authorize.assert_not_awaited()
+    create_model.assert_not_awaited()
 
 
 @pytest.mark.parametrize(("filename", "model_format"), [("model.onnx", "onnx"), ("model.pt", "pt")])
@@ -88,9 +127,12 @@ async def test_model_version_rejects_path_traversal(monkeypatch) -> None:
     store.assert_not_awaited()
 
 
+@pytest.mark.parametrize("task_type", ["object_detection", "classification"])
 @pytest.mark.asyncio
-async def test_pt_model_version_stages_checkpoint_for_async_onnx_conversion(monkeypatch) -> None:
-    model = SimpleNamespace(id="model-1", task_type="object_detection")
+async def test_pt_model_version_stages_checkpoint_for_async_onnx_conversion(
+    monkeypatch, task_type: str
+) -> None:
+    model = SimpleNamespace(id="model-1", task_type=task_type)
     monkeypatch.setattr(service, "get_model", AsyncMock(return_value=model))
     store = AsyncMock()
     monkeypatch.setattr(service, "_store_artifact", store)
@@ -120,6 +162,35 @@ async def test_pt_model_version_stages_checkpoint_for_async_onnx_conversion(monk
     assert create_version.await_args.kwargs["status"] == "converting"
     assert create_version.await_args.kwargs["conversion_source_key"].endswith(".pt")
     assert db.commit.await_count == 1
+
+
+@pytest.mark.parametrize("task_type", ["anomaly", "segmentation"])
+@pytest.mark.asyncio
+async def test_pt_model_version_rejects_tasks_without_yolo_conversion(
+    monkeypatch, task_type: str
+) -> None:
+    model = SimpleNamespace(id="model-1", task_type=task_type)
+    monkeypatch.setattr(service, "get_model", AsyncMock(return_value=model))
+    store = AsyncMock()
+    create_version = AsyncMock()
+    monkeypatch.setattr(service, "_store_artifact", store)
+    monkeypatch.setattr(service.repository, "create_version", create_version)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.upload_model_version(
+            AsyncMock(),
+            user_id="user-1",
+            model_id=model.id,
+            version="1.0.0",
+            model_format="pt",
+            filename="checkpoint.pt",
+            content=b"checkpoint",
+            metadata_json={},
+        )
+
+    assert exc_info.value.status_code == 422
+    store.assert_not_awaited()
+    create_version.assert_not_awaited()
 
 
 @pytest.mark.asyncio

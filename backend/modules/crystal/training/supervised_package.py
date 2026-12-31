@@ -11,12 +11,14 @@ from pathlib import Path
 from backend.core.config import settings
 from backend.core.storage import ObjectStorage
 from backend.modules.crystal.training.anomaly_package import training_source_dir
+from backend.modules.crystal.training.checkpoint_io import source_bytes
 
 
 def supervised_package(dataset_version, config: dict, storage: ObjectStorage) -> bytes:
     manifest = dataset_version.manifest_json
     source = training_source_dir()
     files = {
+        "checkpoint_io.py": Path(__file__).with_name("checkpoint_io.py").read_bytes(),
         "manifest.json": json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode(),
         "training-config.json": json.dumps(
             {
@@ -39,6 +41,13 @@ def supervised_package(dataset_version, config: dict, storage: ObjectStorage) ->
             b"Only train data is used for fitting; test data is held out for evaluation.\n"
         ),
     }
+    checkpoint = source_bytes(
+        config,
+        storage.download_bytes_sync,
+        min(settings.STORAGE_MAX_OBJECT_BYTES, settings.CRYSTAL_TRAINING_MAX_INPUT_BYTES),
+    )
+    if checkpoint is not None:
+        files["weights/source_checkpoint.pt"] = checkpoint
     total = sum(map(len, files.values()))
     index: dict[str, str] = {}
     with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b") as output:

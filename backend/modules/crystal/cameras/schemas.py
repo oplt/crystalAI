@@ -104,6 +104,12 @@ class RuntimeRegisterResponse(BaseModel):
     token: str
 
 
+class RuntimeStartResponse(BaseModel):
+    camera_id: str
+    status: str
+    message: str
+
+
 class RuntimeEngineCapability(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

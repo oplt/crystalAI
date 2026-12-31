@@ -1,10 +1,13 @@
 import asyncio
+import base64
 import hashlib
 import json
 import logging
 import re
+import tempfile
 from datetime import UTC, datetime
 from inspect import isawaitable
+from pathlib import Path
 from time import perf_counter
 from typing import Any, cast
 from uuid import uuid4
@@ -15,6 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.core.audit import AuditRepository
+from backend.core.config import settings
 from backend.modules.crystal.datasets.models import CrystalDatasetVersion, DatasetVersionStatus
 from backend.modules.crystal.model_registry import repository as registry_repository
 from backend.modules.crystal.model_registry import service as registry_service
@@ -22,17 +26,25 @@ from backend.modules.crystal.model_registry.schemas import (
     parse_model_inference_metadata,
     parse_training_provenance,
 )
+from backend.modules.crystal.model_registry.validation import MAX_ARTIFACT_BYTES
 from backend.modules.crystal.permissions import authorize_crystal_operator
 from backend.modules.crystal.repository import workspace_get, workspace_select
 from backend.modules.crystal.service import training_provider_capabilities
 from backend.modules.crystal.training import repository as training_repository
 from backend.modules.crystal.training.dataset_validation import validate_training_snapshot
+from backend.modules.crystal.training.initialization import checkpoint_initialization
 from backend.modules.crystal.training.models import (
     CrystalTrainingJob,
     CrystalTrainingOutbox,
     TrainingStatus,
 )
-from backend.modules.crystal.training.providers import get_training_provider
+from backend.modules.crystal.training.providers import (
+    _REMOTE_RUNNER,
+    KaggleTrainingProvider,
+    _remote_package,
+    _remote_weights,
+    get_training_provider,
+)
 from backend.modules.crystal.training.schemas import (
     ANOMALY_BASE_MODELS,
     CLASSIFICATION_BASE_MODELS,
@@ -50,6 +62,7 @@ _MAX_ANOMALY_IMAGE_SIZE = 1024
 _MAX_SUPERVISED_IMAGE_SIZE = 512
 _MIN_SUPERVISED_CLASSES = 2
 _ANOMALY_LEARNING_RATE = 0.001
+_MAX_FREEZE_LAYERS = 1000
 
 
 def _training_task(base_model: str) -> str:
@@ -442,9 +455,13 @@ def _require_provider_ready(provider: str) -> None:
         raise HTTPException(status_code=503, detail=capability.reason)
 
 
-async def _validate_training_choices(
+async def _validate_training_choices(  # noqa: C901 - task and provider compatibility
     db: AsyncSession, manifest: dict, config: dict, provider: str, model_id: str | None
 ) -> None:
+    if provider not in {"local", "external", "kaggle", "colab"}:
+        raise HTTPException(status_code=422, detail="Unsupported training provider.")
+    if provider in {"kaggle", "colab"} and config.get("device") != "cuda:0":
+        raise HTTPException(status_code=422, detail="Kaggle and Colab require a GPU.")
     task = manifest.get("task_type", "detection")
     expected_task = _training_task(config["base_model"])
     if task != expected_task:
@@ -453,29 +470,23 @@ async def _validate_training_choices(
             detail=("Choose a base model that matches the dataset task."),
         )
     anomaly = expected_task == "anomaly"
-    if provider in {"kaggle", "colab"} and config["device"] != "cpu":
-        raise HTTPException(
-            status_code=422,
-            detail="Kaggle and Colab training packages use the locked CPU runtime.",
-        )
     if expected_task in {"classification", "semantic_segmentation"} and (
-        config["device"] != "cpu" or config["image_size"] > _MAX_SUPERVISED_IMAGE_SIZE
+        config["image_size"] > _MAX_SUPERVISED_IMAGE_SIZE
     ):
         raise HTTPException(
             status_code=422,
-            detail="Classification and binary segmentation use CPU with image sizes up to 512.",
+            detail="Classification and binary segmentation require image sizes up to 512.",
         )
     if expected_task in {"classification", "semantic_segmentation"}:
         _validate_supervised_snapshot_choices(manifest, expected_task)
     if anomaly and (
-        config["device"] != "cpu"
-        or config["image_size"] > _MAX_ANOMALY_IMAGE_SIZE
+        config["image_size"] > _MAX_ANOMALY_IMAGE_SIZE
         or config["learning_rate"] != _ANOMALY_LEARNING_RATE
     ):
         raise HTTPException(
             status_code=422,
             detail=(
-                "Anomaly training uses CPU, full batches, learning rate 0.001 "
+                "Anomaly training uses full batches, learning rate 0.001 "
                 "and image sizes up to 1024; use 64 for MVTec."
             ),
         )
@@ -498,7 +509,109 @@ async def _validate_training_choices(
             )
 
 
-async def create_job(  # noqa: PLR0913, C901
+async def list_eligible_checkpoints(
+    db: AsyncSession, *, user_id: str, dataset_version_id: str | None
+):
+    await authorize_crystal_operator(db, user_id, editor=True)
+    manifest = None
+    if dataset_version_id:
+        dataset = await _published_training_dataset(db, dataset_version_id, 100000)
+        manifest = dataset.manifest_json
+    models = await registry_repository.list_models(db)
+    items = []
+    for model in models:
+        for version in model.versions:
+            try:
+                source = checkpoint_initialization(version, model, manifest)
+            except (ValueError, TypeError):
+                continue
+            items.append(
+                {
+                    "model_id": model.id,
+                    "model_name": model.name,
+                    "model_task_type": model.task_type,
+                    "version_id": version.id,
+                    "version": version.version,
+                    "base_model": source["base_model"],
+                    "checkpoint_checksum": version.checkpoint_checksum,
+                    "checkpoint_format": version.checkpoint_format,
+                }
+            )
+    return {"items": items}
+
+
+async def _resolve_init_metadata(  # noqa: C901, PLR0913
+    db: AsyncSession,
+    *,
+    user_id: str,
+    init_mode: str,
+    source_model_version_id: str | None,
+    resume_job_id: str | None,
+    freeze_layers: int | None,
+    dataset_version_id: str,
+    max_items: int,
+) -> dict[str, Any]:
+    """Resolve and validate the training initialization source."""
+    metadata: dict[str, Any] = {"init_mode": init_mode}
+    if init_mode == "finetune":
+        if not source_model_version_id:
+            raise HTTPException(
+                status_code=422, detail="Fine-tuning requires source_model_version_id."
+            )
+        await authorize_crystal_operator(db, user_id, editor=True)
+        source_version = await registry_repository.get_version(db, source_model_version_id)
+        if source_version is None:
+            raise HTTPException(status_code=404, detail="Source model version not found.")
+        ds = await _published_training_dataset(db, dataset_version_id, max_items)
+        try:
+            metadata.update(
+                checkpoint_initialization(source_version, source_version.model, ds.manifest_json)
+            )
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        source_model = source_version.model
+        metadata.update(
+            {
+                "source_model_version_id": source_version.id,
+                "source_model_id": source_version.model_id,
+                "source_checkpoint_checksum": source_version.checkpoint_checksum,
+                "source_checkpoint_key": source_version.checkpoint_storage_key,
+                "source_model_task": (source_model.task_type if source_model is not None else None),
+            }
+        )
+    elif init_mode == "resume":
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Resume requires optimizer/scheduler checkpoints; "
+                "this workflow is not yet supported."
+            ),
+        )
+    elif init_mode != "base":
+        raise HTTPException(
+            status_code=422, detail=f"Unsupported initialization mode: {init_mode}."
+        )
+    if init_mode == "base" and (
+        source_model_version_id or resume_job_id or freeze_layers is not None
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Base training cannot specify initialization sources or freezing.",
+        )
+    if init_mode == "finetune" and resume_job_id:
+        raise HTTPException(status_code=422, detail="Fine-tuning cannot specify a resume job.")
+    if freeze_layers is not None:
+        if metadata.get("base_model") and not metadata["base_model"].endswith(".pt"):
+            raise HTTPException(
+                status_code=422, detail="Layer freezing is supported only for YOLO checkpoints."
+            )
+        if not 0 <= freeze_layers <= _MAX_FREEZE_LAYERS:
+            raise HTTPException(status_code=422, detail="Invalid freeze layer count.")
+        metadata["freeze_layers"] = freeze_layers
+    return metadata
+
+
+async def create_job(  # noqa: PLR0913, C901, PLR0915
     db: AsyncSession,
     *,
     user_id: str,
@@ -511,6 +624,10 @@ async def create_job(  # noqa: PLR0913, C901
     seed: int = 42,
     timeout_seconds: int = 1800,
     max_items: int = 10000,
+    init_mode: str = "base",
+    source_model_version_id: str | None = None,
+    resume_job_id: str | None = None,
+    freeze_layers: int | None = None,
 ) -> CrystalTrainingJob:
     await authorize_crystal_operator(db, user_id, editor=True)
     if provider not in {"local", "external", "kaggle", "colab"}:
@@ -520,6 +637,18 @@ async def create_job(  # noqa: PLR0913, C901
         raise HTTPException(
             status_code=400, detail="Idempotency-Key is required for training submission."
         )
+
+    init_metadata = await _resolve_init_metadata(
+        db,
+        user_id=user_id,
+        init_mode=init_mode,
+        source_model_version_id=source_model_version_id,
+        resume_job_id=resume_job_id,
+        freeze_layers=freeze_layers,
+        dataset_version_id=dataset_version_id,
+        max_items=max_items,
+    )
+
     try:
         TrainingExecutionLimits.model_validate(
             {"timeout_seconds": timeout_seconds, "max_items": max_items}
@@ -541,6 +670,11 @@ async def create_job(  # noqa: PLR0913, C901
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    # Merge init metadata into the config and re-validate
+    normalized_config = ValidatedTrainingConfig.model_validate(
+        {**normalized_config, **init_metadata}
+    ).model_dump(mode="json")
+
     dataset_version = await _published_training_dataset(db, dataset_version_id, max_items)
     await _validate_training_choices(
         db, dataset_version.manifest_json, normalized_config, provider, model_id
@@ -555,6 +689,10 @@ async def create_job(  # noqa: PLR0913, C901
         "seed": seed,
         "timeout_seconds": timeout_seconds,
         "max_items": max_items,
+        "init_mode": init_mode,
+        "source_model_version_id": source_model_version_id,
+        "resume_job_id": resume_job_id,
+        **({"initialization": init_metadata} if init_mode != "base" else {}),
     }
     fingerprint = hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
@@ -601,6 +739,19 @@ async def create_job(  # noqa: PLR0913, C901
         event = CrystalTrainingOutbox(
             job_id=entity.id,
             payload_json={"job_id": entity.id, "version": 1, "attempt": 1},
+        )
+        db.add(event)
+    elif provider == "kaggle":
+        # Phase 4: Move Kaggle provisioning to background worker via outbox.
+        # The Kaggle CLI calls (dataset creation, kernel push) can take minutes.
+        event = CrystalTrainingOutbox(
+            job_id=entity.id,
+            payload_json={
+                "job_id": entity.id,
+                "version": 1,
+                "attempt": 1,
+                "action": "kaggle_provision",
+            },
         )
         db.add(event)
     else:
@@ -705,9 +856,137 @@ async def _start_dedicated_training_worker(job_id: str) -> None:
         )
 
 
+async def refresh_remote_status(db: AsyncSession, *, user_id: str, job_id: str) -> dict[str, Any]:
+    """Refresh the remote execution status from the provider (Kaggle/Colab)."""
+    await authorize_crystal_operator(db, user_id)
+    entity = await get_job(db, user_id=user_id, job_id=job_id)
+    if entity.provider not in {"kaggle", "colab"}:
+        raise HTTPException(
+            status_code=409,
+            detail="Remote status refresh is only available for Kaggle and Colab jobs.",
+        )
+    portable = entity.portable_export_json or {}
+    remote_id = portable.get("remote_id")
+    if not remote_id:
+        raise HTTPException(
+            status_code=409,
+            detail="Job has no remote execution identifier.",
+        )
+    if entity.provider == "kaggle":
+        provider = KaggleTrainingProvider()
+        try:
+            status = await asyncio.to_thread(provider.get_job_status, remote_id)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Unable to refresh Kaggle kernel status: {exc}",
+            ) from exc
+        return {
+            "job_id": job_id,
+            "provider": "kaggle",
+            "remote_id": remote_id,
+            "remote_status": status,
+            "local_status": entity.status,
+        }
+    # Colab requires user action; there is no API to query notebook execution status.
+    return {
+        "job_id": job_id,
+        "provider": "colab",
+        "remote_state": portable.get("remote_state", "awaiting_user_action"),
+        "local_status": entity.status,
+        "note": "Colab notebook execution status cannot be queried via API. "
+        "Import results manually after running the notebook.",
+    }
+
+
+async def download_remote_artifacts(
+    db: AsyncSession, *, user_id: str, job_id: str
+) -> dict[str, Any]:
+    """Download training artifacts from a completed Kaggle kernel (bounded)."""
+    await authorize_crystal_operator(db, user_id)
+    entity = await get_job(db, user_id=user_id, job_id=job_id)
+    if entity.provider != "kaggle":
+        raise HTTPException(
+            status_code=409,
+            detail="Remote artifact download is only available for Kaggle jobs.",
+        )
+    portable = entity.portable_export_json or {}
+    remote_id = portable.get("remote_id")
+    if not remote_id:
+        raise HTTPException(
+            status_code=409,
+            detail="Job has no remote execution identifier.",
+        )
+    provider = KaggleTrainingProvider()
+    with tempfile.TemporaryDirectory(prefix=f"crystal-remote-artifacts-{job_id}-") as tmp:
+        destination = Path(tmp)
+        try:
+            await asyncio.to_thread(provider.download_artifacts, remote_id, destination)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Unable to download Kaggle artifacts: {exc}",
+            ) from exc
+
+        # Collect artifact files with bounded sizes (offloaded to thread).
+        def _collect_artifacts() -> list[dict[str, Any]]:
+            artifacts = []
+            total = 0
+            max_bytes = settings.CRYSTAL_TRAINING_MAX_OUTPUT_BYTES
+            for path in sorted(destination.rglob("*")):
+                if not path.is_file():
+                    continue
+                size = path.stat().st_size
+                if size > MAX_ARTIFACT_BYTES:
+                    continue
+                if total + size > max_bytes:
+                    break
+                content = path.read_bytes()
+                artifacts.append(
+                    {
+                        "name": path.name,
+                        "size_bytes": size,
+                        "checksum": hashlib.sha256(content).hexdigest(),
+                        "content_b64": base64.b64encode(content).decode("ascii"),
+                    }
+                )
+                total += size
+            return artifacts
+
+        artifacts = await asyncio.to_thread(_collect_artifacts)
+        return {
+            "job_id": job_id,
+            "provider": "kaggle",
+            "remote_id": remote_id,
+            "artifacts": artifacts,
+            "total_bytes": sum(a["size_bytes"] for a in artifacts),
+        }
+
+
 async def cancel_job(db: AsyncSession, *, user_id: str, job_id: str) -> CrystalTrainingJob:
     await authorize_crystal_operator(db, user_id, editor=True)
     entity = await get_job(db, user_id=user_id, job_id=job_id)
+    # If this is a Kaggle job, also cancel the remote kernel.
+    if entity.provider == "kaggle":
+        portable = entity.portable_export_json or {}
+        remote_id = portable.get("remote_id")
+        if remote_id:
+            provider = KaggleTrainingProvider()
+            try:
+                await asyncio.to_thread(provider._cli, "kernels", "stop", remote_id)
+                logger.info(
+                    "Kaggle kernel stopped job_id=%s remote_id=%s",
+                    job_id,
+                    remote_id,
+                    extra={"event": "kaggle_kernel_stopped", "job_id": job_id},
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Unable to stop Kaggle kernel job_id=%s remote_id=%s error=%s",
+                    job_id,
+                    remote_id,
+                    exc,
+                )
     cancelled = await training_repository.cancel_job(db, job_id=job_id)
     if cancelled is None:
         raise HTTPException(status_code=409, detail="Training job is already terminal.")
@@ -789,6 +1068,7 @@ async def _register_trained_model(
         )
     if not await _attempt_active(db, attempt):
         raise _StaleTrainingAttempt
+    checkpoint = result.portable_export.get("checkpoint") or {}
     version = await registry_repository.create_version(
         db,
         model_id=model.id,
@@ -801,12 +1081,44 @@ async def _register_trained_model(
             {
                 "job_id": claimed.id,
                 "provider": claimed.provider,
+                "dataset_version_id": getattr(dataset_version, "id", None),
                 "dataset_version_checksum": dataset_version.checksum,
+                "source_model_version_id": claimed.config_json.get("source_model_version_id"),
+                "parent_checkpoint_checksum": claimed.config_json.get("source_checkpoint_checksum"),
+                "init_mode": claimed.config_json.get("init_mode", "base"),
                 "seed": claimed.seed,
                 "dependency_versions": result.portable_export.get("dependencies", {}),
                 "held_out_evaluation": test_metrics,
             }
         ),
+        checkpoint_storage_key=checkpoint.get("storage_key"),
+        checkpoint_checksum=checkpoint.get("checksum"),
+        checkpoint_size_bytes=checkpoint.get("size_bytes"),
+        checkpoint_format=(
+            "ultralytics.pt"
+            if claimed.config_json["base_model"].endswith(".pt")
+            else "torch.state_dict"
+        )
+        if checkpoint
+        else None,
+        checkpoint_metadata_json={
+            "family": claimed.config_json["base_model"],
+            "task": inference_metadata["task"],
+            "framework_versions": result.portable_export.get("dependencies", {}),
+            "class_names": [
+                item["name"]
+                for item in sorted(
+                    dataset_version.manifest_json["classes"], key=lambda item: item["id"]
+                )
+            ],
+            "inspection_status": "training_produced",
+            "source_model_version_id": claimed.config_json.get("source_model_version_id"),
+            "job_id": claimed.id,
+            "resumable_checkpoint": result.portable_export.get("resumable_checkpoint", {}),
+        }
+        if checkpoint
+        else {},
+        is_inference_only=not bool(checkpoint),
         created_by_id=claimed.created_by_id,
     )
     ready = await registry_service.validate_model_version(
@@ -817,6 +1129,42 @@ async def _register_trained_model(
     if not await _attempt_active(db, attempt):
         raise _StaleTrainingAttempt
     return model.id, ready.id
+
+
+async def _remove_unregistered_training_artifacts(claimed, result) -> None:
+    checkpoint = result.portable_export.get("checkpoint") or {}
+    latest = result.portable_export.get("resumable_checkpoint") or {}
+    for key in {
+        result.export_storage_key,
+        checkpoint.get("storage_key"),
+        latest.get("storage_key"),
+    }:
+        if not key or not key.startswith(f"crystal/training/{claimed.id}/"):
+            continue
+        try:
+            await registry_service._delete_artifact(key)
+        except Exception:
+            logger.warning("Unable to remove unregistered training artifact job_id=%s", claimed.id)
+
+
+def _measured_training_metrics(claimed, dataset_version, result) -> dict:
+    test_metrics = result.metrics.get("test", {})
+    evaluation_schema = {
+        "anomaly": AnomalyEvaluation,
+        "classification": ClassificationEvaluation,
+        "semantic_segmentation": SegmentationEvaluation,
+    }.get(dataset_version.manifest_json.get("task_type"), HeldOutEvaluation)
+    try:
+        test_metrics = evaluation_schema.model_validate(test_metrics).model_dump()
+    except ValueError as exc:
+        raise RuntimeError("Held-out test metrics are invalid for this task.") from exc
+    quality_gates = claimed.config_json.get("quality_gates")
+    if quality_gates:
+        for key, threshold in quality_gates.items():
+            if key in test_metrics and test_metrics[key] < float(threshold):
+                raise RuntimeError("Held-out test metrics did not meet configured quality gates.")
+
+    return test_metrics
 
 
 async def _complete_local_training(
@@ -835,25 +1183,12 @@ async def _complete_local_training(
             lease_owner=attempt.lease_owner,
             attempt_count=attempt.attempt_count,
         )
+        await _remove_unregistered_training_artifacts(claimed, result)
         return
 
-    test_metrics = result.metrics.get("test", {})
-    evaluation_schema = {
-        "anomaly": AnomalyEvaluation,
-        "classification": ClassificationEvaluation,
-        "semantic_segmentation": SegmentationEvaluation,
-    }.get(dataset_version.manifest_json.get("task_type"), HeldOutEvaluation)
+    commit_started = False
     try:
-        test_metrics = evaluation_schema.model_validate(test_metrics).model_dump()
-    except ValueError as exc:
-        raise RuntimeError("Held-out test metrics are invalid for this task.") from exc
-    quality_gates = claimed.config_json.get("quality_gates")
-    if quality_gates:
-        for key, threshold in quality_gates.items():
-            if key in test_metrics and test_metrics[key] < float(threshold):
-                raise RuntimeError("Held-out test metrics did not meet configured quality gates.")
-
-    try:
+        test_metrics = _measured_training_metrics(claimed, dataset_version, result)
         model_id, version_id = await _register_trained_model(
             db, claimed, dataset_version, result, test_metrics, attempt
         )
@@ -877,10 +1212,14 @@ async def _complete_local_training(
             # Registry writes and the job completion share this transaction.
             # A stale generation must roll both sides back.
             await db.rollback()
+            await _remove_unregistered_training_artifacts(claimed, result)
             return
+        commit_started = True
         await db.commit()
     except Exception:
         await db.rollback()
+        if not commit_started:
+            await _remove_unregistered_training_artifacts(claimed, result)
         raise
 
 
@@ -1103,6 +1442,226 @@ async def recover_stale_jobs(
     return await training_repository.recover_stale_jobs(db, now=now, limit=limit)
 
 
+async def provision_kaggle_job(
+    db: AsyncSession, *, job_id: str, expected_attempt: int | None = None
+) -> CrystalTrainingJob | None:
+    """Provision a Kaggle dataset and kernel for a training job (Phase 4).
+
+    This runs in a background worker, not in the request transaction.
+    Handles retry-safe submission: if dataset creation succeeds but kernel
+    push fails, the dataset is reused on retry.
+    """
+    worker_id = f"kaggle-provision-{uuid4()}"
+    claimed = await claim_job(
+        db,
+        job_id=job_id,
+        worker_id=worker_id,
+        expected_attempt=expected_attempt,
+    )
+    if claimed is None:
+        return None
+    attempt = training_repository.TrainingAttempt.from_job(claimed)
+    logger.info(
+        "Kaggle provisioning started job_id=%s attempt=%d",
+        job_id,
+        attempt.attempt_count,
+        extra={
+            "event": "kaggle_provisioning_started",
+            "job_id": job_id,
+            "attempt": attempt.attempt_count,
+        },
+    )
+
+    dataset_version = await workspace_get(db, CrystalDatasetVersion, claimed.dataset_version_id)
+    if dataset_version is None or dataset_version.status != DatasetVersionStatus.PUBLISHED.value:
+        await training_repository.finalize_failure(
+            db,
+            job_id=attempt.job_id,
+            lease_owner=attempt.lease_owner,
+            attempt_count=attempt.attempt_count,
+            error_message="Published dataset snapshot is unavailable.",
+        )
+        return await _current_training_job(db, job_id)
+
+    portable = claimed.portable_export_json or {}
+    remote_id = portable.get("remote_id")
+    remote_dataset_id = portable.get("remote_dataset_id")
+
+    try:
+        provider = KaggleTrainingProvider()
+        # Step 1: Create dataset if not already created (retry-safe).
+        if not remote_dataset_id:
+            username = await asyncio.to_thread(provider._username)
+            digest = hashlib.sha256(
+                (str(claimed.id) + (claimed.request_fingerprint or "")).encode()
+            ).hexdigest()
+            slug = f"crystal-{digest[:24]}"
+            remote_dataset_id = f"{username}/{slug}"
+
+            # Build and upload the training package.
+            config = claimed.config_json
+            result, content = await asyncio.to_thread(
+                _build_remote_package,
+                claimed.id,
+                dataset_version,
+                config,
+                claimed.max_items,
+            )
+
+            # Create the Kaggle dataset with retry.
+            await _kaggle_create_dataset_with_retry(provider, remote_dataset_id, content, slug)
+
+            # Store the package export info.
+            claimed.metrics_json = result.metrics
+            claimed.logs_json = result.logs
+            claimed.portable_export_json = {
+                **(result.portable_export or {}),
+                "provider": "kaggle",
+                "remote_state": "dataset_created",
+                "remote_id": remote_dataset_id,
+                "remote_dataset_id": remote_dataset_id,
+            }
+            claimed.export_checksum = result.export_checksum
+            claimed.export_storage_key = result.export_storage_key
+            await db.commit()
+            logger.info(
+                "Kaggle dataset created job_id=%s remote_dataset_id=%s",
+                job_id,
+                remote_dataset_id,
+                extra={"event": "kaggle_dataset_created", "job_id": job_id},
+            )
+
+        # Step 2: Push the kernel (retry-safe: kernel push is idempotent).
+        if remote_id is None or portable.get("remote_state") != "submitted":
+            await _kaggle_push_kernel_with_retry(provider, claimed, remote_dataset_id)
+            portable = claimed.portable_export_json or {}
+            portable["remote_state"] = "submitted"
+            claimed.portable_export_json = portable
+            await db.commit()
+            logger.info(
+                "Kaggle kernel submitted job_id=%s remote_id=%s",
+                job_id,
+                remote_dataset_id,
+                extra={"event": "kaggle_kernel_submitted", "job_id": job_id},
+            )
+
+        # Mark the job as waiting for import.
+        await training_repository.finalize_waiting_import(
+            db,
+            job_id=attempt.job_id,
+            lease_owner=attempt.lease_owner,
+            attempt_count=attempt.attempt_count,
+            metrics=claimed.metrics_json or {},
+            logs=claimed.logs_json or ["Kaggle kernel submitted; waiting for remote completion."],
+            portable_export=claimed.portable_export_json or {},
+            export_storage_key=claimed.export_storage_key,
+            export_checksum=claimed.export_checksum,
+        )
+        await db.commit()
+        return await _current_training_job(db, job_id)
+
+    except Exception as exc:
+        await training_repository.finalize_failure(
+            db,
+            job_id=attempt.job_id,
+            lease_owner=attempt.lease_owner,
+            attempt_count=attempt.attempt_count,
+            error_message=f"Kaggle provisioning failed: {exc}"[:500],
+        )
+        logger.exception(
+            "Kaggle provisioning failed job_id=%s",
+            job_id,
+            extra={"event": "kaggle_provisioning_failed", "job_id": job_id},
+        )
+        await db.commit()
+        return await _current_training_job(db, job_id)
+
+
+def _build_remote_package(job_id, dataset_version, config, max_items):
+    """Build the remote training package (extracted from Kaggle provider)."""
+    return _remote_package(job_id, dataset_version, config, max_items)
+
+
+async def _kaggle_create_dataset_with_retry(
+    provider: KaggleTrainingProvider,
+    remote_id: str,
+    content: bytes,
+    slug: str,
+    max_retries: int = 3,
+) -> None:
+    """Create a Kaggle dataset with retry logic for transient failures."""
+    last_error: Exception | None = None
+    for attempt in range(max_retries):
+        try:
+            with tempfile.TemporaryDirectory(prefix="crystal-kaggle-") as tmp:
+                root = Path(tmp)
+                data = root / "data"
+                data.mkdir()
+                (data / "package.zip").write_bytes(content)
+                (data / "dataset-metadata.json").write_text(
+                    json.dumps({"title": slug, "id": remote_id, "licenses": [{"name": "other"}]})
+                )
+                await asyncio.to_thread(provider._cli, "datasets", "create", "-p", str(data))
+                await asyncio.to_thread(provider._wait_dataset_ready, remote_id)
+                return
+        except Exception as exc:
+            last_error = exc
+            if attempt < max_retries - 1:
+                await asyncio.sleep(2**attempt)  # Exponential backoff
+    raise RuntimeError(f"Kaggle dataset creation failed after {max_retries} attempts: {last_error}")
+
+
+async def _kaggle_push_kernel_with_retry(
+    provider: KaggleTrainingProvider,
+    claimed: CrystalTrainingJob,
+    remote_dataset_id: str,
+    max_retries: int = 3,
+) -> None:
+    """Push a Kaggle kernel with retry logic."""
+    config = claimed.config_json
+    result_checksum = claimed.export_checksum or ""
+    slug = remote_dataset_id.rsplit("/", maxsplit=1)[-1]
+
+    last_error: Exception | None = None
+    for attempt in range(max_retries):
+        try:
+            with tempfile.TemporaryDirectory(prefix="crystal-kaggle-kernel-") as tmp:
+                root = Path(tmp)
+                kernel = root / "kernel"
+                kernel.mkdir()
+                script = (
+                    _REMOTE_RUNNER + f"\nrun({f'/kaggle/input/{slug}/package.zip'!r}, "
+                    f"{result_checksum!r}, '/kaggle/working/output', "
+                    f"{_remote_weights(config)!r})\n"
+                )
+                (kernel / "train.py").write_text(script)
+                (kernel / "kernel-metadata.json").write_text(
+                    json.dumps(
+                        {
+                            "id": remote_dataset_id,
+                            "title": slug,
+                            "code_file": "train.py",
+                            "language": "python",
+                            "kernel_type": "script",
+                            "is_private": True,
+                            "enable_gpu": config["device"].startswith("cuda"),
+                            "enable_tpu": False,
+                            "enable_internet": True,
+                            "dataset_sources": [remote_dataset_id],
+                            "competition_sources": [],
+                            "kernel_sources": [],
+                        }
+                    )
+                )
+                await asyncio.to_thread(provider._cli, "kernels", "push", "-p", str(kernel))
+                return
+        except Exception as exc:
+            last_error = exc
+            if attempt < max_retries - 1:
+                await asyncio.sleep(2**attempt)
+    raise RuntimeError(f"Kaggle kernel push failed after {max_retries} attempts: {last_error}")
+
+
 async def dispatch_training_outbox(db: AsyncSession, *, publisher: Any, limit: int = 100) -> int:
     """Publish claimed events outside DB locks and fence every acknowledgement."""
     rows = await training_repository.claim_outbox_rows(db, limit=limit, lease_owner=str(uuid4()))
@@ -1115,6 +1674,9 @@ async def dispatch_training_outbox(db: AsyncSession, *, publisher: Any, limit: i
         attempt = event.payload_json.get("attempt")
         if attempt is not None:
             kwargs["attempt"] = attempt
+        action = event.payload_json.get("action")
+        if action is not None:
+            kwargs["action"] = action
         try:
             result = await asyncio.to_thread(publisher, **kwargs)
             if isawaitable(result):

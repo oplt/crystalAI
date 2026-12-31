@@ -1,14 +1,10 @@
+import { Fragment } from "react";
 import { Camera, Pencil, ScanEye, Trash2 } from "lucide-react";
-import { Link } from "react-router-dom";
 import type { CrystalCamera } from "@/api/crystal";
-import { SectionCard } from "@/components/Section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ROUTES } from "@/lib/routePaths";
-
-function cameraPath(cameraId: string): string {
-    return ROUTES.crystalCamera.replace(":cameraId", encodeURIComponent(cameraId));
-}
+import { useCrystalCameraHealth } from "../hooks/useCrystalCameras";
+import { CameraLiveWorkspace } from "./CameraLiveWorkspace";
 
 function rtspLocation(value: string): string {
     try {
@@ -37,61 +33,93 @@ function statusVariant(status: string): "success" | "destructive" | "warning" | 
     return "outline";
 }
 
+function CameraLiveExpansion({ camera }: { camera: CrystalCamera }) {
+    const health = useCrystalCameraHealth(camera.id, true, camera.status);
+    return (
+        <CameraLiveWorkspace
+            camera={camera}
+            health={health.data}
+            healthLoading={health.isLoading}
+            healthError={health.error}
+            onRetryHealth={() => void health.refetch()}
+        />
+    );
+}
+
 type CameraCardProps = {
     camera: CrystalCamera;
+    stationName?: string;
+    expanded: boolean;
+    onToggleLive: (camera: CrystalCamera) => void;
     onEdit: (camera: CrystalCamera) => void;
     onDelete: (camera: CrystalCamera) => void;
 };
 
-export function CameraCard({ camera, onEdit, onDelete }: CameraCardProps) {
+export function CameraCard({ camera, stationName, expanded, onToggleLive, onEdit, onDelete }: CameraCardProps) {
+    const expansionId = `camera-live-${camera.id}`;
     return (
-        <SectionCard
-            compact
-            title={camera.name}
-            titleAs="h3"
-            action={<Badge variant={statusVariant(camera.status)}>{camera.status}</Badge>}
-        >
-            <div className="flex min-w-0 flex-col gap-3">
-                <div className="flex min-w-0 items-start gap-2 text-sm text-muted-foreground">
-                    <Camera className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                    <div className="min-w-0">
-                        <p className="break-words">{sourceLocation(camera)}</p>
-                        <p>Station {camera.station_id}</p>
+        <Fragment>
+            <tr className="border-b border-border last:border-b-0">
+                <td className="max-w-0 truncate py-2.5 pr-3 font-medium">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                        <Camera className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span className="truncate">{camera.name}</span>
+                    </span>
+                </td>
+                <td className="max-w-0 truncate py-2.5 pr-3 text-muted-foreground">
+                    {stationName ?? `Station ${camera.station_id}`}
+                </td>
+                <td className="py-2.5 pr-3">
+                    <Badge variant="outline">{camera.source_type.toUpperCase()}</Badge>
+                </td>
+                <td className="max-w-0 truncate py-2.5 pr-3 text-muted-foreground" title={sourceLocation(camera)}>
+                    {sourceLocation(camera)}
+                </td>
+                <td className="py-2 pl-2">
+                    <div className="flex shrink-0 items-center justify-end gap-1">
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Live inspection for ${camera.name}`}
+                            title="Live inspection"
+                            aria-expanded={expanded}
+                            aria-controls={expansionId}
+                            onClick={() => onToggleLive(camera)}
+                        >
+                            <ScanEye aria-hidden="true" />
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Edit ${camera.name}`}
+                            title="Edit"
+                            onClick={() => onEdit(camera)}
+                        >
+                            <Pencil aria-hidden="true" />
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Delete ${camera.name}`}
+                            title="Delete"
+                            onClick={() => onDelete(camera)}
+                        >
+                            <Trash2 aria-hidden="true" />
+                        </Button>
+                        <Badge variant={statusVariant(camera.status)}>{camera.status}</Badge>
                     </div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        render={<Link to={cameraPath(camera.id)} />}
-                        nativeButton={false}
-                    >
-                        <ScanEye aria-hidden="true" />
-                        Live inspection
-                    </Button>
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        aria-label={`Edit ${camera.name}`}
-                        onClick={() => onEdit(camera)}
-                    >
-                        <Pencil aria-hidden="true" />
-                        Edit
-                    </Button>
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        aria-label={`Delete ${camera.name}`}
-                        onClick={() => onDelete(camera)}
-                    >
-                        <Trash2 aria-hidden="true" />
-                        Delete
-                    </Button>
-                </div>
-            </div>
-        </SectionCard>
+                </td>
+            </tr>
+            {expanded ? (
+                <tr>
+                    <td colSpan={5} id={expansionId} className="pb-4">
+                        <CameraLiveExpansion camera={camera} />
+                    </td>
+                </tr>
+            ) : null}
+        </Fragment>
     );
 }

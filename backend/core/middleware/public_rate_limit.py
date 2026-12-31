@@ -17,12 +17,18 @@ async def _continue_without_public_limit(request: Request, call_next) -> Respons
     return await call_next(request)
 
 
+# Runtime endpoints authenticate via bearer token (not IP), and publish high-
+# frequency events/heartbeats. Exempt them from the IP-based public rate limit.
+_RUNTIME_PATH_PREFIX = "/api/v1/crystal/cameras/runtime/"
+
+
 class PublicRateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
         max_requests = settings.effective_public_rate_limit_requests
         is_probe = request.url.path in {"/health/live", "/health/ready"}
+        is_runtime = request.url.path.startswith(_RUNTIME_PATH_PREFIX)
         should_limit = request.url.path.startswith(("/api/", "/health/"))
-        if is_probe or not should_limit:
+        if is_probe or is_runtime or not should_limit:
             return await call_next(request)
         if max_requests <= 0:
             return await _continue_without_public_limit(request, call_next)

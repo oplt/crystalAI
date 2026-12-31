@@ -1,9 +1,10 @@
 import { useState } from "react";
+import { Trash2 } from "lucide-react";
 import type { CrystalModelVersion } from "@/api/crystal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
-export type VersionAction = "validate" | "approve" | "archive";
+export type VersionAction = "validate" | "approve" | "delete";
 
 const STATUS: Record<string, { label: string; hint: string }> = {
     converting: {
@@ -62,23 +63,41 @@ export function ModelVersionItem({ version, pending, busy, onAction }: Props) {
                     ? action("validate", version.status === "validating" ? "Retry validation" : "Validate")
                     : null}
                 {version.status === "ready" ? action("approve", "Approve") : null}
-                {["ready", "approved"].includes(version.status) ? (
+                {confirm ? (
                     <>
-                        {confirm ? (
-                            <>
-                                <span className="text-sm">Archive this version?</span>
-                                {action("archive", "Yes, archive")}
-                                <Button type="button" size="sm" variant="ghost" onClick={() => setConfirm(false)}>
-                                    Keep
-                                </Button>
-                            </>
-                        ) : (
-                            <Button type="button" size="sm" variant="ghost" onClick={() => setConfirm(true)}>
-                                Archive
-                            </Button>
-                        )}
+                        <span className="text-sm">Delete this version?</span>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive"
+                            disabled={pending}
+                            onClick={() => onAction("delete")}
+                        >
+                            {busy ? "Working…" : "Confirm delete"}
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={pending}
+                            onClick={() => setConfirm(false)}
+                        >
+                            Keep
+                        </Button>
                     </>
-                ) : null}
+                ) : (
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Delete version ${version.version}`}
+                        title="Delete version"
+                        disabled={pending}
+                        onClick={() => setConfirm(true)}
+                    >
+                        <Trash2 aria-hidden="true" />
+                    </Button>
+                )}
             </div>
         </li>
     );

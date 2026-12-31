@@ -186,7 +186,14 @@ def _decode_yolo_v8(
     class_ids = np.argmax(class_scores, axis=1)
     scores = class_scores[np.arange(len(preds)), class_ids]
 
-    mask = (scores >= confidence_threshold) & (scores > 0)
+    # YOLO can emit negative or zero width/height for low-quality anchors;
+    # those can never form a valid xyxy box, so filter them before conversion.
+    mask = (
+        (scores >= confidence_threshold)
+        & (scores > 0)
+        & (boxes_cxcywh[:, 2] > 0)
+        & (boxes_cxcywh[:, 3] > 0)
+    )
     return _cxcywh_to_xyxy(boxes_cxcywh[mask]), scores[mask], class_ids[mask]
 
 
@@ -204,7 +211,14 @@ def _decode_yolo_v5(
     class_ids = np.argmax(class_scores, axis=1)
     scores = class_scores[np.arange(len(preds)), class_ids]
 
-    mask = (scores >= confidence_threshold) & (scores > 0)
+    # Filter out non-positive width/height anchors — they can never form a
+    # valid xyxy box regardless of confidence.
+    mask = (
+        (scores >= confidence_threshold)
+        & (scores > 0)
+        & (boxes_cxcywh[:, 2] > 0)
+        & (boxes_cxcywh[:, 3] > 0)
+    )
     return _cxcywh_to_xyxy(boxes_cxcywh[mask]), scores[mask], class_ids[mask]
 
 
@@ -280,9 +294,18 @@ def postprocess_detections(
         keep = [int(i) for i in order]
 
     boxes = restore_boxes(boxes[keep], preprocess_meta, normalized=model_meta.normalized_boxes)
-    _validate_boxes(boxes)
     scores = scores[keep]
     class_ids = class_ids[keep]
+
+    # Boxes that were entirely outside the original image get clipped to
+    # zero area (x1 == x2 or y1 == y2) by restore_boxes. Filter them out
+    # instead of failing the entire frame.
+    if len(boxes) > 0:
+        valid = (boxes[:, 2] > boxes[:, 0]) & (boxes[:, 3] > boxes[:, 1])
+        boxes = boxes[valid]
+        scores = scores[valid]
+        class_ids = class_ids[valid]
+    _validate_boxes(boxes)
 
     detections: list[Detection] = []
     for box, score, cls_id in zip(boxes, scores, class_ids, strict=True):

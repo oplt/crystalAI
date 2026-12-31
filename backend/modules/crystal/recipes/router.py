@@ -75,6 +75,15 @@ async def update_recipe(
     return RecipeResponse.model_validate(entity)
 
 
+@router.delete("/recipes/{recipe_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_recipe(
+    recipe_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+):
+    await service.delete_recipe(db, user_id=current_user.id, recipe_id=recipe_id)
+
+
 @router.get("/recipes/{recipe_id}/versions", response_model=list[RecipeVersionResponse])
 async def list_versions(
     recipe_id: str,

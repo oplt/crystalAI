@@ -24,7 +24,7 @@ export function TrainingJobMetrics({ job }: { job: CrystalTrainingJob }) {
         ([key, value]) => key in labels && typeof value === "number" && Number.isFinite(value),
     );
     return (
-        <SectionCard title={job.provider === "local" ? "Held-out test metrics" : "Externally reported metrics"}>
+        <SectionCard title={job.provider === "local" ? undefined : "Externally reported metrics"}>
             {metrics.length ? (
                 <div className="space-y-3">
                     <Table aria-label="Evaluation metrics">

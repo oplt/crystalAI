@@ -219,3 +219,16 @@ async def get_inspection(
         inspection_id=inspection_id,
     )
     return inspection_status_response(entity)
+
+
+@router.delete("/inspections/{inspection_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_inspection(
+    inspection_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+):
+    inspection_service = InspectionService(db)
+    await inspection_service.delete_inspection(
+        user_id=current_user.id,
+        inspection_id=inspection_id,
+    )

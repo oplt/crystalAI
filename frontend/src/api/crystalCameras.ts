@@ -7,6 +7,7 @@ import type {
     CameraSourceType,
     CameraUpdate,
     RuntimeEventResult,
+    RuntimeStartResponse,
 } from "@/lib/generated/types";
 
 export type CrystalCamera = CameraResponse;
@@ -18,6 +19,7 @@ export type CrystalRuntimeEventResult = RuntimeEventResult;
 export type CrystalCameraSourceType = CameraSourceType;
 export type CrystalCameraCreateInput = CameraCreate;
 export type CrystalCameraUpdateInput = CameraUpdate;
+export type CrystalRuntimeStartResponse = RuntimeStartResponse;
 
 export const crystalCameraApi = {
     listCameras: (signal?: AbortSignal) => apiFetch<CrystalCamera[]>("/crystal/cameras", { signal, cache: "no-store" }),
@@ -50,4 +52,9 @@ export const crystalCameraApi = {
             signal,
             cache: "no-store",
         }),
+    startCameraRuntime: (cameraId: string) =>
+        apiFetch<CrystalRuntimeStartResponse>(
+            `/crystal/cameras/${encodeURIComponent(cameraId)}/runtime/start`,
+            { method: "POST" },
+        ),
 };

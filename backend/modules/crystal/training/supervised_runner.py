@@ -7,7 +7,9 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 import random
+import runpy
 from pathlib import Path
 
 MIN_IMAGE_SIZE = 32
@@ -147,7 +149,8 @@ def _validation_loss(model, samples: list, task: str, batch_size: int, loss_fn) 
     with torch.inference_mode():
         for images, labels in _batches(samples, batch_size, list(range(len(samples)))):
             expected = labels.long() if task == "classification" else labels.float()
-            loss = loss_fn(model(images), expected)
+            device = next(model.parameters()).device
+            loss = loss_fn(model(images.to(device)), expected.to(device))
             total_loss += float(loss) * len(images)
             total_samples += len(images)
     if not total_samples:
@@ -225,11 +228,13 @@ def _evaluate_export(session, samples: list, task: str) -> dict:
 def train(root: Path, output: Path) -> dict:
     manifest, options, index = verify_package(root)
     config = options["config"]
+    tools = runpy.run_path(str(Path(__file__).with_name("checkpoint_io.py")))
+    tools["validate_partitions"](manifest)
     task = manifest["task_type"]
     size = int(config["image_size"])
     classes = sorted(manifest["classes"], key=lambda entry: entry["id"])
     training, validation, test = _load_training_splits(root, manifest, index, task, size, classes)
-    model = _fit_model(training, validation, task, classes, config)
+    model = _fit_model(training, validation, task, classes, config).cpu()
     return _export_and_evaluate(
         model,
         test,
@@ -272,6 +277,13 @@ def _validate_class_coverage(training, validation, test, class_count):
             raise ValueError(f"Every class must appear in the {split_name} split.")
 
 
+def _load_source_checkpoint(model, task: str, config: dict) -> None:
+    tools = runpy.run_path(str(Path(__file__).with_name("checkpoint_io.py")))
+    path = tools["source_checkpoint"](config, Path(__file__).parent)
+    if path is not None:
+        tools["load_state"](model, path, replace_classifier_head=task == "classification")
+
+
 def _fit_model(training, validation, task, classes, config):
     import torch
 
@@ -281,19 +293,25 @@ def _fit_model(training, validation, task, classes, config):
     model = (
         _classification_model(len(classes)) if task == "classification" else _segmentation_model()
     )
+    _load_source_checkpoint(model, task, config)
+    model.to(config.get("device", "cpu"))
     optimizer = torch.optim.Adam(model.parameters(), lr=float(config["learning_rate"]))
     loss_fn = (
         torch.nn.CrossEntropyLoss() if task == "classification" else torch.nn.BCEWithLogitsLoss()
     )
     batch_size = int(config["batch_size"])
     best_loss = float("inf")
-    best_weights = copy.deepcopy(model.state_dict())
+    best_weights = None
     for _ in range(int(config["epochs"])):
         _train_epoch(model, optimizer, loss_fn, training, task, batch_size)
         validation_loss = _validation_loss(model, validation, task, batch_size, loss_fn)
+        if not math.isfinite(validation_loss):
+            raise ValueError("Validation loss became nonfinite.")
         if validation_loss < best_loss:
             best_loss = validation_loss
             best_weights = copy.deepcopy(model.state_dict())
+    if best_weights is None:
+        raise ValueError("No valid validation checkpoint was produced.")
     model.load_state_dict(best_weights)
     return model.eval()
 
@@ -307,7 +325,8 @@ def _train_epoch(model, optimizer, loss_fn, training, task, batch_size):
     for images, labels in _batches(training, batch_size, order):
         optimizer.zero_grad(set_to_none=True)
         targets = labels.long() if task == "classification" else labels.float()
-        loss = loss_fn(model(images), targets)
+        device = next(model.parameters()).device
+        loss = loss_fn(model(images.to(device)), targets.to(device))
         if not torch.isfinite(loss):
             raise ValueError("Training loss became nonfinite.")
         loss.backward()
@@ -327,6 +346,7 @@ def _export_and_evaluate(model, test, context):
     output = context["output"]
 
     output.mkdir(parents=True, exist_ok=True)
+    torch.save(model.state_dict(), output / "source.pt")
     onnx_path = output / "model.onnx"
     example = torch.zeros((1, 3, size, size), dtype=torch.float32)
     task_name = "classification" if task == "classification" else "segmentation"

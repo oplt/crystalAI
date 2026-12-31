@@ -36,6 +36,13 @@ def test_yolo_import_preserves_splits_and_boxes(tmp_path):
     assert manifest["items"][0]["annotations"][0]["width"] == 0.4
 
 
+def test_yolo_import_accepts_background_images_without_label_files(tmp_path):
+    (tmp_path / "data.yaml").write_text("names: [defect]\ntrain: images/train\n")
+    _image(tmp_path / "images/train/background.png")
+    manifest = import_yolo_dataset(tmp_path, license_metadata={}).to_manifest()
+    assert manifest["items"][0]["annotations"] == []
+
+
 def test_yolo_rejects_out_of_bounds_boxes(tmp_path):
     (tmp_path / "data.yaml").write_text("names: [defect]\ntrain: images/train\n")
     _image(tmp_path / "images/train/image.png")
@@ -81,3 +88,18 @@ def test_visa_preserves_official_test_and_mask(tmp_path):
     test = next(item for item in manifest["items"] if item["split"] == "test")
     assert test["held_out_benchmark"] is True
     assert test["annotations"][0]["mask"]["checksum"]
+
+
+def test_visa_import_reserves_normal_calibration_images(tmp_path):
+    path = tmp_path / "split_csv" / "1cls.csv"
+    path.parent.mkdir()
+    with path.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(("object", "split", "label", "image", "mask"))
+        for index in range(3):
+            name = f"normal-{index}.png"
+            _image(tmp_path / "candle" / name, index)
+            writer.writerow(("candle", "train", "normal", f"candle/{name}", ""))
+    manifest = import_visa_dataset(tmp_path, license_metadata={}).to_manifest()
+    assert manifest["counts"]["validation"] == 2
+    assert manifest["counts"]["train"] == 1

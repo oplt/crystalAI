@@ -1,7 +1,8 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { crystalApi, type CrystalTrainingJob } from "@/api/crystal";
-import { Inline, PageHeader, Stack } from "@/components/PageLayout";
+import { Inline, PageHeader, PageTabs, Stack, TabsPanel } from "@/components/PageLayout";
 import { SectionCard } from "@/components/Section";
 import { Button } from "@/components/ui/button";
 import { queryKeys } from "@/lib/queryKeys";
@@ -133,6 +134,24 @@ function TrainingNextStep({ job, canWrite }: { job: CrystalTrainingJob; canWrite
     );
 }
 
+type TrainingDetailTab = "metrics" | "logs" | "configuration";
+
+const detailTabs: { value: TrainingDetailTab; label: string }[] = [
+    { value: "metrics", label: "Held-out test metrics" },
+    { value: "logs", label: "Training logs" },
+    { value: "configuration", label: "Configuration and provenance" },
+];
+
+function TrainingLogs({ job }: { job: CrystalTrainingJob }) {
+    return (
+        <SectionCard>
+            <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-sm">
+                {job.logs_json.length ? job.logs_json.join("\n") : "No training logs recorded yet."}
+            </pre>
+        </SectionCard>
+    );
+}
+
 function TrainingTechnicalDetails({ job }: { job: CrystalTrainingJob }) {
     const fields = [
         ["Job ID", job.id],
@@ -147,9 +166,8 @@ function TrainingTechnicalDetails({ job }: { job: CrystalTrainingJob }) {
         ["Created", new Date(job.created_at).toLocaleString()],
     ];
     return (
-        <details className="rounded-sm border border-border p-4 text-sm">
-            <summary className="cursor-pointer font-medium">Configuration and provenance</summary>
-            <dl className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
+        <SectionCard>
+            <dl className="grid min-w-0 gap-4 text-sm sm:grid-cols-2">
                 {fields.map(([label, value]) => (
                     <div key={String(label)} className="min-w-0">
                         <dt className="text-muted-foreground">{String(label)}</dt>
@@ -157,7 +175,20 @@ function TrainingTechnicalDetails({ job }: { job: CrystalTrainingJob }) {
                     </div>
                 ))}
             </dl>
-        </details>
+        </SectionCard>
+    );
+}
+
+function TrainingDetailTabs({ job }: { job: CrystalTrainingJob }) {
+    const [tab, setTab] = useState<TrainingDetailTab>("metrics");
+    return (
+        <PageTabs value={tab} onChange={setTab} tabs={detailTabs} ariaLabel="Training job details">
+            <TabsPanel value="metrics">{tab === "metrics" ? <TrainingJobMetrics job={job} /> : null}</TabsPanel>
+            <TabsPanel value="logs">{tab === "logs" ? <TrainingLogs job={job} /> : null}</TabsPanel>
+            <TabsPanel value="configuration">
+                {tab === "configuration" ? <TrainingTechnicalDetails job={job} /> : null}
+            </TabsPanel>
+        </PageTabs>
     );
 }
 
@@ -214,14 +245,7 @@ export function TrainingJobDetails({
                 </p>
             ) : null}
             <TrainingNextStep job={job} canWrite={canWrite} />
-            <TrainingJobMetrics job={job} />
-            <details className="rounded-sm border border-border p-4 text-sm">
-                <summary className="cursor-pointer font-medium">Training logs</summary>
-                <pre className="mt-4 max-h-64 overflow-auto whitespace-pre-wrap break-words">
-                    {job.logs_json.length ? job.logs_json.join("\n") : "No training logs recorded yet."}
-                </pre>
-            </details>
-            <TrainingTechnicalDetails job={job} />
+            <TrainingDetailTabs job={job} />
         </Stack>
     );
 }

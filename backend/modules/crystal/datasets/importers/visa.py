@@ -9,6 +9,7 @@ from backend.modules.crystal.datasets.importers.contracts import (
     DatasetImportResult,
     ImportConversionReport,
     ImportedItem,
+    reserve_anomaly_calibration,
     sha256_bytes,
     split_for_group_key,
 )
@@ -105,7 +106,7 @@ def import_visa_dataset(root: Path, *, license_metadata: dict) -> DatasetImportR
     split_file = root / "split_csv" / "1cls.csv"
     if not split_file.is_file():
         raise ValueError("VisA archive requires split_csv/1cls.csv.")
-    items = _read_items(root, split_file)
+    items = reserve_anomaly_calibration(_read_items(root, split_file))
     if not items:
         raise ValueError("VisA CSV contains no images.")
     counts = {

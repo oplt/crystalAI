@@ -181,7 +181,8 @@ def test_supervised_package_rejects_image_or_mask_checksum_mismatch(key):
         )
 
 
-def test_remote_cpu_providers_submit_without_gpu_requirement(monkeypatch):
+def test_remote_providers_submit_requested_device(monkeypatch):
+    device = "cuda:0"
     result = providers.TrainingProviderResult(
         metrics={"accuracy_claim": "not_measured"},
         logs=[],
@@ -200,13 +201,13 @@ def test_remote_cpu_providers_submit_without_gpu_requirement(monkeypatch):
             )
         ),
     )
-    config = {"base_model": "crystal_classifier", "device": "cpu"}
+    config = {"base_model": "crystal_classifier", "device": device}
 
     colab = providers.ColabTrainingProvider().execute(
         job_id="job-1", dataset_version=object(), config=config
     )
     notebook = json.loads(uploaded[colab.portable_export["notebook_storage_key"]])
-    assert notebook["metadata"]["accelerator"] == "CPU"
+    assert notebook["metadata"]["accelerator"] == ("GPU" if device.startswith("cuda") else "CPU")
     runner_source = "".join(notebook["cells"][2]["source"])
     assert "train_supervised.py" in runner_source
     assert "torch.cuda" not in runner_source
@@ -220,20 +221,64 @@ def test_remote_cpu_providers_submit_without_gpu_requirement(monkeypatch):
 
     def fake_cli(*args: str) -> str:
         if args[:2] == ("kernels", "push"):
-            kernel_root = Path(args[-1])
+            kernel_root = Path(args[args.index("-p") + 1])
+            assert "--timeout" not in args
             pushed["metadata"] = (kernel_root / "kernel-metadata.json").read_text()
             pushed["script"] = (kernel_root / "train.py").read_text()
         return "submitted"
 
     monkeypatch.setattr(kaggle, "_cli", fake_cli)
     kaggle.execute(job_id="job-2", dataset_version=object(), config=config)
-    assert json.loads(pushed["metadata"])["enable_gpu"] is False
+    assert json.loads(pushed["metadata"])["enable_gpu"] is device.startswith("cuda")
     assert "train_supervised.py" in pushed["script"]
     assert "torch.cuda" not in pushed["script"]
 
 
-def test_remote_package_rejects_cuda_instead_of_changing_the_requested_device():
-    with pytest.raises(ValueError, match="CPU"):
-        providers._remote_package(
-            "job", object(), {"base_model": "crystal_classifier", "device": "cuda:0"}, 100
-        )
+@pytest.mark.parametrize(
+    "provider", [providers.KaggleTrainingProvider, providers.ColabTrainingProvider]
+)
+def test_remote_providers_reject_cpu(provider):
+    with pytest.raises(ValueError, match="GPU"):
+        provider().execute(job_id="job", dataset_version=object(), config={"device": "cpu"})
+
+
+def test_remote_runner_compiles_and_imports_shutil():
+    compile(providers._REMOTE_RUNNER, "remote-runner", "exec")
+    assert "shutil" in providers._REMOTE_RUNNER
+    assert "timeout=timeout" not in providers._REMOTE_RUNNER
+
+
+def test_kaggle_username_resolution_never_queries_quota(monkeypatch):
+    monkeypatch.setattr(providers.settings, "CRYSTAL_KAGGLE_USERNAME", "")
+    monkeypatch.setattr(
+        providers.KaggleTrainingProvider,
+        "_cached_username",
+        classmethod(lambda _cls: ""),
+    )
+    called = []
+    monkeypatch.setattr(
+        providers.KaggleTrainingProvider,
+        "_cli",
+        classmethod(lambda _cls, *args: called.append(args) or ""),
+    )
+    with pytest.raises(RuntimeError, match="username is unknown"):
+        providers.KaggleTrainingProvider._username()
+    assert called == []
+
+
+def test_remote_package_embeds_verified_portable_runner_without_detection_weights():
+    source = BytesIO()
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("manifest.json", b"{}")
+        archive.writestr("checksums.json", b"{}")
+    content = providers._package_remote_weight(
+        source.getvalue(),
+        None,
+        "crystal_classifier",
+        "crystal_classifier",
+    )
+    with zipfile.ZipFile(BytesIO(content)) as archive:
+        checksums = json.loads(archive.read("checksums.json"))
+        runner = archive.read("remote_train.py")
+        assert hashlib.sha256(runner).hexdigest() == checksums["remote_train.py"]
+        compile(runner, "remote_train.py", "exec")

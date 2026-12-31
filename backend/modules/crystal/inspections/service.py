@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.core.audit import AuditRepository
 from backend.core.config import settings
 from backend.core.storage import ObjectStorage, ObjectTooLargeError
 from backend.modules.crystal.inspections import repository
@@ -985,6 +986,26 @@ class InspectionService:
                 status_code=status.HTTP_404_NOT_FOUND, detail="Inspection not found."
             )
         return entity
+
+    async def delete_inspection(self, *, user_id: str, inspection_id: str) -> None:
+        await authorize_crystal_operator(self.db, user_id, editor=True)
+        entity = await self.repo.get_by_id(inspection_id)
+        if entity is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Inspection not found."
+            )
+        # Delete the uploaded image from object storage
+        image_key = getattr(entity, "image_storage_key", None)
+        if image_key:
+            await _storage_delete(self.storage, image_key)
+        await AuditRepository(self.db).log(
+            "crystal.inspection.deleted",
+            user_id=user_id,
+            resource_type="crystal_inspection",
+            resource_id=inspection_id,
+        )
+        await self.db.delete(entity)
+        await self.db.commit()
 
     async def get_evidence(
         self, *, user_id: str, inspection_id: str

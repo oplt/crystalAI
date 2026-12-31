@@ -22,8 +22,8 @@ export function trainingProviderLabel(provider: string) {
     const labels: Record<string, string> = {
         local: "Local training",
         external: "External training",
-        kaggle: "Kaggle (remote CPU)",
-        colab: "Google Colab (remote CPU)",
+        kaggle: "Kaggle (GPU)",
+        colab: "Google Colab (GPU notebook)",
     };
     return labels[provider] ?? provider;
 }
@@ -88,13 +88,13 @@ export function trainingChoices(
     const task = versionTask(version);
     // Local worker readiness is resolved on demand at job creation; fall back to
     // the approved catalog when no worker has published readiness yet.
-    const useFallback = provider === "local" && !(capability?.base_models?.length);
+    const useFallback = provider === "local" && !capability?.base_models?.length;
     return {
         anomaly: task === "anomaly",
         supervised: isSupervisedTask(task),
         task,
         ...baseChoices(capability, task, useFallback, selectedBase),
-        devices: deviceChoices(capability, task, useFallback),
+        devices: deviceChoices(capability, useFallback),
         ready: providerReady(capability, task, useFallback),
     };
 }
@@ -114,13 +114,9 @@ function baseChoices(
     return { bases, base: bases.includes(selectedBase) ? selectedBase : (bases[0] ?? "") };
 }
 
-function deviceChoices(
-    capability: NonNullable<CrystalModule["providers"]>[string] | undefined,
-    task: string,
-    useFallback: boolean,
-) {
+function deviceChoices(capability: NonNullable<CrystalModule["providers"]>[string] | undefined, useFallback: boolean) {
     const devices = useFallback ? FALLBACK_DEVICES : (capability?.devices ?? []);
-    return devices.filter((device) => supportsDevice(task, device));
+    return devices;
 }
 
 function fallbackBases(task: string) {
@@ -137,10 +133,6 @@ function baseMatchesTask(name: string, task: string) {
     return name.startsWith("yolo") && name.endsWith(".pt");
 }
 
-function supportsDevice(task: string, device: string) {
-    return !["anomaly", "classification", "semantic_segmentation"].includes(task) || device === "cpu";
-}
-
 function providerReady(
     capability: NonNullable<CrystalModule["providers"]>[string] | undefined,
     task: string,
@@ -149,10 +141,7 @@ function providerReady(
     return useFallback ? Boolean(capability?.enabled) : providerSupportsTask(capability, task);
 }
 
-function providerSupportsTask(
-    capability: NonNullable<CrystalModule["providers"]>[string] | undefined,
-    task: string,
-) {
+function providerSupportsTask(capability: NonNullable<CrystalModule["providers"]>[string] | undefined, task: string) {
     type ProviderTask = NonNullable<NonNullable<CrystalModule["providers"]>[string]>["supported_tasks"][number];
     const providerTask: ProviderTask | undefined =
         task === "detection"
@@ -161,8 +150,6 @@ function providerSupportsTask(
               ? task
               : undefined;
     return Boolean(
-        capability?.enabled &&
-        capability.ready &&
-        providerTask && capability.supported_tasks.includes(providerTask),
+        capability?.enabled && capability.ready && providerTask && capability.supported_tasks.includes(providerTask),
     );
 }

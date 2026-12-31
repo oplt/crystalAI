@@ -38,6 +38,32 @@ def run_crystal_training_task(
     run_async_in_sync_context(execute())
 
 
+@celery_app.task(name="backend.workers.tasks.provision_kaggle_training_task")
+def provision_kaggle_training_task(
+    *, job_id: str, event_id: str | None = None, attempt: int | None = None
+) -> None:
+    """Provision Kaggle dataset and kernel for a training job (Phase 4)."""
+    from backend.core.db.session import SessionLocal  # noqa: PLC0415
+    from backend.modules.crystal.training import service  # noqa: PLC0415
+    from backend.workers.async_dispatch import run_async_in_sync_context  # noqa: PLC0415
+
+    logger.info(
+        "Kaggle provisioning task received job_id=%s attempt=%s",
+        job_id,
+        attempt,
+        extra={"event": "kaggle_provisioning_task_received", "job_id": job_id, "attempt": attempt},
+    )
+
+    async def execute() -> None:
+        async with SessionLocal() as db:
+            await service.provision_kaggle_job(
+                db, job_id=job_id, expected_attempt=attempt
+            )
+
+    del event_id
+    run_async_in_sync_context(execute())
+
+
 @celery_app.task(name="backend.workers.tasks.convert_crystal_model_checkpoint_task")
 def convert_crystal_model_checkpoint_task(*, version_id: str) -> None:
     """Convert one staged Ultralytics checkpoint into the registered ONNX artifact."""
@@ -118,12 +144,21 @@ def dispatch_crystal_training_outbox_task(*, limit: int = 100) -> int:
 
     async def dispatch() -> int:
         async with SessionLocal() as db:
-            published = await service.dispatch_training_outbox(
-                db,
-                publisher=lambda **kwargs: run_crystal_training_task.apply_async(  # type: ignore[attr-defined]
+            def _publisher(**kwargs):
+                action = kwargs.pop("action", None)
+                if action == "kaggle_provision":
+                    return provision_kaggle_training_task.apply_async(  # type: ignore[attr-defined]
+                        kwargs=kwargs,
+                        task_id=kwargs["event_id"],
+                    )
+                return run_crystal_training_task.apply_async(  # type: ignore[attr-defined]
                     kwargs=kwargs,
                     task_id=kwargs["event_id"],
-                ),
+                )
+
+            published = await service.dispatch_training_outbox(
+                db,
+                publisher=_publisher,
                 limit=limit,
             )
         if published:

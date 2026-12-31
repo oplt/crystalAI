@@ -1,5 +1,6 @@
 import math
 from datetime import datetime
+from enum import StrEnum
 from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -100,6 +101,18 @@ class ValidatedTrainingConfig(BaseModel):
     base_model: TrainingBaseModel
     device: Literal["cpu", "cuda:0", "cuda:1", "cuda:2", "cuda:3"]
     quality_gates: TrainingQualityGates | None = None
+    # Initialization mode metadata (Phase 2)
+    init_mode: Literal["base", "finetune", "resume"] = "base"
+    source_model_version_id: str | None = None
+    source_model_id: str | None = None
+    source_checkpoint_checksum: str | None = None
+    source_checkpoint_key: str | None = None
+    source_model_task: str | None = None
+    class_mapping: dict[str, int] = Field(default_factory=dict)
+    class_policy: Literal["identity", "adapt_detection_head", "adapt_classifier_head"] = "identity"
+    source_framework_versions: dict[str, str] = Field(default_factory=dict)
+    resume_job_id: str | None = None
+    freeze_layers: int | None = None
 
 
 class TrainingExecutionLimits(BaseModel):
@@ -158,11 +171,23 @@ class ExternalTrainingImport(BaseModel):
     version: str | None = Field(default=None, min_length=1, max_length=64)
 
 
+class TrainingInitMode(StrEnum):
+    """How the training job initializes its model weights."""
+
+    BASE = "base"  # Train from an approved base model name (e.g. yolo11n.pt)
+    FINETUNE = "finetune"  # Fine-tune from a retained model version checkpoint
+    RESUME = "resume"  # Resume an interrupted training run
+
+
 class TrainingJobCreate(BaseModel):
     dataset_version_id: str = Field(min_length=1, max_length=36)
     model_id: str | None = Field(default=None, min_length=1, max_length=36)
     name: str = Field(min_length=1, max_length=128)
     provider: str = Field(default="local", pattern="^(local|external|kaggle|colab)$")
+    init_mode: TrainingInitMode = TrainingInitMode.BASE
+    source_model_version_id: str | None = Field(default=None, min_length=1, max_length=36)
+    resume_job_id: str | None = Field(default=None, min_length=1, max_length=36)
+    freeze_layers: int | None = Field(default=None, ge=0, le=1000)
     epochs: int = Field(default=50, ge=1, le=1000)
     batch_size: int = Field(default=16, ge=1, le=1024)
     image_size: int = Field(default=640, ge=32, le=4096)
@@ -210,6 +235,25 @@ class TrainingJobCreate(BaseModel):
             )
         return value
 
+    def _validate_init_mode(self) -> None:
+        if self.freeze_layers is not None and self.init_mode != TrainingInitMode.FINETUNE:
+            raise ValueError("Layer freezing is only supported for fine-tuning.")
+        if self.init_mode == TrainingInitMode.FINETUNE:
+            if not self.source_model_version_id:
+                raise ValueError("Fine-tuning requires source_model_version_id.")
+            if self.resume_job_id:
+                raise ValueError("Fine-tuning cannot specify resume_job_id.")
+        elif self.init_mode == TrainingInitMode.RESUME:
+            if not self.resume_job_id:
+                raise ValueError("Resume requires resume_job_id.")
+            if self.source_model_version_id:
+                raise ValueError("Resume cannot specify source_model_version_id.")
+        else:
+            if self.source_model_version_id:
+                raise ValueError("Base training cannot specify source_model_version_id.")
+            if self.resume_job_id:
+                raise ValueError("Base training cannot specify resume_job_id.")
+
     @model_validator(mode="after")
     def synchronize_operator_choices(self) -> "TrainingJobCreate":
         nested = self.config
@@ -223,7 +267,24 @@ class TrainingJobCreate(BaseModel):
             != self.quality_gates.model_dump(mode="json")
         ):
             raise ValueError("Nested quality_gates conflict with top-level quality_gates.")
+        self._validate_init_mode()
         return self
+
+
+class EligibleCheckpoint(BaseModel):
+    model_id: str
+    model_name: str
+    model_task_type: str
+    version_id: str
+    version: str
+    base_model: TrainingBaseModel
+    checkpoint_checksum: str
+    checkpoint_format: str
+    task_compatible: bool = True
+
+
+class EligibleCheckpointsResponse(BaseModel):
+    items: list[EligibleCheckpoint]
 
 
 class TrainingJobResponse(BaseModel):
@@ -259,7 +320,7 @@ class TrainingJobResponse(BaseModel):
     max_items: int = 10000
 
 
-def normalize_training_config(  # noqa: PLR0913
+def normalize_training_config(  # noqa: PLR0913, C901 - normalize controlled and trusted metadata
     config: dict[str, Any] | TrainingConfig | None,
     *,
     epochs: int,
@@ -286,6 +347,23 @@ def normalize_training_config(  # noqa: PLR0913
         "timeout_seconds",
         "max_items",
     }
+    # Init-mode fields are persisted in ValidatedTrainingConfig but are not
+    # part of the user-facing TrainingConfig; filter them before validation.
+    init_fields = {
+        "init_mode",
+        "source_model_version_id",
+        "source_model_id",
+        "source_checkpoint_checksum",
+        "source_checkpoint_key",
+        "source_model_task",
+        "class_mapping",
+        "class_policy",
+        "source_framework_versions",
+        "resume_job_id",
+        "freeze_layers",
+    }
+    if not allow_validated_controlled and init_fields.intersection(raw):
+        raise ValueError("Initialization metadata must be resolved by the server.")
     overridden = controlled.intersection(raw)
     if overridden and not allow_validated_controlled:
         raise ValueError(
@@ -308,7 +386,11 @@ def normalize_training_config(  # noqa: PLR0913
             if raw[key] != validated_values[key]:
                 raise ValueError("Nested training config cannot override top-level limits: " + key)
     nested = TrainingConfig.model_validate(
-        {key: value for key, value in raw.items() if key not in controlled}
+        {
+            key: value
+            for key, value in raw.items()
+            if key not in controlled and key not in init_fields
+        }
     )
     gates = (
         quality_gates
@@ -333,4 +415,8 @@ def normalize_training_config(  # noqa: PLR0913
         "device": resolved_device,
         "quality_gates": gates.model_dump(mode="json", exclude_none=True) if gates else None,
     }
+    # Preserve init-mode fields from the raw config if present.
+    for field in init_fields:
+        if field in raw:
+            resolved[field] = raw[field]
     return ValidatedTrainingConfig.model_validate(resolved).model_dump(mode="json")

@@ -1,10 +1,8 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Box, Trash2 } from "lucide-react";
+import { Box } from "lucide-react";
 import { crystalApi, type CrystalModel } from "@/api/crystal";
-import { EmptyState, LoadingState } from "@/components/Feedback";
 import { PageHeader, PageShell, Stack } from "@/components/PageLayout";
-import { SectionCard } from "@/components/Section";
 import {
     AlertDialog,
     AlertDialogClose,
@@ -13,62 +11,14 @@ import {
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { QueryBoundary } from "@/components/ui/QueryBoundary";
 import { queryKeys } from "@/lib/queryKeys";
-import { ModelVersionPanel } from "../components/ModelVersionPanel";
-import { useCrystalModels } from "../hooks/useCrystalModels";
+import { ModelListSection } from "../components/ModelList";
 import { DatasetActionDialog } from "../configuration/DatasetPresentation";
 import { OperationForm, RecordSelect, TextField } from "../configuration/OperationForm";
 import { modelSchema } from "../configuration/validation";
+import { useCrystalModels } from "../hooks/useCrystalModels";
+import { MODEL_TASK_TYPES } from "../modelUtils";
 import { crystalErrorPresentation } from "../utils";
-
-const TASK_TYPE_OPTIONS = [
-    { id: "object_detection", name: "Object detection" },
-    { id: "anomaly", name: "Anomaly detection" },
-    { id: "classification", name: "Classification" },
-    { id: "segmentation", name: "Segmentation" },
-];
-
-function ModelListItem({
-    model,
-    active,
-    onSelect,
-    onDelete,
-}: {
-    model: CrystalModel;
-    active: boolean;
-    onSelect: () => void;
-    onDelete: () => void;
-}) {
-    return (
-        <li className="flex items-center gap-1">
-            <button
-                type="button"
-                aria-current={active ? "true" : undefined}
-                onClick={onSelect}
-                className={`flex-1 rounded-md border px-3 py-2 text-left focus-visible:outline-2 ${
-                    active ? "border-primary bg-muted" : "border-transparent hover:bg-muted"
-                }`}
-            >
-                <span className="block truncate font-medium">{model.name}</span>
-                <span className="block text-xs text-muted-foreground">
-                    {model.task_type.replaceAll("_", " ")}
-                </span>
-            </button>
-            <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label={`Delete ${model.name}`}
-                className="shrink-0"
-                onClick={onDelete}
-            >
-                <Trash2 className="size-4" />
-            </Button>
-        </li>
-    );
-}
 
 function DeleteModelDialog({
     target,
@@ -114,19 +64,7 @@ function DeleteModelDialog({
 export default function CrystalModelsPage() {
     const queryClient = useQueryClient();
     const modelsQuery = useCrystalModels();
-    const [selectedId, setSelectedId] = useState("");
-    const [search, setSearch] = useState("");
     const [deleteTarget, setDeleteTarget] = useState<CrystalModel | null>(null);
-
-    const { models, details } = modelsQuery;
-    const activeId = selectedId || models[0]?.id || "";
-    const selectedModel = details.find((model) => model.id === activeId);
-    const visibleModels = models.filter((model) => model.name.toLowerCase().includes(search.trim().toLowerCase()));
-    const modelsError = crystalErrorPresentation(
-        modelsQuery.error,
-        "Model registry unavailable",
-        "Could not load models and versions.",
-    );
 
     async function invalidateModels() {
         await Promise.all([
@@ -139,7 +77,6 @@ export default function CrystalModelsPage() {
         mutationFn: (modelId: string) => crystalApi.deleteModel(modelId),
         onSuccess: async () => {
             setDeleteTarget(null);
-            setSelectedId("");
             await invalidateModels();
         },
     });
@@ -149,7 +86,7 @@ export default function CrystalModelsPage() {
             <Stack gap="lg">
                 <PageHeader
                     title="Models"
-                    description="Upload ONNX models or Ultralytics YOLO checkpoints, then validate and approve versions for use."
+                    description="Register object-detection, anomaly, binary-segmentation or classification models. Upload ONNX artifacts for every task; trusted Ultralytics checkpoints are supported for detection and classification."
                     icon={<Box aria-hidden="true" />}
                     primaryAction={
                         <div className="flex gap-2">
@@ -172,16 +109,13 @@ export default function CrystalModelsPage() {
                                         }
                                         invalidate={[queryKeys.crystal.modelsAll, queryKeys.crystal.modelAll]}
                                         label="Create model"
-                                        onSuccess={(model) => {
-                                            close();
-                                            setSelectedId(model.id);
-                                        }}
+                                        onSuccess={close}
                                     >
                                         <TextField name="name" label="Name" required maxLength={128} />
                                         <RecordSelect
                                             name="task_type"
                                             label="Task type"
-                                            options={TASK_TYPE_OPTIONS}
+                                            options={MODEL_TASK_TYPES}
                                             required
                                         />
                                         <TextField name="description" label="Description (optional)" maxLength={2000} />
@@ -191,66 +125,22 @@ export default function CrystalModelsPage() {
                         </div>
                     }
                 />
-                <QueryBoundary
-                    isLoading={modelsQuery.isLoading}
-                    isError={modelsQuery.isError}
+                <ModelListSection
+                    models={modelsQuery.models}
+                    details={modelsQuery.details}
+                    loading={modelsQuery.isLoading}
                     error={modelsQuery.error}
-                    errorTitle={modelsError.title}
-                    errorDescription={modelsError.description}
                     onRetry={() => void modelsQuery.refetch()}
-                    loadingFallback={<LoadingState label="Loading models and versions" />}
-                >
-                    <div className="grid items-start gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
-                        <SectionCard title={`Your models (${models.length})`}>
-                            <Stack gap="md">
-                                {models.length > 5 ? (
-                                    <Input
-                                        type="search"
-                                        aria-label="Search models"
-                                        placeholder="Search models"
-                                        value={search}
-                                        onChange={(event) => setSearch(event.target.value)}
-                                    />
-                                ) : null}
-                                <ul className="flex max-h-96 flex-col gap-1 overflow-y-auto">
-                                    {visibleModels.map((model) => (
-                                        <ModelListItem
-                                            key={model.id}
-                                            model={model}
-                                            active={model.id === activeId}
-                                            onSelect={() => setSelectedId(model.id)}
-                                            onDelete={() => setDeleteTarget(model)}
-                                        />
-                                    ))}
-                                </ul>
-                                {!visibleModels.length ? (
-                                    <p className="text-sm text-muted-foreground">
-                                        {models.length ? "No model matches your search." : "No models yet."}
-                                    </p>
-                                ) : null}
-                            </Stack>
-                        </SectionCard>
-                        {selectedModel ? (
-                            <ModelVersionPanel
-                                key={selectedModel.id}
-                                model={selectedModel}
-                                onChanged={invalidateModels}
-                            />
-                        ) : (
-                            <SectionCard title="Versions">
-                                <EmptyState
-                                    icon={<Box aria-hidden="true" />}
-                                    title="Versions not loaded"
-                                    description="Refresh, or select another model."
-                                />
-                            </SectionCard>
-                        )}
-                    </div>
-                </QueryBoundary>
+                    onChanged={invalidateModels}
+                    onDelete={setDeleteTarget}
+                />
             </Stack>
             <DeleteModelDialog
                 target={deleteTarget}
-                onClose={() => setDeleteTarget(null)}
+                onClose={() => {
+                    setDeleteTarget(null);
+                    deleteMutation.reset();
+                }}
                 onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
                 pending={deleteMutation.isPending}
                 error={deleteMutation.error}

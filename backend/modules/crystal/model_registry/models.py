@@ -4,7 +4,17 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import uuid4
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, text
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.core.db.base import Base
@@ -72,6 +82,17 @@ class CrystalModelVersion(WorkspaceScoped, Base):
     storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
     conversion_source_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
     checksum: Mapped[str] = mapped_column(String(128), nullable=False)
+    # Retained trainable checkpoint (independent of the inference artifact).
+    # Populated for .pt uploads and training outputs; None for ONNX-only versions.
+    checkpoint_storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    checkpoint_checksum: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    checkpoint_size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    checkpoint_format: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    checkpoint_metadata_json: Mapped[dict] = mapped_column(
+        JSON, nullable=False, default=dict, server_default=text("'{}'")
+    )
+    # True for historical ONNX-only versions with no retained checkpoint.
+    is_inference_only: Mapped[bool] = mapped_column(nullable=False, default=True)
     metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     provenance_json: Mapped[dict] = mapped_column(
         JSON, nullable=False, default=dict, server_default=text("'{}'")

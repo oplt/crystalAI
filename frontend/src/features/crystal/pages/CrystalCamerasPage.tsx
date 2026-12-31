@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Camera } from "lucide-react";
+import { Camera, Plus } from "lucide-react";
 import { crystalApi } from "@/api/crystal";
 import type { CrystalCamera } from "@/api/crystalCameras";
 import { PageHeader, PageShell, Stack } from "@/components/PageLayout";
-import { WorkspaceSplit } from "@/components/ui/WorkspaceSplit";
+import { Button } from "@/components/ui/button";
 import { queryKeys } from "@/lib/queryKeys";
 import { emptyCameraDraft, parseCameraSource, cameraDraftFromCamera, type CameraFormDraft } from "../cameraUtils";
 import { useCameraStations, useCrystalCameras } from "../hooks/useCrystalCameras";
-import { CameraFormSection, CameraListSection, DeleteCameraDialog } from "../components/CameraManagementSections";
+import { CameraFormDialog, CameraListSection, DeleteCameraDialog } from "../components/CameraManagementSections";
 import { crystalErrorPresentation } from "../utils";
 
 export default function CrystalCamerasPage() {
@@ -18,6 +18,7 @@ export default function CrystalCamerasPage() {
 
     const [draft, setDraft] = useState<CameraFormDraft>(emptyCameraDraft());
     const [editingId, setEditingId] = useState<string | null>(null);
+    const [formOpen, setFormOpen] = useState(false);
     const [deleteCandidate, setDeleteCandidate] = useState<CrystalCamera | null>(null);
     const [formError, setFormError] = useState<string | null>(null);
 
@@ -29,6 +30,7 @@ export default function CrystalCamerasPage() {
             invalidateCameras();
             setDraft(emptyCameraDraft());
             setFormError(null);
+            setFormOpen(false);
         },
         onError: (error) => {
             const presentation = crystalErrorPresentation(error, "Could not create camera", "Try again.");
@@ -44,6 +46,7 @@ export default function CrystalCamerasPage() {
             setEditingId(null);
             setDraft(emptyCameraDraft());
             setFormError(null);
+            setFormOpen(false);
         },
         onError: (error) => {
             const presentation = crystalErrorPresentation(error, "Could not update camera", "Try again.");
@@ -80,17 +83,27 @@ export default function CrystalCamerasPage() {
         }
     }
 
+    function handleAdd() {
+        setEditingId(null);
+        setDraft(emptyCameraDraft());
+        setFormError(null);
+        setFormOpen(true);
+    }
+
     function handleEdit(camera: CrystalCamera) {
         setEditingId(camera.id);
         setDraft(cameraDraftFromCamera(camera));
         setFormError(null);
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        setFormOpen(true);
     }
 
-    function handleCancelEdit() {
-        setEditingId(null);
-        setDraft(emptyCameraDraft());
-        setFormError(null);
+    function handleFormOpenChange(open: boolean) {
+        setFormOpen(open);
+        if (!open) {
+            setEditingId(null);
+            setDraft(emptyCameraDraft());
+            setFormError(null);
+        }
     }
 
     const pending = createMutation.isPending || updateMutation.isPending;
@@ -102,36 +115,38 @@ export default function CrystalCamerasPage() {
                     title="Cameras"
                     description="Configure camera sources for inspection. Supports MP4 recordings, USB cameras, and RTSP streams."
                     icon={<Camera aria-hidden="true" />}
+                    primaryAction={
+                        <Button type="button" onClick={handleAdd}>
+                            <Plus aria-hidden="true" />
+                            Add camera
+                        </Button>
+                    }
                 />
 
-                <WorkspaceSplit
-                    ratio="6-6"
-                    sideFrom="lg"
-                    main={
-                        <CameraFormSection
-                            editing={Boolean(editingId)}
-                            stations={stations.data}
-                            stationsLoading={stations.isLoading}
-                            stationsError={stations.error}
-                            onRetryStations={() => void stations.refetch()}
-                            draft={draft}
-                            onDraftChange={setDraft}
-                            onSubmit={handleSubmit}
-                            onCancel={editingId ? handleCancelEdit : undefined}
-                            pending={pending}
-                            error={formError}
-                        />
-                    }
-                    side={
-                        <CameraListSection
-                            cameras={cameras.data ?? []}
-                            loading={cameras.isLoading}
-                            error={cameras.error}
-                            onRetry={() => void cameras.refetch()}
-                            onEdit={handleEdit}
-                            onDelete={setDeleteCandidate}
-                        />
-                    }
+                <CameraListSection
+                    cameras={cameras.data ?? []}
+                    stations={stations.data}
+                    loading={cameras.isLoading}
+                    error={cameras.error}
+                    onRetry={() => void cameras.refetch()}
+                    onEdit={handleEdit}
+                    onDelete={setDeleteCandidate}
+                />
+
+                <CameraFormDialog
+                    open={formOpen}
+                    onOpenChange={handleFormOpenChange}
+                    editing={Boolean(editingId)}
+                    stations={stations.data}
+                    stationsLoading={stations.isLoading}
+                    stationsError={stations.error}
+                    onRetryStations={() => void stations.refetch()}
+                    draft={draft}
+                    onDraftChange={setDraft}
+                    onSubmit={handleSubmit}
+                    onCancel={() => handleFormOpenChange(false)}
+                    pending={pending}
+                    error={formError}
                 />
 
                 <DeleteCameraDialog

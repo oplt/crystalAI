@@ -140,7 +140,7 @@ def test_anomaly_import_requires_matching_calibration_metadata():
         service.training_inference_metadata(job, None)
 
 
-@pytest.mark.parametrize("problem", ["wrong_base", "wrong_gate", "unsupported_device"])
+@pytest.mark.parametrize("problem", ["wrong_base", "wrong_gate"])
 @pytest.mark.asyncio
 async def test_anomaly_submission_rejects_incompatible_choices(problem):
     dataset, _ = anomaly_dataset()
@@ -149,13 +149,21 @@ async def test_anomaly_submission_rejects_incompatible_choices(problem):
         config["base_model"] = "yolo26n.pt"
     elif problem == "wrong_gate":
         config["quality_gates"] = {"map50": 0.8}
-    else:
-        config["device"] = "cuda:0"
     with pytest.raises(HTTPException) as error:
         await service._validate_training_choices(
             None, dataset.manifest_json, config, provider="external", model_id=None
         )
     assert error.value.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_anomaly_submission_accepts_cuda_for_external_training():
+    dataset, _ = anomaly_dataset()
+    config = anomaly_config()
+    config["device"] = "cuda:0"
+    await service._validate_training_choices(
+        None, dataset.manifest_json, config, provider="external", model_id=None
+    )
 
 
 def test_anomaly_import_accepts_only_matching_calibration_lineage():

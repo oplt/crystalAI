@@ -325,13 +325,14 @@ def _recipe_provider_factory(config: RuntimeConfig, api_client: Any) -> Any:
     """Build a replacement provider from the exact recipe artifact identity."""
 
     def factory(recipe: Any, metadata: ModelMetadata) -> Any:
-        if config.provider == "mock":
-            provider = MockInferenceProvider(metadata)
-            provider.load("")
-            return provider
-        if config.provider != "onnx":
-            raise CrystalRuntimeError(f"Unsupported provider: {config.provider}")
+        # Always load the real artifact from the recipe when API credentials
+        # are available — regardless of the initial provider type. The initial
+        # provider (e.g. mock) is only a placeholder before the recipe loads.
         if api_client is None:
+            if config.provider == "mock":
+                provider = MockInferenceProvider(metadata)
+                provider.load("")
+                return provider
             raise CrystalRuntimeError(
                 "Recipe model reload requires authenticated artifact delivery"
             )

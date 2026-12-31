@@ -87,6 +87,16 @@ def test_anomaly_round_trip_preserves_masks_provenance_and_license(tmp_path: Pat
     assert len(checksum) == 64
 
 
+def test_mvtec_import_reserves_normal_calibration_images(tmp_path: Path) -> None:
+    result = import_anomaly_folder_dataset(
+        _create_anomaly_fixture(tmp_path / "bottle"),
+        source_name="fixture",
+        license_metadata={},
+    )
+    assert result.to_manifest()["counts"]["validation"] >= 2
+    assert result.to_manifest()["counts"]["train"] >= 1
+
+
 def test_mot_round_trip_preserves_coordinates_and_splits_by_sequence(tmp_path: Path) -> None:
     dataset_dir = _create_mot_fixture(tmp_path / "mot")
     result = import_detection_mot_dataset(

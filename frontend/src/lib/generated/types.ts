@@ -93,6 +93,9 @@ export type ApiPaths = {
   "/api/v1/crystal/cameras/{camera_id}/preview/stream": {
     get: {"operationId":"camera_preview_stream_api_v1_crystal_cameras__camera_id__preview_stream_get","tags":["crystal"]};
   };
+  "/api/v1/crystal/cameras/{camera_id}/runtime/start": {
+    post: {"operationId":"start_camera_runtime_api_v1_crystal_cameras__camera_id__runtime_start_post","tags":["crystal"]};
+  };
   "/api/v1/crystal/cameras/runtime/artifacts/{model_version_id}": {
     get: {"operationId":"runtime_artifact_api_v1_crystal_cameras_runtime_artifacts__model_version_id__get","tags":["crystal"]};
   };
@@ -202,6 +205,7 @@ export type ApiPaths = {
     post: {"operationId":"create_inspection_api_v1_crystal_inspections_post","tags":["crystal"]};
   };
   "/api/v1/crystal/inspections/{inspection_id}": {
+    delete: {"operationId":"delete_inspection_api_v1_crystal_inspections__inspection_id__delete","tags":["crystal"]};
     get: {"operationId":"get_inspection_api_v1_crystal_inspections__inspection_id__get","tags":["crystal"]};
   };
   "/api/v1/crystal/inspections/{inspection_id}/evidence": {
@@ -216,6 +220,9 @@ export type ApiPaths = {
   "/api/v1/crystal/inspections/history": {
     get: {"operationId":"inspection_history_api_v1_crystal_inspections_history_get","tags":["crystal"]};
   };
+  "/api/v1/crystal/model-versions/{version_id}": {
+    delete: {"operationId":"delete_model_version_api_v1_crystal_model_versions__version_id__delete","tags":["crystal"]};
+  };
   "/api/v1/crystal/model-versions/{version_id}/approve": {
     post: {"operationId":"approve_model_version_api_v1_crystal_model_versions__version_id__approve_post","tags":["crystal"]};
   };
@@ -228,6 +235,9 @@ export type ApiPaths = {
   };
   "/api/v1/crystal/model-versions/{version_id}/validate": {
     post: {"operationId":"validate_model_version_api_v1_crystal_model_versions__version_id__validate_post","tags":["crystal"]};
+  };
+  "/api/v1/crystal/model-versions/compare/{candidate_id}/to/{parent_id}": {
+    get: {"operationId":"compare_model_versions_api_v1_crystal_model_versions_compare__candidate_id__to__parent_id__get","tags":["crystal"]};
   };
   "/api/v1/crystal/models": {
     get: {"operationId":"list_models_api_v1_crystal_models_get","tags":["crystal"]};
@@ -261,6 +271,7 @@ export type ApiPaths = {
     post: {"operationId":"create_recipe_api_v1_crystal_recipes_post","tags":["crystal"]};
   };
   "/api/v1/crystal/recipes/{recipe_id}": {
+    delete: {"operationId":"delete_recipe_api_v1_crystal_recipes__recipe_id__delete","tags":["crystal"]};
     get: {"operationId":"get_recipe_api_v1_crystal_recipes__recipe_id__get","tags":["crystal"]};
     patch: {"operationId":"update_recipe_api_v1_crystal_recipes__recipe_id__patch","tags":["crystal"]};
   };
@@ -310,6 +321,9 @@ export type ApiPaths = {
   "/api/v1/crystal/status": {
     get: {"operationId":"get_crystal_status_api_v1_crystal_status_get","tags":["crystal"]};
   };
+  "/api/v1/crystal/training/checkpoints/eligible": {
+    get: {"operationId":"list_eligible_checkpoints_api_v1_crystal_training_checkpoints_eligible_get","tags":["crystal"]};
+  };
   "/api/v1/crystal/training/jobs": {
     get: {"operationId":"list_jobs_api_v1_crystal_training_jobs_get","tags":["crystal"]};
     post: {"operationId":"create_job_api_v1_crystal_training_jobs_post","tags":["crystal"]};
@@ -335,6 +349,12 @@ export type ApiPaths = {
   };
   "/api/v1/crystal/training/jobs/{job_id}/package": {
     get: {"operationId":"download_training_package_api_v1_crystal_training_jobs__job_id__package_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/training/jobs/{job_id}/remote-artifacts": {
+    get: {"operationId":"download_remote_artifacts_api_v1_crystal_training_jobs__job_id__remote_artifacts_get","tags":["crystal"]};
+  };
+  "/api/v1/crystal/training/jobs/{job_id}/remote-status": {
+    get: {"operationId":"get_remote_status_api_v1_crystal_training_jobs__job_id__remote_status_get","tags":["crystal"]};
   };
   "/api/v1/dev/services": {
     get: {"operationId":"list_dev_services_api_v1_dev_services_get","tags":["dev"]};
@@ -901,7 +921,7 @@ export type CrystalModelCreate = {
     "description"?: string | null;
     "license"?: Record<string, unknown>;
     "name": string;
-    "task_type"?: string;
+    "task_type"?: "object_detection" | "anomaly" | "segmentation" | "classification";
   };
 
 export type CrystalModelDetailResponse = {
@@ -930,6 +950,11 @@ export type CrystalModelResponse = {
 export type CrystalModelVersionResponse = {
     "approved_at": string | null;
     "approved_by_id": string | null;
+    "checkpoint_checksum"?: string | null;
+    "checkpoint_format"?: string | null;
+    "checkpoint_metadata_json"?: Record<string, unknown>;
+    "checkpoint_size_bytes"?: number | null;
+    "checkpoint_storage_key"?: string | null;
     "checksum": string;
     "created_at": string;
     "created_by_id": string;
@@ -938,6 +963,7 @@ export type CrystalModelVersionResponse = {
     "evaluation_report_checksum"?: string | null;
     "format": string;
     "id": string;
+    "is_inference_only"?: boolean;
     "metadata_json": Record<string, unknown>;
     "model_id": string;
     "provenance_json"?: Record<string, unknown>;
@@ -1112,6 +1138,22 @@ export type DiscoveredTool = {
     "input_schema": Record<string, unknown>;
     "name": string;
     "output_schema"?: Record<string, unknown> | null;
+  };
+
+export type EligibleCheckpoint = {
+    "base_model": "yolo11n.pt" | "yolo11s.pt" | "yolo11m.pt" | "yolo11l.pt" | "yolo11x.pt" | "yolo26n.pt" | "yolo26s.pt" | "yolo26m.pt" | "yolo26l.pt" | "yolo26x.pt" | "crystal_conv_autoencoder" | "efficientad" | "patchcore" | string | string;
+    "checkpoint_checksum": string;
+    "checkpoint_format": string;
+    "model_id": string;
+    "model_name": string;
+    "model_task_type": string;
+    "task_compatible"?: boolean;
+    "version": string;
+    "version_id": string;
+  };
+
+export type EligibleCheckpointsResponse = {
+    "items": Array<EligibleCheckpoint>;
   };
 
 export type EvaluationArtifactLink = {
@@ -1472,6 +1514,14 @@ export type MeasurementStageRequest = {
     "unit"?: "mm" | "cm" | "m";
   };
 
+export type MetricComparison = {
+    "candidate_value"?: number | null;
+    "delta"?: number | null;
+    "improved"?: boolean | null;
+    "metric": string;
+    "parent_value"?: number | null;
+  };
+
 export type MetricsResponse = {
     "active_users": number;
     "total_notifications": number;
@@ -1490,6 +1540,17 @@ export type MfaEnableResponse = {
 
 export type MfaVerifyRequest = {
     "code": string;
+  };
+
+export type ModelComparisonResponse = {
+    "candidate_promotion"?: PromotionDecision | null;
+    "candidate_report"?: EvaluationReport | null;
+    "candidate_version_id": string;
+    "comparisons"?: Array<MetricComparison>;
+    "dataset_version_id": string;
+    "parent_promotion"?: PromotionDecision | null;
+    "parent_report"?: EvaluationReport | null;
+    "parent_version_id": string;
   };
 
 export type ObservabilityDashboards = {
@@ -2080,6 +2141,12 @@ export type RuntimeRegisterResponse = {
     "token": string;
   };
 
+export type RuntimeStartResponse = {
+    "camera_id": string;
+    "message": string;
+    "status": string;
+  };
+
 export type RuntimeTrackingEvent = {
     "camera_id": string;
     "direction"?: "negative_to_positive" | "positive_to_negative" | null;
@@ -2338,6 +2405,8 @@ export type TrainingConfig = {
     "quality_gates"?: TrainingQualityGates | null;
   };
 
+export type TrainingInitMode = "base" | "finetune" | "resume";
+
 export type TrainingJobCreate = {
     "base_model"?: "yolo11n.pt" | "yolo11s.pt" | "yolo11m.pt" | "yolo11l.pt" | "yolo11x.pt" | "yolo26n.pt" | "yolo26s.pt" | "yolo26m.pt" | "yolo26l.pt" | "yolo26x.pt" | "crystal_conv_autoencoder" | "efficientad" | "patchcore" | string | string;
     "batch_size"?: number;
@@ -2345,15 +2414,19 @@ export type TrainingJobCreate = {
     "dataset_version_id": string;
     "device"?: string;
     "epochs"?: number;
+    "freeze_layers"?: number | null;
     "idempotency_key"?: string | null;
     "image_size"?: number;
+    "init_mode"?: TrainingInitMode;
     "learning_rate"?: number;
     "max_items"?: number;
     "model_id"?: string | null;
     "name": string;
     "provider"?: string;
     "quality_gates"?: TrainingQualityGates | null;
+    "resume_job_id"?: string | null;
     "seed"?: number;
+    "source_model_version_id"?: string | null;
     "timeout_seconds"?: number;
   };
 

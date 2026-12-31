@@ -280,6 +280,7 @@ class Settings(BaseSettings):
     ANALYTICS_POSTHOG_ENABLED: bool = False
     CRYSTAL_OVERVIEW_PROJECT_LIMIT: int = Field(default=100, ge=1, le=500)
     CRYSTAL_RUNTIME_COMMAND: str = "crystal-runtime"
+    CRYSTAL_RUNTIME_API_URL: str = "http://127.0.0.1:8000/api/v1/crystal"
     CRYSTAL_RUNTIME_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0, le=300)
     CRYSTAL_RUNTIME_RTSP_ALLOWED_ENDPOINTS: Annotated[list[str], NoDecode] = Field(
         default_factory=list

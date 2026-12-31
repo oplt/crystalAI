@@ -922,10 +922,10 @@ def _validate_stage_presence(
     if not stage_results:
         if manifest_stages and not allow_empty:
             raise StageLineageError("Admitted stage manifest requires matching stage results.")
-        has_lineage = any(value not in (None, "", [], {}) for value in lineage.values())
-        if has_lineage and (not allow_empty or not manifest_stages):
-            raise StageLineageError("Non-empty lineage requires admitted stage results.")
-        if allow_empty and lineage.get("stages"):
+        # When there are no manifest stages, a non-empty lineage is valid — it
+        # carries model/provider metadata, not stage results. Only reject
+        # lineage that explicitly references stages without matching results.
+        if lineage.get("stages"):
             raise StageLineageError("Lineage stages require matching stage results.")
         return False
     if not manifest_stages:

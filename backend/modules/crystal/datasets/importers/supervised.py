@@ -68,7 +68,7 @@ def import_supervised_dataset(
                     size_bytes=len(content),
                     task_type=task,
                     annotation_format=annotation_format,
-                    sequence_key=f"supervised:{path.stem}",
+                    sequence_key=f"supervised:{path.relative_to(root).as_posix()}",
                     split=split,
                     split_provenance="source_official",
                     annotations=[label],

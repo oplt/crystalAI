@@ -44,11 +44,7 @@ class TrainingProviderCapability:
 def training_provider_capabilities() -> dict[str, TrainingProviderCapability]:
     workers = ready_training_workers()
     local_ready = bool(workers)
-    kaggle_ready = bool(
-        shutil.which("kaggle")
-        and getattr(settings, "KAGGLE_API_TOKEN", "")
-        and getattr(settings, "CRYSTAL_KAGGLE_USERNAME", "")
-    )
+    kaggle_ready = bool(shutil.which("kaggle") and getattr(settings, "KAGGLE_API_TOKEN", ""))
     all_tasks = ("object_detection", "anomaly", "classification", "semantic_segmentation")
     return {
         "local": TrainingProviderCapability(
@@ -78,7 +74,7 @@ def training_provider_capabilities() -> dict[str, TrainingProviderCapability]:
             enabled=True,
             ready=kaggle_ready,
             reason=(
-                "Kaggle CLI and credentials are available for private CPU training."
+                "Kaggle CLI and credentials are available for private GPU training."
                 if kaggle_ready
                 else (
                     "Install and authenticate the Kaggle CLI, then configure the Kaggle "
@@ -86,15 +82,15 @@ def training_provider_capabilities() -> dict[str, TrainingProviderCapability]:
                 )
             ),
             base_models=tuple(sorted(APPROVED_BASE_MODELS)),
-            devices=("cpu",),
+            devices=("cuda:0",),
             supported_tasks=all_tasks,
         ),
         "colab": TrainingProviderCapability(
             enabled=True,
             ready=True,
-            reason="Colab remote training generates a CPU notebook; import the result back here.",
+            reason="Colab generates a GPU notebook; import the result back here.",
             base_models=tuple(sorted(APPROVED_BASE_MODELS)),
-            devices=("cpu",),
+            devices=("cuda:0",),
             supported_tasks=all_tasks,
         ),
     }

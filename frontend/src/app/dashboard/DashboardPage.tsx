@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { Camera, ChevronRight, CircleAlert, CircleX, Eye, Factory } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Camera, ChevronRight, CircleAlert, CircleX, Eye, Factory, Play, Loader2 } from "lucide-react";
 import {
     crystalApi,
     type CrystalCamera,
@@ -21,9 +22,10 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { ROUTES } from "@/lib/routePaths";
 import { formatLatency } from "@/features/crystal/components/inspectionMetrics";
 import { useCrystalAnalytics, type AnalyticsPeriod } from "@/features/crystal/hooks/useCrystalAnalytics";
-import { useCrystalCameraPreview, useCrystalCameras } from "@/features/crystal/hooks/useCrystalCameras";
+import { useCrystalCameraHealth, useCrystalCameraPreview, useCrystalCameras } from "@/features/crystal/hooks/useCrystalCameras";
 import { useCrystalCameraStream } from "@/features/crystal/hooks/useCrystalCameraStream";
 import { useObjectUrl } from "@/features/crystal/hooks/useObjectUrl";
+import { DetectionOverlay } from "@/features/crystal/components/DetectionOverlay";
 import { crystalErrorPresentation } from "@/features/crystal/utils";
 
 const ZERO_COUNTS = { total: 0, completed: 0, passed: 0, failed: 0, review: 0, error: 0, pending: 0 };
@@ -77,29 +79,75 @@ function StationPreview({ camera, stationName }: { camera: CrystalCamera; statio
         camera.preview_updated_at,
         shouldLoadPreviewFallback(enabled, stream.isLoading),
     );
+    const healthQuery = useCrystalCameraHealth(camera.id, enabled, camera.status);
     const imageUrl = useObjectUrl(stream.frame ?? previewQuery.data);
     const { live, label } = stationPreviewStatus(stream, camera.status);
+    const queryClient = useQueryClient();
+    const startRuntime = useMutation({
+        mutationFn: () => crystalApi.startCameraRuntime(camera.id),
+        onSuccess: (data) => {
+            toast.success(data.message || "Detection runtime started");
+            queryClient.invalidateQueries({ queryKey: ["crystal", "cameras"] });
+            queryClient.invalidateQueries({
+                queryKey: ["crystal", "camera-health", camera.id],
+            });
+        },
+        onError: (error) => {
+            const message = error instanceof Error ? error.message : "Failed to start runtime";
+            toast.error(message);
+        },
+    });
+    const detections = healthQuery.data?.latest_result?.detections ?? [];
+    const imgWidth = healthQuery.data?.latest_result?.image_width;
+    const imgHeight = healthQuery.data?.latest_result?.image_height;
     return (
         <Card className="overflow-hidden">
-            <CardHeader className="flex-row items-center justify-between">
+            <CardHeader className="flex-row items-center justify-between gap-2">
                 <CardTitle as="h3" className="text-base">
                     {stationName}
                 </CardTitle>
-                <span
-                    className={`inline-flex items-center gap-1.5 text-xs font-medium ${live ? "text-success-deep" : "text-muted-foreground"}`}
-                >
-                    <span className={`size-2 rounded-full ${live ? "bg-success" : "bg-muted-foreground"}`} />
-                    {label}
-                </span>
+                <div className="flex items-center gap-2">
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => startRuntime.mutate()}
+                        disabled={startRuntime.isPending || !enabled}
+                        title="Start continuous inference runtime"
+                    >
+                        {startRuntime.isPending ? (
+                            <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                        ) : (
+                            <Play aria-hidden="true" className="size-3.5" />
+                        )}
+                        {startRuntime.isPending ? "Starting…" : "Run detection"}
+                    </Button>
+                    <span
+                        className={`inline-flex items-center gap-1.5 text-xs font-medium ${live ? "text-success-deep" : "text-muted-foreground"}`}
+                    >
+                        <span className={`size-2 rounded-full ${live ? "bg-success" : "bg-muted-foreground"}`} />
+                        {label}
+                    </span>
+                </div>
             </CardHeader>
             <CardContent className="pt-0">
                 <div className="relative grid aspect-[16/9] overflow-hidden rounded-sm border border-border bg-muted">
                     {imageUrl ? (
-                        <img
-                            src={imageUrl}
-                            alt={`${live ? "Live view" : "Last image"} from ${camera.name}`}
-                            className="size-full object-cover"
-                        />
+                        detections.length > 0 ? (
+                            <DetectionOverlay
+                                imageUrl={imageUrl}
+                                alt={`${live ? "Live view" : "Last image"} from ${camera.name}`}
+                                detections={detections}
+                                imageWidth={imgWidth}
+                                imageHeight={imgHeight}
+                                className="size-full object-cover"
+                            />
+                        ) : (
+                            <img
+                                src={imageUrl}
+                                alt={`${live ? "Live view" : "Last image"} from ${camera.name}`}
+                                className="size-full object-cover"
+                            />
+                        )
                     ) : (
                         <div className="grid place-content-center justify-items-center gap-2 text-sm text-muted-foreground">
                             <Camera aria-hidden="true" className="size-8" />
@@ -115,6 +163,9 @@ function StationPreview({ camera, stationName }: { camera: CrystalCamera; statio
                 <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
                     <span>{camera.name}</span>
                     <span>{camera.source_type.toUpperCase()}</span>
+                    {detections.length > 0 && (
+                        <span className="text-success-deep">{detections.length} detection{detections.length !== 1 ? "s" : ""}</span>
+                    )}
                 </div>
             </CardContent>
         </Card>

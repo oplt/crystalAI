@@ -289,6 +289,8 @@ async def test_registered_training_artifact_uses_inference_metadata_and_separate
     assert values["version"] == f"train-{claimed.id[:8]}-a{attempt.attempt_count}"
     assert values["metadata_json"]["class_names"] == ["dent", "scratch"]
     assert values["provenance_json"]["job_id"] == "job-1"
+    assert values["provenance_json"]["init_mode"] == "base"
+    assert values["provenance_json"]["dataset_version_checksum"] == "a" * 64
     assert "training_provenance" not in values["metadata_json"]
     assert (
         _validated_runtime_metadata(values["metadata_json"], Mock())["task"] == "object_detection"

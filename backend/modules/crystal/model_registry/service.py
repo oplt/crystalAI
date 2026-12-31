@@ -23,6 +23,8 @@ from backend.modules.crystal.model_registry.models import (
     ModelVersionStatus,
 )
 from backend.modules.crystal.model_registry.schemas import (
+    SUPPORTED_MODEL_TASK_TYPES,
+    ModelTaskType,
     parse_model_inference_metadata,
     parse_training_provenance,
 )
@@ -93,11 +95,13 @@ async def create_model(  # noqa: PLR0913
     *,
     user_id: str,
     name: str,
-    task_type: str,
+    task_type: ModelTaskType,
     description: str | None,
     license: dict | None = None,
     commit: bool = True,
 ) -> CrystalModel:
+    if task_type not in SUPPORTED_MODEL_TASK_TYPES:
+        raise HTTPException(status_code=422, detail="Unsupported model task type.")
     await authorize_crystal_operator(db, user_id, editor=True)
     try:
         model = await repository.create_model(
@@ -139,20 +143,63 @@ async def delete_model(db: AsyncSession, *, user_id: str, model_id: str) -> None
     model = await repository.get_model(db, model_id)
     if model is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found.")
-    # Delete artifacts from storage (best-effort; DB deletion should still proceed)
+    storage_keys: list[str] = []
     for version in model.versions:
-        for storage_key in (version.storage_key, version.conversion_source_key):
-            if storage_key:
-                with contextlib.suppress(Exception):
-                    await _delete_artifact(storage_key)
-    await repository.delete_model(db, model)
-    await AuditRepository(db).log(
-        "crystal.model.deleted",
-        user_id=user_id,
-        resource_type="crystal_model",
-        resource_id=model.id,
-    )
-    await db.commit()
+        for storage_key in (
+            version.storage_key,
+            version.conversion_source_key,
+            version.checkpoint_storage_key,
+        ):
+            if storage_key and storage_key not in storage_keys:
+                storage_keys.append(storage_key)
+    try:
+        await repository.delete_model(db, model)
+        await AuditRepository(db).log(
+            "crystal.model.deleted",
+            user_id=user_id,
+            resource_type="crystal_model",
+            resource_id=model.id,
+        )
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Model versions are referenced by recipes and the model cannot be deleted.",
+        ) from exc
+    for storage_key in storage_keys:
+        with contextlib.suppress(Exception):
+            await _delete_artifact(storage_key)
+
+
+async def delete_model_version(db: AsyncSession, *, user_id: str, version_id: str) -> None:
+    entity = await _get_authorized_version(db, user_id=user_id, version_id=version_id, editor=True)
+    storage_keys: list[str] = []
+    for storage_key in (
+        entity.storage_key,
+        entity.conversion_source_key,
+        entity.checkpoint_storage_key,
+    ):
+        if storage_key and storage_key not in storage_keys:
+            storage_keys.append(storage_key)
+    try:
+        await repository.delete_version(db, entity)
+        await AuditRepository(db).log(
+            "crystal.model_version.deleted",
+            user_id=user_id,
+            resource_type="crystal_model_version",
+            resource_id=version_id,
+        )
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Model version is referenced by a recipe and cannot be deleted.",
+        ) from exc
+    for storage_key in storage_keys:
+        with contextlib.suppress(Exception):
+            await _delete_artifact(storage_key)
 
 
 async def _prepare_upload_metadata(content: bytes, metadata: dict, *, task: str) -> dict:
@@ -253,7 +300,12 @@ async def upload_model_version(  # noqa: PLR0913
     checksum = hashlib.sha256(content).hexdigest()
     is_checkpoint = normalized_format == "pt"
     storage_key = f"crystal/models/{model.id}/{version}/{uuid4()}.onnx"
-    source_key = f"crystal/model-conversions/{model.id}/{uuid4()}.pt" if is_checkpoint else None
+    # Retain the trainable checkpoint permanently. The same key is used as the
+    # conversion source so the .pt is stored once and kept after conversion.
+    checkpoint_key = (
+        f"crystal/models/{model.id}/checkpoints/{uuid4()}.pt" if is_checkpoint else None
+    )
+    source_key = checkpoint_key
     try:
         await _store_artifact(source_key or storage_key, content)
         entity = await repository.create_version(
@@ -272,6 +324,23 @@ async def upload_model_version(  # noqa: PLR0913
                 else ModelVersionStatus.UPLOADED.value
             ),
             conversion_source_key=source_key,
+            checkpoint_storage_key=checkpoint_key,
+            checkpoint_checksum=checksum if is_checkpoint else None,
+            checkpoint_size_bytes=len(content) if is_checkpoint else None,
+            checkpoint_format="ultralytics.pt" if is_checkpoint else None,
+            checkpoint_metadata_json=(
+                {
+                    "filename": filename,
+                    "uploaded_at": datetime.now(UTC).isoformat(),
+                    "uploaded_by_id": user_id,
+                    "inspection_status": "pending",
+                    "task": task_type,
+                    "provenance": "user_upload",
+                }
+                if is_checkpoint
+                else {}
+            ),
+            is_inference_only=not is_checkpoint,
         )
         if commit:
             await db.commit()
@@ -342,7 +411,9 @@ async def queue_model_conversion(db: AsyncSession, version: CrystalModelVersion)
         ) from exc
 
 
-async def convert_model_version(db: AsyncSession, *, version_id: str) -> None:
+async def convert_model_version(  # noqa: C901 - conversion and compensation states
+    db: AsyncSession, *, version_id: str
+) -> None:
     version = await repository.get_version(db, version_id)
     if (
         version is None
@@ -353,15 +424,19 @@ async def convert_model_version(db: AsyncSession, *, version_id: str) -> None:
     source_key = version.conversion_source_key
     output_written = False
     converted_storage_key: str | None = None
+    # On success the source is retained as the trainable checkpoint.
+    # On failure the source is cleaned up (no deployable artifact was produced).
     cleanup_source = False
     try:
         checkpoint = await _load_artifact(source_key)
         if hashlib.sha256(checkpoint).hexdigest() != version.checksum:
             raise ValueError("Uploaded checkpoint checksum mismatch.")
+        inspection: dict = {}
         converted = await asyncio.to_thread(
             convert_yolo_checkpoint,
             checkpoint,
             task_type=version.model.task_type,
+            inspection=inspection,
         )
         metadata = await _prepare_upload_metadata(
             converted, version.metadata_json, task=version.model.task_type
@@ -384,6 +459,18 @@ async def convert_model_version(db: AsyncSession, *, version_id: str) -> None:
             checksum=hashlib.sha256(converted).hexdigest(),
             metadata_json=metadata,
             storage_key=converted_storage_key,
+            checkpoint_checksum=version.checksum,
+            checkpoint_size_bytes=len(checkpoint),
+            checkpoint_format="ultralytics.pt",
+            checkpoint_metadata_json={
+                **(version.checkpoint_metadata_json or {}),
+                **inspection,
+                "task": version.model.task_type,
+                "provenance": "user_upload",
+                "source_model_version_id": None,
+                "converted_at": datetime.now(UTC).isoformat(),
+                "conversion_validated": True,
+            },
         )
         if updated is None:
             await db.rollback()
@@ -392,10 +479,20 @@ async def convert_model_version(db: AsyncSession, *, version_id: str) -> None:
             cleanup_source = True
             return
         await db.commit()
-        cleanup_source = True
+        # Source is retained as the checkpoint — do not clean it up.
+        cleanup_source = False
     except Exception:
         await db.rollback()
         current = await repository.get_version(db, version_id)
+        if (
+            current
+            and current.status != ModelVersionStatus.CONVERTING.value
+            and getattr(current, "checkpoint_storage_key", None) == source_key
+        ):
+            # A failed commit response may follow a successful commit. Preserve
+            # artifacts now owned by the persisted version.
+            return
+        cleanup_source = True
         if current and current.status == ModelVersionStatus.CONVERTING.value:
             await repository.finish_conversion(
                 db,
@@ -408,9 +505,6 @@ async def convert_model_version(db: AsyncSession, *, version_id: str) -> None:
                 ),
             )
             await db.commit()
-            cleanup_source = True
-        else:
-            cleanup_source = True
         if output_written and converted_storage_key is not None:
             await _delete_artifact(converted_storage_key)
         logger.exception(
@@ -474,23 +568,61 @@ def _validation_lease_expired(entity: CrystalModelVersion) -> bool:
     )
 
 
-async def _validate_version_artifact(entity: CrystalModelVersion) -> ArtifactValidationResult:
+async def _validate_version_artifact(
+    entity: CrystalModelVersion, *, task_type: str | None
+) -> ArtifactValidationResult:
+    logger.info(
+        "Model artifact validation started version_id=%s",
+        entity.id,
+        extra={"event": "model_validation_started"},
+    )
     try:
         artifact_bytes = await _load_artifact(entity.storage_key)
         if hashlib.sha256(artifact_bytes).hexdigest() != entity.checksum:
-            return ArtifactValidationResult(valid=False, error="Model artifact checksum mismatch.")
-        task = getattr(getattr(entity, "model", None), "task_type", None)
-        if task is not None:
-            entity.metadata_json = await _prepare_upload_metadata(
-                artifact_bytes, entity.metadata_json, task=task
+            logger.warning(
+                "Model artifact checksum mismatch version_id=%s",
+                entity.id,
+                extra={"event": "model_validation_failed", "outcome": "checksum_mismatch"},
             )
-        return await asyncio.to_thread(
+            return ArtifactValidationResult(valid=False, error="Model artifact checksum mismatch.")
+        if task_type is not None:
+            entity.metadata_json = await _prepare_upload_metadata(
+                artifact_bytes, entity.metadata_json, task=task_type
+            )
+        result = await asyncio.to_thread(
             validate_onnx_artifact_isolated, artifact_bytes, metadata=entity.metadata_json
         )
+        if result.valid:
+            logger.info(
+                "Model artifact validated version_id=%s",
+                entity.id,
+                extra={"event": "model_validation_succeeded", "outcome": "success"},
+            )
+        else:
+            logger.warning(
+                "Model artifact rejected version_id=%s error=%s",
+                entity.id,
+                result.error,
+                extra={"event": "model_validation_failed", "outcome": "rejected"},
+            )
+        return result
     except HTTPException as exc:
+        logger.warning(
+            "Model artifact validation rejected version_id=%s error=%s",
+            entity.id,
+            exc.detail,
+            extra={"event": "model_validation_failed", "outcome": "rejected"},
+        )
         return ArtifactValidationResult(valid=False, error=str(exc.detail))
-    except Exception:
-        return ArtifactValidationResult(valid=False, error="Model artifact validation unavailable.")
+    except Exception as exc:
+        logger.exception(
+            "Model artifact validation error version_id=%s",
+            entity.id,
+            extra={"event": "model_validation_failed", "error_type": type(exc).__name__},
+        )
+        return ArtifactValidationResult(
+            valid=False, error=f"Model artifact validation unavailable: {exc}"[:500]
+        )
 
 
 async def validate_model_version(
@@ -498,6 +630,11 @@ async def validate_model_version(
 ) -> CrystalModelVersion:
     """Validate a version, optionally leaving transaction ownership to its caller."""
     entity = await _get_authorized_version(db, user_id=user_id, version_id=version_id, editor=True)
+    # Capture the task before any status UPDATE ... RETURNING with
+    # populate_existing expires the selectin-loaded model relationship;
+    # accessing entity.model afterwards would trigger a sync lazy load.
+    model = getattr(entity, "model", None)
+    task_type = model.task_type if model is not None else None
     if entity.status == ModelVersionStatus.VALIDATING.value and _validation_lease_expired(entity):
         entity = await _update_version_status(
             db,
@@ -519,7 +656,7 @@ async def validate_model_version(
     if commit:
         await db.commit()
 
-    result = await _validate_version_artifact(entity)
+    result = await _validate_version_artifact(entity, task_type=task_type)
 
     if result.valid:
         updated = await _update_version_status(

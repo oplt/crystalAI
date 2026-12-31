@@ -32,6 +32,7 @@ ANNOTATION_FORMAT_BY_TASK: dict[str, str] = {
     "instance_segmentation": "instance_polygon",
     "mot_tracking": "mot",
 }
+MIN_ANOMALY_CALIBRATION_IMAGES = 2
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -147,6 +148,38 @@ class DatasetImportResult:
             "manufacturing_accuracy_proof": False,
             "items": [item.to_manifest_item() for item in self.items],
         }
+
+
+def reserve_anomaly_calibration(items: list[ImportedItem]) -> list[ImportedItem]:
+    """Keep enough normal source-training images for fitting and calibration."""
+    normal = sorted(
+        (
+            index
+            for index, item in enumerate(items)
+            if item.split_provenance == "source_train_group_split"
+            and item.metadata.get("source_split") == "train"
+            and len(item.annotations) == 1
+            and item.annotations[0].get("is_anomaly") is False
+        ),
+        key=lambda index: items[index].sequence_key,
+    )
+    if len(normal) < MIN_ANOMALY_CALIBRATION_IMAGES + 1:
+        return items
+    train = [index for index in normal if items[index].split == "train"]
+    validation = [index for index in normal if items[index].split == "validation"]
+    assignments: dict[int, Literal["train", "validation"]] = {}
+    if not train:
+        index = validation.pop()
+        assignments[index] = "train"
+        train.append(index)
+    while len(validation) < MIN_ANOMALY_CALIBRATION_IMAGES:
+        index = train.pop()
+        assignments[index] = "validation"
+        validation.append(index)
+    return [
+        replace(item, split=assignments[index]) if index in assignments else item
+        for index, item in enumerate(items)
+    ]
 
 
 def split_items_by_group(

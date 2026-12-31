@@ -25,6 +25,11 @@ import yaml
 from backend.core.config import settings
 from backend.core.storage import ObjectStorage
 from backend.modules.crystal.training.anomaly_package import training_source_dir
+from backend.modules.crystal.training.checkpoint_io import (
+    sandbox_command,
+    source_bytes,
+    source_checkpoint,
+)
 from backend.modules.crystal.training.schemas import (
     ANOMALY_BASE_MODELS,
     APPROVED_BASE_MODELS,
@@ -240,7 +245,35 @@ def _write_snapshot(
     return data_yaml
 
 
-def _start_training(
+def _resolve_finetune_checkpoint(
+    config: dict,
+    storage: ObjectStorage,
+    root: Path,
+    *,
+    max_bytes: int,
+) -> Path | None:
+    """Download and verify a retained source checkpoint for fine-tuning.
+
+    Returns the local path to the verified checkpoint, or None for base training.
+    The checkpoint is downloaded from object storage and its SHA-256 checksum is
+    verified against the recorded value before being passed to the trainer.
+    """
+    packaged = root / "weights/source_checkpoint.pt"
+    if (
+        config.get("init_mode") == "finetune"
+        and packaged.is_file()
+        and not str(config["base_model"]).endswith(".pt")
+    ):
+        return source_checkpoint(config, root, packaged)
+    content = source_bytes(config, storage.download_bytes_sync, max_bytes)
+    if content is None:
+        return None
+    checkpoint_path = root / "source_checkpoint.pt"
+    checkpoint_path.write_bytes(content)
+    return checkpoint_path
+
+
+def _start_training(  # noqa: PLR0913
     root: Path,
     data_yaml: Path,
     output_dir: Path,
@@ -248,6 +281,7 @@ def _start_training(
     config: dict,
     *,
     max_memory_bytes: int,
+    finetune_checkpoint: Path | None = None,
 ) -> subprocess.Popen[bytes]:
     script = Path(__file__).with_name("local_trainer.py")
     trainer_python = _trainer_executable()
@@ -270,6 +304,8 @@ def _start_training(
     weights_dir = (getattr(settings, "CRYSTAL_TRAINING_WEIGHTS_DIR", "") or "").strip()
     if weights_dir:
         env["CRYSTAL_TRAINING_WEIGHTS_DIR"] = weights_dir
+    if finetune_checkpoint is not None:
+        env["CRYSTAL_SOURCE_CHECKPOINT"] = str(finetune_checkpoint)
     if config.get("base_model") in ANOMALY_BASE_MODELS:
         command = [
             trainer_python,
@@ -304,6 +340,14 @@ def _start_training(
             str(result_path),
             json.dumps(config, sort_keys=True),
         ]
+    if config.get("init_mode") == "finetune" and str(config["base_model"]).endswith(".pt"):
+        command = sandbox_command(
+            command,
+            root,
+            output_dir,
+            {**env, "CRYSTAL_TRAINING_DEVICE": config["device"]},
+            readonly=(script, script.with_name("checkpoint_io.py")),
+        )
     return subprocess.Popen(  # noqa: S603 - fixed interpreter and local script
         command,
         cwd=str(root),
@@ -479,6 +523,53 @@ def _publish_export(  # noqa: PLR0913
     storage.upload_bytes_sync(
         object_key=storage_key, body=onnx_bytes, content_type="application/octet-stream"
     )
+    checkpoint = output_dir / "source.pt"
+    retained = {}
+    if checkpoint.is_file():
+        checkpoint_key = storage_key.removesuffix(".onnx") + "-checkpoint.pt"
+        try:
+            checkpoint = _resolve_export_path(
+                output_dir, str(checkpoint), max_output_bytes=max_output_bytes
+            )
+            content = checkpoint.read_bytes()
+            storage.upload_bytes_sync(
+                object_key=checkpoint_key, body=content, content_type="application/octet-stream"
+            )
+        except Exception:
+            storage.delete_object_sync(storage_key)
+            storage.delete_object_sync(checkpoint_key)
+            raise
+        retained = {
+            "storage_key": checkpoint_key,
+            "checksum": hashlib.sha256(content).hexdigest(),
+            "size_bytes": len(content),
+        }
+    # Also retain the last checkpoint for resumability (Phase 3).
+    last_checkpoint = output_dir / "last.pt"
+    resumable = {}
+    if last_checkpoint.is_file():
+        resumable_key = storage_key.removesuffix(".onnx") + "-last.pt"
+        try:
+            last_checkpoint = _resolve_export_path(
+                output_dir, str(last_checkpoint), max_output_bytes=max_output_bytes
+            )
+            last_content = last_checkpoint.read_bytes()
+            storage.upload_bytes_sync(
+                object_key=resumable_key,
+                body=last_content,
+                content_type="application/octet-stream",
+            )
+            resumable = {
+                "storage_key": resumable_key,
+                "checksum": hashlib.sha256(last_content).hexdigest(),
+                "size_bytes": len(last_content),
+            }
+        except Exception:
+            storage.delete_object_sync(storage_key)
+            storage.delete_object_sync(resumable_key)
+            if retained:
+                storage.delete_object_sync(retained["storage_key"])
+            raise
     del stdout, stderr
     metrics = payload["metrics"]
     return TrainingProviderResult(
@@ -491,6 +582,8 @@ def _publish_export(  # noqa: PLR0913
             "dependencies": payload["dependencies"],
             "evaluation": metrics,
             "metadata": payload.get("metadata"),
+            "checkpoint": retained,
+            "resumable_checkpoint": resumable,
             "pytorch_evaluation": metrics.get("pytorch_test"),
             "onnx_evaluation": metrics.get("onnx_test"),
         },
@@ -564,6 +657,12 @@ class LocalTrainingProvider:
                 data_yaml = root / "manifest.json"
             else:
                 data_yaml = _write_snapshot(root, manifest, storage, max_input_bytes=input_limit)
+            finetune_checkpoint = _resolve_finetune_checkpoint(
+                config,
+                storage,
+                root,
+                max_bytes=settings.STORAGE_MAX_OBJECT_BYTES,
+            )
             proc = _start_training(
                 root,
                 data_yaml,
@@ -571,6 +670,7 @@ class LocalTrainingProvider:
                 result_path,
                 config,
                 max_memory_bytes=memory_limit,
+                finetune_checkpoint=finetune_checkpoint,
             )
             logger.info(
                 "Training subprocess started job_id=%s pid=%d base_model=%s device=%s epochs=%d",
@@ -745,6 +845,7 @@ class ExternalTrainingProvider:
                         Path(__file__).with_name("external_runner.py").read_bytes(),
                     ),
                     ("training_core.py", Path(__file__).with_name("local_trainer.py").read_bytes()),
+                    ("checkpoint_io.py", Path(__file__).with_name("checkpoint_io.py").read_bytes()),
                     ("manifest.json", encoded_manifest),
                     (
                         "dataset-manifest.json",
@@ -806,6 +907,18 @@ class ExternalTrainingProvider:
                         info.external_attr = 0o600 << 16
                         checksums[name] = hashlib.sha256(content).hexdigest()
                         archive.writestr(info, content)
+                checkpoint = source_bytes(
+                    config, storage.download_bytes_sync, settings.CRYSTAL_TRAINING_MAX_INPUT_BYTES
+                )
+                if checkpoint is not None:
+                    total_input_bytes += len(checkpoint)
+                    if total_input_bytes > settings.CRYSTAL_TRAINING_MAX_INPUT_BYTES:
+                        raise ValueError(
+                            "Dataset and source checkpoint exceed the input byte limit."
+                        )
+                    name = "weights/source_checkpoint.pt"
+                    archive.writestr(name, checkpoint)
+                    checksums[name] = hashlib.sha256(checkpoint).hexdigest()
                 info = zipfile.ZipInfo("checksums.json", date_time=(1980, 1, 1, 0, 0, 0))
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.external_attr = 0o600 << 16
@@ -832,8 +945,6 @@ class ExternalTrainingProvider:
 
 
 def _remote_package(job_id, dataset_version, config, max_items):
-    if config.get("device") != "cpu":
-        raise ValueError("Kaggle and Colab training packages use the locked CPU runtime.")
     result = ExternalTrainingProvider().execute(
         job_id=job_id, dataset_version=dataset_version, config=config, max_items=max_items
     )
@@ -841,30 +952,36 @@ def _remote_package(job_id, dataset_version, config, max_items):
     content = storage.download_bytes_sync(result.export_storage_key)
     if hashlib.sha256(content).hexdigest() != result.export_checksum:
         raise RuntimeError("Remote package checksum mismatch.")
-    if config["base_model"] not in ANOMALY_BASE_MODELS | SUPERVISED_BASE_MODELS:
+    weight = None
+    weight_name = config["base_model"]
+    if (
+        config.get("init_mode", "base") == "base"
+        and config["base_model"] not in ANOMALY_BASE_MODELS | SUPERVISED_BASE_MODELS
+    ):
         weight_dir = Path(settings.CRYSTAL_TRAINING_WEIGHTS_DIR).resolve()
         weight = (weight_dir / config["base_model"]).resolve()
         if weight_dir not in weight.parents or not weight.is_file() or weight.is_symlink():
             raise RuntimeError("The approved base weight is unavailable for remote training.")
-        content = _package_remote_weight(content, weight, config["base_model"])
-        if len(content) > settings.STORAGE_MAX_OBJECT_BYTES:
-            raise RuntimeError("Remote training package exceeds the object storage limit.")
-        storage.upload_bytes_sync(
-            object_key=result.export_storage_key,
-            body=content,
-            content_type="application/zip",
-        )
-        result = TrainingProviderResult(
-            metrics=result.metrics,
-            logs=result.logs,
-            portable_export=result.portable_export,
-            export_checksum=hashlib.sha256(content).hexdigest(),
-            export_storage_key=result.export_storage_key,
-        )
+        weight = weight.read_bytes()
+    content = _package_remote_weight(content, weight, weight_name, config["base_model"])
+    if len(content) > settings.STORAGE_MAX_OBJECT_BYTES:
+        raise RuntimeError("Remote training package exceeds the object storage limit.")
+    storage.upload_bytes_sync(
+        object_key=result.export_storage_key, body=content, content_type="application/zip"
+    )
+    result = TrainingProviderResult(
+        metrics=result.metrics,
+        logs=result.logs,
+        portable_export=result.portable_export,
+        export_checksum=hashlib.sha256(content).hexdigest(),
+        export_storage_key=result.export_storage_key,
+    )
     return result, content
 
 
-def _package_remote_weight(content: bytes, weight_path: Path, base_model: str) -> bytes:
+def _package_remote_weight(
+    content: bytes, weight_content: bytes | None, weight_name: str, base_model: str
+) -> bytes:
     if base_model not in APPROVED_BASE_MODELS:
         raise RuntimeError("The remote training base model is not approved.")
     checksums: dict[str, str] = {}
@@ -882,26 +999,24 @@ def _package_remote_weight(content: bytes, weight_path: Path, base_model: str) -
             info.external_attr = 0o600 << 16
             archive.writestr(info, data)
             checksums[member.filename] = hashlib.sha256(data).hexdigest()
-        weight = weight_path.read_bytes()
-        weight_name = f"weights/{base_model}"
-        info = zipfile.ZipInfo(weight_name, date_time=(1980, 1, 1, 0, 0, 0))
-        info.compress_type = zipfile.ZIP_DEFLATED
-        info.external_attr = 0o600 << 16
-        archive.writestr(info, weight)
-        checksums[weight_name] = hashlib.sha256(weight).hexdigest()
+        files = {"remote_train.py": Path(__file__).with_name("remote_train.py").read_bytes()}
+        if weight_content is not None:
+            files[f"weights/{weight_name}"] = weight_content
+        for name, data in files.items():
+            archive.writestr(name, data)
+            checksums[name] = hashlib.sha256(data).hexdigest()
         archive.writestr("checksums.json", json.dumps(checksums, sort_keys=True).encode())
     return output.getvalue()
 
 
 _REMOTE_RUNNER = r"""
-import hashlib, json, os, pathlib, subprocess, sys, zipfile
+import hashlib, json, os, pathlib, shutil, subprocess, sys, tempfile, zipfile
 
 def run(package, expected, output, weights):
     package = pathlib.Path(package)
     if hashlib.sha256(package.read_bytes()).hexdigest() != expected:
         raise RuntimeError('Package checksum mismatch')
-    root = pathlib.Path('/tmp/crystal-remote-package')
-    root.mkdir(exist_ok=False)
+    root = pathlib.Path(tempfile.mkdtemp(prefix='crystal-remote-package-'))
     with zipfile.ZipFile(package) as archive:
         for member in archive.infolist():
             target = (root / member.filename).resolve()
@@ -916,6 +1031,22 @@ def run(package, expected, output, weights):
         config = json.loads(config_path.read_text())['config']
     else:
         config = json.loads((root / 'manifest.json').read_text())['config']
+    if config.get('device', 'cpu').startswith('cuda'):
+        os.environ.update(HF_HUB_OFFLINE='0', TRANSFORMERS_OFFLINE='0')
+        import tomllib
+        project = tomllib.loads((root / 'pyproject.toml').read_text())['project']
+        dependencies = project['dependencies']
+        # Preserve the CUDA torch/torchvision supplied by the hosted runtime.
+        dependencies = [dep for dep in dependencies
+                        if not dep.startswith(('torch>', 'torch=', 'torchvision'))]
+        subprocess.run([sys.executable, '-m', 'pip', 'install', *dependencies], check=True)
+        runner = root / 'remote_train.py'
+        if not runner.is_file():
+            raise RuntimeError('GPU runner is missing from package')
+        subprocess.run([sys.executable, str(runner), '--package', str(root),
+                        '--output', str(output), '--device', config['device']],
+                       check=True)
+        return
     uv = shutil.which('uv')
     if uv is None:
         subprocess.run([sys.executable, '-m', 'pip', 'install', 'uv==0.14.0'], check=True)
@@ -964,7 +1095,10 @@ def run(package, expected, output, weights):
 """
 
 
-def _remote_weights() -> str:
+def _remote_weights(config: dict | None = None) -> str:
+    # For fine-tuning, the source checkpoint is packaged as weights/source_checkpoint.pt
+    if config and config.get("init_mode") == "finetune":
+        return "/weights/source_checkpoint.pt"
     # Explicit server-managed path in the remote environment; never credentials.
     return str(getattr(settings, "CRYSTAL_REMOTE_WEIGHTS_PATH", ""))
 
@@ -980,14 +1114,16 @@ class ColabTrainingProvider:
     name = "colab"
 
     def execute(self, *, job_id, dataset_version, config, max_items=10000):
+        if config.get("device") != "cuda:0":
+            raise ValueError("Colab requires a GPU.")
         result, _content = _remote_package(job_id, dataset_version, config, max_items)
         output_dir = hashlib.sha256(str(job_id).encode()).hexdigest()[:16]
         cells = [
             _notebook_cell(
                 "markdown",
                 "# CrystalAI remote training\n"
-                "Use a CPU runtime. Upload the matching external training ZIP and "
-                "install the included locked training dependencies with uv. The ZIP "
+                "Select a GPU runtime for CUDA jobs. Upload the matching external training ZIP and "
+                "run the cell to install dependencies for the selected device. The ZIP "
                 "contains the approved pretrained weights when the task needs them. "
                 "Outputs must be imported through "
                 "CrystalAI's authenticated external import workflow.",
@@ -998,7 +1134,7 @@ class ColabTrainingProvider:
                 "drive.mount('/content/drive')\n"
                 f"PACKAGE = '/content/drive/MyDrive/crystalAI/external-import.zip'\n"
                 f"OUTPUT = '/content/drive/MyDrive/crystalAI/{output_dir}'\n"
-                f"WEIGHTS = {_remote_weights()!r}",
+                f"WEIGHTS = {_remote_weights(config)!r}",
             ),
             _notebook_cell(
                 "code",
@@ -1014,7 +1150,7 @@ class ColabTrainingProvider:
                     "display_name": "Python 3",
                     "language": "python",
                 },
-                "accelerator": "CPU",
+                "accelerator": "GPU" if config["device"].startswith("cuda") else "CPU",
             },
             "cells": cells,
         }
@@ -1093,21 +1229,9 @@ class KaggleTrainingProvider:
         username = cls._cached_username()
         if username:
             return username
-        # A CLI call authenticates with KAGGLE_API_TOKEN and caches the username.
-        cls._cli("quota", "--format", "json")
-        username = cls._cached_username()
-        if not username:
-            raise RuntimeError(
-                "Kaggle username is unknown. Set CRYSTAL_KAGGLE_USERNAME or log in "
-                "with the Kaggle CLI."
-            )
-        return username
-
-    def get_quota(self):
-        try:
-            return json.loads(self._cli("quota", "--format", "json"))
-        except (RuntimeError, ValueError):
-            return None
+        raise RuntimeError(
+            "Kaggle username is unknown. Set CRYSTAL_KAGGLE_USERNAME or log in with the Kaggle CLI."
+        )
 
     def get_job_status(self, remote_id: str) -> str:
         return self._cli("kernels", "status", remote_id).strip()
@@ -1132,6 +1256,8 @@ class KaggleTrainingProvider:
             time.sleep(10)
 
     def execute(self, *, job_id, dataset_version, config, max_items=10000):
+        if config.get("device") != "cuda:0":
+            raise ValueError("Kaggle requires a GPU.")
         username = self._username()
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", username):
             raise RuntimeError("Configure CRYSTAL_KAGGLE_USERNAME.")
@@ -1155,7 +1281,7 @@ class KaggleTrainingProvider:
             script = (
                 _REMOTE_RUNNER + f"\nrun({f'/kaggle/input/{slug}/package.zip'!r}, "
                 f"{result.export_checksum!r}, '/kaggle/working/output', "
-                f"{_remote_weights()!r})\n"
+                f"{_remote_weights(config)!r})\n"
             )
             (kernel / "train.py").write_text(script)
             (kernel / "kernel-metadata.json").write_text(
@@ -1167,7 +1293,7 @@ class KaggleTrainingProvider:
                         "language": "python",
                         "kernel_type": "script",
                         "is_private": True,
-                        "enable_gpu": False,
+                        "enable_gpu": config["device"].startswith("cuda"),
                         "enable_tpu": False,
                         "enable_internet": True,
                         "dataset_sources": [remote_id],

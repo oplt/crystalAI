@@ -81,7 +81,7 @@ def train(root: Path, output: Path, options: dict) -> None:
     import onnx  # noqa: PLC0415
     import onnxruntime as ort  # noqa: PLC0415
     import torch  # noqa: PLC0415
-    from exporters.anomaly import export_score, train_normal_autoencoder  # type: ignore[import-not-found]  # noqa: PLC0415
+    from exporters.anomaly import ConvAutoencoder, export_score, train_normal_autoencoder  # type: ignore[import-not-found]  # noqa: PLC0415
     from exporters.calibration import fit_normal_calibration  # type: ignore[import-not-found]  # noqa: PLC0415
 
     loader = runpy.run_path(str(root / "scripts/train_external_anomaly.py"))["load_normal_images"]
@@ -89,6 +89,17 @@ def train(root: Path, output: Path, options: dict) -> None:
     index = json.loads((root / "archive-index.json").read_text())
     config = options["config"]
     size = config["image_size"]
+    tools = runpy.run_path(str(Path(__file__).with_name("checkpoint_io.py")))
+    tools["validate_partitions"](manifest)
+    source = tools["source_checkpoint"](config, root)
+    initial_state = None
+    if source is not None:
+        if config["base_model"] != "crystal_conv_autoencoder":
+            raise ValueError(
+                "EfficientAD state reuse is unverified; PatchCore requires rebuilding memory."
+            )
+        initial_state = tools["load_state"](ConvAutoencoder(), source)
+
     validation = loader(root, manifest, index, "validation", size)
     torch.set_num_threads(1)
     output.mkdir(parents=True, exist_ok=True)
@@ -102,8 +113,13 @@ def train(root: Path, output: Path, options: dict) -> None:
         return
     training = loader(root, manifest, index, "train", size)
     model = train_normal_autoencoder(
-        torch.cat(training), steps=config["epochs"], seed=config["seed"]
+        torch.cat(training).to(config.get("device", "cpu")),
+        steps=config["epochs"],
+        seed=config["seed"],
+        initial_state=initial_state,
+        validation_images=torch.cat(validation),
     )
+    model.cpu()
     checkpoint = output / "source.pt"
     torch.save(model.state_dict(), checkpoint)
     with torch.inference_mode():

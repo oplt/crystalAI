@@ -14,6 +14,18 @@ def test_frontend_telemetry_has_smaller_body_limit(monkeypatch):
     assert request_limits._body_limit({"path": "/api/v1/other"}) == 10 * 1024 * 1024
 
 
+def test_native_dataset_upload_uses_bounded_archive_limit(monkeypatch):
+    monkeypatch.setattr(request_limits.settings, "MAX_REQUEST_BODY_BYTES", 10 * 1024 * 1024)
+    monkeypatch.setattr(request_limits.settings, "STORAGE_MAX_OBJECT_BYTES", 100 * 1024 * 1024)
+    upload = {"method": "POST", "path": "/api/v1/crystal/datasets/123/import"}
+    assert request_limits._body_limit(upload) > 100 * 1024 * 1024
+    assert request_limits._body_limit({**upload, "method": "GET"}) == 10 * 1024 * 1024
+    assert (
+        request_limits._body_limit({**upload, "path": "/api/v1/crystal/datasets/123/items"})
+        == 10 * 1024 * 1024
+    )
+
+
 @pytest.mark.asyncio
 async def test_chunked_overflow_returns_one_413_without_delivering_overflow_to_app(monkeypatch):
     monkeypatch.setattr(request_limits.settings, "MAX_REQUEST_BODY_BYTES", 3)

@@ -3,6 +3,8 @@
 SUPPORTED_REVISIONS = frozenset(
     {
         "5a77384792ae",
+        "9c30d7a1b4ef",
+        "7f2a9c4e1d83",
     }
 )
 UNSUPPORTED_REVISIONS = frozenset(

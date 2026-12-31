@@ -1,5 +1,6 @@
 """Explicit convolutional-autoencoder MSE score adapter and strict ONNX export."""
 
+import copy
 import hashlib
 from pathlib import Path
 
@@ -28,7 +29,12 @@ class ConvAutoencoder(nn.Module):
 
 
 def train_normal_autoencoder(
-    images: torch.Tensor, *, steps: int = 20, seed: int = 42
+    images: torch.Tensor,
+    *,
+    steps: int = 20,
+    seed: int = 42,
+    initial_state: dict | None = None,
+    validation_images: torch.Tensor | None = None,
 ) -> ConvAutoencoder:
     if (
         images.dtype != torch.float32
@@ -42,12 +48,26 @@ def train_normal_autoencoder(
     if not 1 <= steps <= 10000:
         raise ValueError("Training steps must be between 1 and 10000.")
     torch.manual_seed(seed)
-    model = ConvAutoencoder().train()
+    model = ConvAutoencoder().to(images.device).train()
+    if initial_state is not None:
+        model.load_state_dict(initial_state, strict=True)
     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+    best_loss = float("inf")
+    best_state = None
     for _ in range(steps):
         optimizer.zero_grad()
         model(images).mean().backward()
         optimizer.step()
+        if validation_images is not None:
+            with torch.inference_mode():
+                loss = model(validation_images.to(images.device)).mean()
+            if not torch.isfinite(loss):
+                raise ValueError("Anomaly validation loss became nonfinite.")
+            if float(loss) < best_loss:
+                best_loss = float(loss)
+                best_state = copy.deepcopy(model.state_dict())
+    if best_state is not None:
+        model.load_state_dict(best_state)
     return model.eval()
 
 

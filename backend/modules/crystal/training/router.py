@@ -12,6 +12,7 @@ from backend.modules.crystal.dependencies import get_crystal_principal as get_cu
 from backend.modules.crystal.model_registry.validation import MAX_ARTIFACT_BYTES
 from backend.modules.crystal.training import service
 from backend.modules.crystal.training.schemas import (
+    EligibleCheckpointsResponse,
     ExternalTrainingImport,
     TrainingJobCreate,
     TrainingJobResponse,
@@ -32,6 +33,17 @@ async def list_jobs(
         TrainingJobResponse.model_validate(x)
         for x in await service.list_jobs(db, user_id=current_user.id)
     ]
+
+
+@router.get("/training/checkpoints/eligible", response_model=EligibleCheckpointsResponse)
+async def list_eligible_checkpoints(
+    dataset_version_id: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+):
+    return await service.list_eligible_checkpoints(
+        db, user_id=current_user.id, dataset_version_id=dataset_version_id
+    )
 
 
 @router.post(
@@ -68,6 +80,10 @@ async def create_job(
         seed=payload.seed,
         timeout_seconds=payload.timeout_seconds,
         max_items=payload.max_items,
+        init_mode=str(payload.init_mode),
+        source_model_version_id=payload.source_model_version_id,
+        resume_job_id=payload.resume_job_id,
+        freeze_layers=payload.freeze_layers,
     )
     return TrainingJobResponse.model_validate(entity)
 
@@ -81,6 +97,16 @@ async def get_job(
     return TrainingJobResponse.model_validate(
         await service.get_job(db, user_id=current_user.id, job_id=job_id)
     )
+
+
+@router.get("/training/jobs/{job_id}/remote-status")
+async def get_remote_status(
+    job_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+):
+    """Refresh the remote execution status from the provider (Kaggle/Colab)."""
+    return await service.refresh_remote_status(db, user_id=current_user.id, job_id=job_id)
 
 
 @router.get("/training/jobs/{job_id}/export")
@@ -126,6 +152,14 @@ async def download_training_package(
         raise HTTPException(status_code=404, detail="External training package not found.")
     storage = ObjectStorage()
     content = await storage.download_bytes(key)
+    if len(content) > min(
+        settings.STORAGE_MAX_OBJECT_BYTES,
+        settings.CRYSTAL_TRAINING_MAX_INPUT_BYTES,
+    ):
+        raise HTTPException(
+            status_code=413,
+            detail="External training package exceeds size limits.",
+        )
     if hashlib.sha256(content).hexdigest() != entity.export_checksum:
         raise HTTPException(status_code=409, detail="External training package checksum mismatch.")
     return Response(
@@ -226,6 +260,16 @@ async def import_external_training(  # noqa: PLR0913, PLR0917
         version=parsed.version,
     )
     return TrainingJobResponse.model_validate(entity)
+
+
+@router.get("/training/jobs/{job_id}/remote-artifacts")
+async def download_remote_artifacts(
+    job_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+):
+    """Download training artifacts from a completed Kaggle kernel (bounded)."""
+    return await service.download_remote_artifacts(db, user_id=current_user.id, job_id=job_id)
 
 
 @router.post("/training/jobs/{job_id}/cancel", response_model=TrainingJobResponse)

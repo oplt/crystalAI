@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from backend.core.config import settings
 from backend.core.storage import ObjectStorage
+from backend.modules.crystal.training.checkpoint_io import source_bytes
 
 if TYPE_CHECKING:
     from backend.modules.crystal.datasets.models import CrystalDatasetVersion
@@ -31,6 +32,7 @@ def anomaly_package(
     source = training_source_dir()
     manifest = dataset_version.manifest_json
     files = {
+        "checkpoint_io.py": Path(__file__).with_name("checkpoint_io.py").read_bytes(),
         "manifest.json": json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode(),
         "training-config.json": json.dumps(
             {
@@ -59,6 +61,13 @@ def anomaly_package(
             b"Test data is used exclusively for final evaluation.\n"
         ),
     }
+    checkpoint = source_bytes(
+        config,
+        storage.download_bytes_sync,
+        min(settings.STORAGE_MAX_OBJECT_BYTES, settings.CRYSTAL_TRAINING_MAX_INPUT_BYTES),
+    )
+    if checkpoint is not None:
+        files["weights/source_checkpoint.pt"] = checkpoint
     total = sum(map(len, files.values()))
     index = {}
     with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b") as output:

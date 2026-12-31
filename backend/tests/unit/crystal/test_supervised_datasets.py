@@ -11,18 +11,19 @@ from backend.modules.crystal.training.dataset_validation import validate_trainin
 from PIL import Image
 
 
-def archive(*, segmentation=False, missing_mask=False, multiclass=False, leak=False):
+def archive(
+    *, segmentation=False, missing_mask=False, multiclass=False, repeat_name=False, leak=False
+):
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w") as source:
         for index, split in enumerate(("train", "val", "test")):
-            name = "same" if leak else f"image-{index}"
+            name = "same" if repeat_name or leak else f"image-{index}"
             for class_index, folder in enumerate(
                 ["images"] if segmentation else ["defect", "good"]
             ):
                 image = io.BytesIO()
-                Image.new("RGB", (4, 4), (index * 50, class_index * 20, 40)).save(
-                    image, format="PNG"
-                )
+                shade = 0 if leak and class_index == 0 else index * 50
+                Image.new("RGB", (4, 4), (shade, class_index * 20, 40)).save(image, format="PNG")
                 source.writestr(f"{split}/{folder}/{name}.png", image.getvalue())
             if segmentation and not missing_mask:
                 mask = io.BytesIO()
@@ -58,6 +59,21 @@ def test_segmentation_rejects_missing_invalid_or_leaking_labels(tmp_path, kwargs
         parse_archive(archive(segmentation=True, **kwargs), tmp_path, "segmentation", {})
 
 
-def test_classification_rejects_group_leakage(tmp_path):
-    with pytest.raises(ValueError, match="group"):
+@pytest.mark.parametrize("segmentation", [False, True])
+def test_repeated_filenames_are_distinct_images_when_contents_differ(tmp_path, segmentation):
+    result = parse_archive(
+        archive(segmentation=segmentation, repeat_name=True),
+        tmp_path,
+        "segmentation" if segmentation else "classification",
+        {},
+    )
+    assert result.to_manifest()["counts"] == {
+        "train": 1 if segmentation else 2,
+        "validation": 1 if segmentation else 2,
+        "test": 1 if segmentation else 2,
+    }
+
+
+def test_classification_rejects_content_leakage(tmp_path):
+    with pytest.raises(ValueError, match="content"):
         parse_archive(archive(leak=True), tmp_path, "classification", {})

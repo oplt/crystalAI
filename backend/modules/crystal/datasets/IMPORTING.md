@@ -1,8 +1,9 @@
 # Native dataset imports
 
 Authenticated owners/editors can POST a bounded multipart ZIP to
-`/api/v1/crystal/datasets/{dataset_id}/import` with `source_format` (`mvtec` or
-`mot`), `version`, `license_metadata` (JSON object) and `file`. Use the dataset page's
+`/api/v1/crystal/datasets/{dataset_id}/import` with `source_format` (`mvtec`,
+`visa`, `mot`, `coco`, `yolo`, `classification` or `segmentation`), `version`,
+`license_metadata` (JSON object) and `file`. Use the dataset page's
 native import form or the existing authenticated API transport. No server-directory
 parameter is accepted. Native image decoding requires the existing Pillow extra;
 an unavailable decoder returns 503 rather than accepting unvalidated images.
@@ -12,7 +13,17 @@ MVTec archives place `train/good`, `test/<category>` and
 only source-training normal images participate in the deterministic train/validation
 split. Missing anomaly masks are reported in the conversion report and do not
 become invented pixel ground truth. Product identity is stable across temporary
-extraction directories.
+extraction directories. When at least three normal source-training images are
+available, the importer reserves at least two for calibration and one for fitting.
+
+VisA archives require `split_csv/1cls.csv` and its referenced images and masks.
+Official test rows remain held out. COCO archives use one annotation JSON per
+source split; YOLO archives use `data.yaml` or `dataset.yaml` with relative image
+split paths. YOLO images without label files are imported as background images.
+Classification archives use `train|val|test/<class>/<image>` folders. Binary
+segmentation archives use `train|val|test/images/<image>` and matching PNG files
+under each split's `masks/` folder. Validation accepts masks with values 0, 1
+or 255 and requires dimensions matching the image.
 
 MOT archives place `<sequence>/img1`, `<sequence>/gt/gt.txt` and `seqinfo.ini` at
 the root, or under explicit `train`, `val`/`validation` and `test` directories.
@@ -44,7 +55,7 @@ remain independent of subsequent editable-item changes. Training validation stil
 requires held-out partitions; importing an official evaluation-only dataset does
 not imply that it is trainable by the currently supported provider.
 
-VisA CSV, COCO and YOLO native adapters are not yet exposed. Full database/API
-round-trip and object-storage-provider integration have not been verified by the
-focused unit fixtures. Tests cover confined extraction, split conflicts, late
-held-out items, managed-mask persistence, rollback cleanup and native export.
+Full database/API round-trip and object-storage-provider integration have not
+been verified by the focused unit fixtures. Tests cover confined extraction,
+split conflicts, late held-out items, managed-mask persistence, rollback cleanup
+and native export.

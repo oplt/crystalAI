@@ -5,7 +5,10 @@ import json
 import math
 from typing import Any
 
-from backend.modules.crystal.datasets.importers.contracts import ANNOTATION_FORMAT_BY_TASK
+from backend.modules.crystal.datasets.importers.contracts import (
+    ANNOTATION_FORMAT_BY_TASK,
+    MIN_ANOMALY_CALIBRATION_IMAGES,
+)
 
 
 def validate_training_snapshot(
@@ -50,8 +53,7 @@ def _validate_anomaly_partitions(items: list[dict]) -> None:
             normal_validation += int(item["split"] == "validation")
         else:
             test_labels.add(abnormal)
-    minimum_calibration_samples = 2
-    if normal_validation < minimum_calibration_samples:
+    if normal_validation < MIN_ANOMALY_CALIBRATION_IMAGES:
         raise ValueError("Anomaly calibration requires at least two normal validation images.")
     if test_labels != {False, True}:
         raise ValueError("Anomaly evaluation requires normal and anomalous held-out test images.")

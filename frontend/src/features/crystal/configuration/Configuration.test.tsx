@@ -262,12 +262,41 @@ describe("configuration mutations", () => {
         vi.spyOn(crystalApi, "listStations").mockResolvedValueOnce([]).mockResolvedValue([station]);
         const save = vi.spyOn(crystalApi, "createStation").mockResolvedValue(station);
         const { client } = mount(<CrystalStationsPage />);
+        await userEvent.click(await screen.findByRole("button", { name: "Add station" }));
         await userEvent.type(await screen.findByLabelText("Name"), "Line A");
         await userEvent.type(screen.getByLabelText("Location"), "Factory");
         await userEvent.click(screen.getByRole("button", { name: "Create station" }));
-        await screen.findByText("Line A — active");
+        await screen.findByText("Line A");
         expect(save).toHaveBeenCalledWith({ name: "Line A", description: "", location: "Factory" }, expect.anything());
         expect(client.getQueryData(queryKeys.crystal.stations())).toEqual([station]);
+    });
+
+    it("edits a station from the list", async () => {
+        const station = {
+            id: "station",
+            name: "Line A",
+            description: "",
+            location: "Factory",
+            status: "active",
+            created_by_id: "user",
+            created_at: "",
+            updated_at: "",
+        };
+        vi.spyOn(crystalApi, "listStations").mockResolvedValue([station]);
+        const update = vi.spyOn(crystalApi, "updateStation").mockResolvedValue({ ...station, status: "maintenance" });
+        mount(<CrystalStationsPage />);
+        expect(await screen.findByRole("columnheader", { name: "Station name" })).toBeInTheDocument();
+        await userEvent.click(await screen.findByRole("button", { name: "Edit Line A" }));
+        await userEvent.selectOptions(await screen.findByLabelText("Status"), "maintenance");
+        await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+        await waitFor(() =>
+            expect(update).toHaveBeenCalledWith("station", {
+                name: "Line A",
+                location: "Factory",
+                description: "",
+                status: "maintenance",
+            }),
+        );
     });
 
     it("does not render a write form when the collection is forbidden", async () => {

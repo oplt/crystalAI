@@ -179,3 +179,30 @@ class StoredEvaluationResponse(BaseModel):
     report: EvaluationReport
     promotion: PromotionDecision | None = None
     recorded_at: datetime
+
+
+class MetricComparison(BaseModel):
+    """Comparison of a metric between a candidate and a parent model."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    metric: str
+    candidate_value: float | None = None
+    parent_value: float | None = None
+    delta: float | None = None
+    improved: bool | None = None
+
+
+class ModelComparisonResponse(BaseModel):
+    """Comparison of two model versions on the same evaluation set."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    candidate_version_id: str
+    parent_version_id: str
+    dataset_version_id: str
+    candidate_report: EvaluationReport | None = None
+    parent_report: EvaluationReport | None = None
+    comparisons: list[MetricComparison] = Field(default_factory=list)
+    candidate_promotion: PromotionDecision | None = None
+    parent_promotion: PromotionDecision | None = None

@@ -28,10 +28,10 @@ def _script_directory(config) -> ScriptDirectory:
 
 @pytest.mark.parametrize("migrated_db", ["head"], indirect=True)
 @pytest.mark.asyncio
-async def test_fresh_database_upgrades_to_one_head(migrated_db):
+async def test_fresh_database_upgrades_to_one_head(migrated_db):  # noqa: PLR0915 - schema inventory
     config, db = migrated_db
     script = _script_directory(config)
-    assert script.get_heads() == ["5a77384792ae"]
+    assert script.get_heads() == ["7f2a9c4e1d83"]
 
     def inspect_schema(sync_connection):
         inspector = inspect(sync_connection.get_bind())
@@ -41,6 +41,17 @@ async def test_fresh_database_upgrades_to_one_head(migrated_db):
             column["name"] for column in inspector.get_columns("crystal_recipe_versions")
         }
         assert "checksum_version" in recipe_version_columns
+        checkpoint_columns = {
+            column["name"] for column in inspector.get_columns("crystal_model_versions")
+        }
+        assert {
+            "checkpoint_storage_key",
+            "checkpoint_checksum",
+            "checkpoint_size_bytes",
+            "checkpoint_format",
+            "checkpoint_metadata_json",
+            "is_inference_only",
+        } <= checkpoint_columns
         assert "crystal_training_jobs" in inspector.get_table_names()
         assert "crystal_training_outbox" in inspector.get_table_names()
         assert "crystal_inspection_dispatch_outbox" in inspector.get_table_names()
@@ -148,6 +159,7 @@ async def test_fresh_database_upgrades_to_one_head(migrated_db):
             "crystal_inspection_results",
             "crystal_inspection_dispatch_outbox",
             "crystal_training_jobs",
+            "crystal_model_versions",
             "crystal_training_outbox",
             "crystal_tracking_events",
             "crystal_robotics_jobs",
@@ -357,11 +369,13 @@ async def test_505_upgrade_preserves_calibration_training_and_outbox(migrated_db
 def test_supported_and_unsupported_revision_inventory():
     assert {
         "5a77384792ae",
+        "9c30d7a1b4ef",
+        "7f2a9c4e1d83",
     } == SUPPORTED_REVISIONS
     config = Config(str(Path(__file__).resolve().parents[3] / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
     assert {revision.revision for revision in script.walk_revisions()} == SUPPORTED_REVISIONS
-    assert script.get_heads() == ["5a77384792ae"]
+    assert script.get_heads() == ["7f2a9c4e1d83"]
     assert {
         "0001",
         "9bd472ca8e9e",

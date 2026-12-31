@@ -108,12 +108,15 @@ class SequentialPipeline:
             iou_threshold=self._config.iou_threshold,
             max_detections=self._config.max_detections,
         )
+        # Rule evaluators apply their own min_confidence filter, so candidates
+        # only need a low threshold — 0.0 would process all anchors through NMS
+        # and cause significant latency.
         rule_detections = (
             postprocess_detections(
                 inference_result=inference_result,
                 model_meta=self._config.model_metadata,
                 preprocess_meta=preprocessed.metadata,
-                confidence_threshold=0.0,
+                confidence_threshold=0.1,
                 iou_threshold=self._config.iou_threshold,
                 max_detections=None,
             )

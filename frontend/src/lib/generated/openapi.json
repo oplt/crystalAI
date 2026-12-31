@@ -2600,8 +2600,12 @@
           },
           "task_type": {
             "default": "object_detection",
-            "maxLength": 64,
-            "minLength": 1,
+            "enum": [
+              "object_detection",
+              "anomaly",
+              "segmentation",
+              "classification"
+            ],
             "title": "Task Type",
             "type": "string"
           }
@@ -2758,6 +2762,55 @@
             ],
             "title": "Approved By Id"
           },
+          "checkpoint_checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint Checksum"
+          },
+          "checkpoint_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint Format"
+          },
+          "checkpoint_metadata_json": {
+            "additionalProperties": true,
+            "title": "Checkpoint Metadata Json",
+            "type": "object"
+          },
+          "checkpoint_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint Size Bytes"
+          },
+          "checkpoint_storage_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint Storage Key"
+          },
           "checksum": {
             "title": "Checksum",
             "type": "string"
@@ -2811,6 +2864,11 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "is_inference_only": {
+            "default": false,
+            "title": "Is Inference Only",
+            "type": "boolean"
           },
           "metadata_json": {
             "additionalProperties": true,
@@ -3798,6 +3856,107 @@
           "input_schema"
         ],
         "title": "DiscoveredTool",
+        "type": "object"
+      },
+      "EligibleCheckpoint": {
+        "properties": {
+          "base_model": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yolo11n.pt",
+                  "yolo11s.pt",
+                  "yolo11m.pt",
+                  "yolo11l.pt",
+                  "yolo11x.pt",
+                  "yolo26n.pt",
+                  "yolo26s.pt",
+                  "yolo26m.pt",
+                  "yolo26l.pt",
+                  "yolo26x.pt"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "crystal_conv_autoencoder",
+                  "efficientad",
+                  "patchcore"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "crystal_classifier",
+                "type": "string"
+              },
+              {
+                "const": "crystal_binary_segmenter",
+                "type": "string"
+              }
+            ],
+            "title": "Base Model"
+          },
+          "checkpoint_checksum": {
+            "title": "Checkpoint Checksum",
+            "type": "string"
+          },
+          "checkpoint_format": {
+            "title": "Checkpoint Format",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "model_name": {
+            "title": "Model Name",
+            "type": "string"
+          },
+          "model_task_type": {
+            "title": "Model Task Type",
+            "type": "string"
+          },
+          "task_compatible": {
+            "default": true,
+            "title": "Task Compatible",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          },
+          "version_id": {
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "model_name",
+          "model_task_type",
+          "version_id",
+          "version",
+          "base_model",
+          "checkpoint_checksum",
+          "checkpoint_format"
+        ],
+        "title": "EligibleCheckpoint",
+        "type": "object"
+      },
+      "EligibleCheckpointsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EligibleCheckpoint"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "EligibleCheckpointsResponse",
         "type": "object"
       },
       "EvaluationArtifactLink": {
@@ -6308,6 +6467,65 @@
         "title": "MeasurementStageRequest",
         "type": "object"
       },
+      "MetricComparison": {
+        "additionalProperties": false,
+        "description": "Comparison of a metric between a candidate and a parent model.",
+        "properties": {
+          "candidate_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Value"
+          },
+          "delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta"
+          },
+          "improved": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Improved"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "parent_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Value"
+          }
+        },
+        "required": [
+          "metric"
+        ],
+        "title": "MetricComparison",
+        "type": "object"
+      },
       "MetricsResponse": {
         "properties": {
           "active_users": {
@@ -6384,6 +6602,78 @@
           "code"
         ],
         "title": "MfaVerifyRequest",
+        "type": "object"
+      },
+      "ModelComparisonResponse": {
+        "additionalProperties": false,
+        "description": "Comparison of two model versions on the same evaluation set.",
+        "properties": {
+          "candidate_promotion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromotionDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidate_report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidate_version_id": {
+            "title": "Candidate Version Id",
+            "type": "string"
+          },
+          "comparisons": {
+            "items": {
+              "$ref": "#/components/schemas/MetricComparison"
+            },
+            "title": "Comparisons",
+            "type": "array"
+          },
+          "dataset_version_id": {
+            "title": "Dataset Version Id",
+            "type": "string"
+          },
+          "parent_promotion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromotionDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parent_report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parent_version_id": {
+            "title": "Parent Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "candidate_version_id",
+          "parent_version_id",
+          "dataset_version_id"
+        ],
+        "title": "ModelComparisonResponse",
         "type": "object"
       },
       "OCROutputContract": {
@@ -10113,6 +10403,29 @@
         "title": "RuntimeRegisterResponse",
         "type": "object"
       },
+      "RuntimeStartResponse": {
+        "properties": {
+          "camera_id": {
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "camera_id",
+          "status",
+          "message"
+        ],
+        "title": "RuntimeStartResponse",
+        "type": "object"
+      },
       "RuntimeTrackingEvent": {
         "additionalProperties": false,
         "description": "One typed and idempotent runtime zone event.",
@@ -11835,6 +12148,16 @@
         "title": "TrainingConfig",
         "type": "object"
       },
+      "TrainingInitMode": {
+        "description": "How the training job initializes its model weights.",
+        "enum": [
+          "base",
+          "finetune",
+          "resume"
+        ],
+        "title": "TrainingInitMode",
+        "type": "string"
+      },
       "TrainingJobCreate": {
         "properties": {
           "base_model": {
@@ -11902,6 +12225,19 @@
             "title": "Epochs",
             "type": "integer"
           },
+          "freeze_layers": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freeze Layers"
+          },
           "idempotency_key": {
             "anyOf": [
               {
@@ -11921,6 +12257,10 @@
             "minimum": 32.0,
             "title": "Image Size",
             "type": "integer"
+          },
+          "init_mode": {
+            "$ref": "#/components/schemas/TrainingInitMode",
+            "default": "base"
           },
           "learning_rate": {
             "default": 0.001,
@@ -11971,12 +12311,38 @@
               }
             ]
           },
+          "resume_job_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume Job Id"
+          },
           "seed": {
             "default": 42,
             "maximum": 2147483647.0,
             "minimum": 0.0,
             "title": "Seed",
             "type": "integer"
+          },
+          "source_model_version_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Model Version Id"
           },
           "timeout_seconds": {
             "default": 1800,
@@ -16006,6 +16372,81 @@
         ]
       }
     },
+    "/api/v1/crystal/cameras/{camera_id}/runtime/start": {
+      "post": {
+        "description": "Start a continuous-inference runtime for this camera.\n\nSpawns a detached ``crystal-runtime --continuous`` process that connects\nback to the API, fetches the active recipe, downloads the approved model\nartifact and publishes detection results via heartbeats.",
+        "operationId": "start_camera_runtime_api_v1_crystal_cameras__camera_id__runtime_start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "camera_id",
+            "required": true,
+            "schema": {
+              "title": "Camera Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeStartResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Camera Runtime",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
     "/api/v1/crystal/dataset-versions/{version_id}/export": {
       "get": {
         "operationId": "export_native_version_api_v1_crystal_dataset_versions__version_id__export_get",
@@ -18441,6 +18882,71 @@
       }
     },
     "/api/v1/crystal/inspections/{inspection_id}": {
+      "delete": {
+        "operationId": "delete_inspection_api_v1_crystal_inspections__inspection_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Inspection",
+        "tags": [
+          "crystal"
+        ]
+      },
       "get": {
         "operationId": "get_inspection_api_v1_crystal_inspections__inspection_id__get",
         "parameters": [
@@ -18650,6 +19156,157 @@
           }
         },
         "summary": "Get Inspection Result",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/model-versions/compare/{candidate_id}/to/{parent_id}": {
+      "get": {
+        "description": "Compare two model versions using their stored evaluation reports.\n\nBoth versions must have recorded evaluations on the same dataset version.\nThe comparison shows metric deltas and whether the candidate improved.",
+        "operationId": "compare_model_versions_api_v1_crystal_model_versions_compare__candidate_id__to__parent_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "title": "Candidate Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "parent_id",
+            "required": true,
+            "schema": {
+              "title": "Parent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelComparisonResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare Model Versions",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/model-versions/{version_id}": {
+      "delete": {
+        "operationId": "delete_model_version_api_v1_crystal_model_versions__version_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Model Version",
         "tags": [
           "crystal"
         ]
@@ -19077,7 +19734,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/CrystalModelResponse"
+                    "$ref": "#/components/schemas/CrystalModelDetailResponse"
                   },
                   "title": "Response List Models Api V1 Crystal Models Get",
                   "type": "array"
@@ -19978,6 +20635,71 @@
       }
     },
     "/api/v1/crystal/recipes/{recipe_id}": {
+      "delete": {
+        "operationId": "delete_recipe_api_v1_crystal_recipes__recipe_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recipe_id",
+            "required": true,
+            "schema": {
+              "title": "Recipe Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Recipe",
+        "tags": [
+          "crystal"
+        ]
+      },
       "get": {
         "operationId": "get_recipe_api_v1_crystal_recipes__recipe_id__get",
         "parameters": [
@@ -21678,6 +22400,87 @@
         ]
       }
     },
+    "/api/v1/crystal/training/checkpoints/eligible": {
+      "get": {
+        "operationId": "list_eligible_checkpoints_api_v1_crystal_training_checkpoints_eligible_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dataset_version_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dataset Version Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EligibleCheckpointsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Eligible Checkpoints",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
     "/api/v1/crystal/training/jobs": {
       "get": {
         "operationId": "list_jobs_api_v1_crystal_training_jobs_get",
@@ -22412,6 +23215,152 @@
           }
         },
         "summary": "Download Training Package",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/training/jobs/{job_id}/remote-artifacts": {
+      "get": {
+        "description": "Download training artifacts from a completed Kaggle kernel (bounded).",
+        "operationId": "download_remote_artifacts_api_v1_crystal_training_jobs__job_id__remote_artifacts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Remote Artifacts",
+        "tags": [
+          "crystal"
+        ]
+      }
+    },
+    "/api/v1/crystal/training/jobs/{job_id}/remote-status": {
+      "get": {
+        "description": "Refresh the remote execution status from the provider (Kaggle/Colab).",
+        "operationId": "get_remote_status_api_v1_crystal_training_jobs__job_id__remote_status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "crystalai_access",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Crystalai Access"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Remote Status",
         "tags": [
           "crystal"
         ]

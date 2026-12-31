@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import signal
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from backend.core.config import settings
@@ -19,7 +22,91 @@ _YOLO_TASKS = {
 }
 
 
-def convert_yolo_checkpoint(checkpoint: bytes, *, task_type: str) -> bytes:
+def _sandbox_command(python: str, root: Path, task: str) -> list[str]:
+    sandbox = shutil.which("bwrap")
+    if sandbox is None:
+        raise RuntimeError("Checkpoint conversion requires bubblewrap isolation.")
+    command = [
+        sandbox,
+        "--unshare-all",
+        "--die-with-parent",
+        "--new-session",
+        "--cap-drop",
+        "ALL",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+    ]
+    for directory in ("/usr", "/lib", "/lib64", "/bin"):
+        if Path(directory).exists():
+            command.extend(["--ro-bind", directory, directory])
+    runtime = Path(python).absolute().parent.parent
+    if runtime != Path("/") and not str(runtime).startswith("/usr"):
+        command.extend(["--ro-bind", str(runtime), str(runtime)])
+    base_runtime = Path(python).resolve().parent.parent
+    if base_runtime != runtime and not str(base_runtime).startswith("/usr"):
+        command.extend(["--ro-bind", str(base_runtime), str(base_runtime)])
+    command.extend(
+        [
+            "--bind",
+            str(root),
+            str(root),
+            "--ro-bind",
+            str(_CONVERTER_SCRIPT),
+            "/converter.py",
+            "--chdir",
+            str(root),
+            "--",
+            python,
+            "-I",
+            "/converter.py",
+            str(root / "checkpoint.pt"),
+            str(root / "model.onnx"),
+            task,
+        ]
+    )
+    return command
+
+
+def _wait_conversion(process: subprocess.Popen, root: Path) -> int:
+    deadline = time.monotonic() + CONVERSION_TIMEOUT_SECONDS
+    while process.poll() is None:
+        files = list(root.rglob("*"))
+        max_files = 10000
+        if (
+            len(files) > max_files
+            or sum(
+                path.lstat().st_size for path in files if not path.is_symlink() and path.is_file()
+            )
+            > MAX_ARTIFACT_BYTES * 3
+        ):
+            _stop_process_group(process)
+            raise RuntimeError("Checkpoint conversion exceeded its disk budget.")
+        if time.monotonic() >= deadline:
+            raise subprocess.TimeoutExpired(process.args, CONVERSION_TIMEOUT_SECONDS)
+        time.sleep(0.1)
+    return process.returncode
+
+
+def _read_inspection(root: Path, task: str) -> dict:
+    report_path = root / "inspection.json"
+    max_report_bytes = 64 * 1024
+    if (
+        report_path.is_symlink()
+        or not report_path.is_file()
+        or report_path.stat().st_size > max_report_bytes
+    ):
+        raise RuntimeError("Checkpoint inspection report is missing or oversized.")
+    report = json.loads(report_path.read_text())
+    if not isinstance(report, dict) or report.get("task") != task:
+        raise RuntimeError("Checkpoint inspection task does not match the model.")
+    return report
+
+
+def convert_yolo_checkpoint(
+    checkpoint: bytes, *, task_type: str, inspection: dict | None = None
+) -> bytes:
     task = _YOLO_TASKS.get(task_type)
     if task is None:
         raise ValueError(f"YOLO checkpoint conversion does not support task '{task_type}'.")
@@ -56,14 +143,7 @@ def convert_yolo_checkpoint(checkpoint: bytes, *, task_type: str) -> bytes:
         with tempfile.TemporaryFile() as stderr:
             try:
                 process = subprocess.Popen(  # noqa: S603 - configured interpreter, fixed converter script
-                    [
-                        python,
-                        "-I",
-                        str(_CONVERTER_SCRIPT),
-                        str(checkpoint_path),
-                        str(output_path),
-                        task,
-                    ],
+                    _sandbox_command(python, root, task),
                     cwd=temporary_dir,
                     env=environment,
                     stdout=subprocess.DEVNULL,
@@ -73,7 +153,7 @@ def convert_yolo_checkpoint(checkpoint: bytes, *, task_type: str) -> bytes:
             except OSError as exc:
                 raise RuntimeError("Could not start the isolated YOLO converter.") from exc
             try:
-                return_code = process.wait(timeout=CONVERSION_TIMEOUT_SECONDS)
+                return_code = _wait_conversion(process, root)
             except subprocess.TimeoutExpired as exc:
                 _stop_process_group(process)
                 raise RuntimeError("YOLO checkpoint conversion timed out.") from exc
@@ -83,6 +163,9 @@ def convert_yolo_checkpoint(checkpoint: bytes, *, task_type: str) -> bytes:
             )
         if output_path.stat().st_size <= 0 or output_path.stat().st_size > MAX_ARTIFACT_BYTES:
             raise RuntimeError("Converted ONNX artifact is empty or exceeds the maximum size.")
+        report = _read_inspection(root, task)
+        if inspection is not None:
+            inspection.update(report)
         return output_path.read_bytes()
 
 

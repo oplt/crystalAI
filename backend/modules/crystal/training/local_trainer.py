@@ -7,6 +7,8 @@ import math
 import os
 import platform
 import random
+import runpy
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -87,7 +89,7 @@ def _verify_path_within(path: Path, directory: Path, *, label: str) -> Path:
 
 def _train_and_export(
     data_yaml: Path, output_dir: Path, config: dict, yolo: Any
-) -> tuple[Path, Any, Any]:
+) -> tuple[Path, Any, Any, Any | None]:
     seed = int(config["seed"])
     random.seed(seed)
     os.environ["YOLO_OFFLINE"] = "true"
@@ -97,16 +99,32 @@ def _train_and_export(
     batch_size = int(config["batch_size"])
     image_size = int(config["image_size"])
     device = str(config.get("device", "cpu"))
-    base_model_path = _resolve_base_model_path(str(config.get("base_model", "yolo11n.pt")))
+    # Use the verified fine-tune checkpoint when provided, otherwise the base model.
+    checkpoint_tools = runpy.run_path(str(Path(__file__).with_name("checkpoint_io.py")))
+    source_checkpoint = checkpoint_tools["source_checkpoint"](config, Path(__file__).parent)
+    if source_checkpoint is not None:
+        base_model_path = source_checkpoint
+    else:
+        base_model_path = _resolve_base_model_path(str(config.get("base_model", "yolo11n.pt")))
     project = output_dir / "runs"
     project.mkdir(parents=True, exist_ok=True)
     model = yolo(str(base_model_path))
+
+    # Capture optimizer/epoch state before Ultralytics strips last.pt in final_eval.
+    def _sync_last_checkpoint(trainer: Any) -> None:
+        last_pt = _verify_path_within(Path(trainer.last), output_dir, label="Last checkpoint")
+        temporary = output_dir / "last.pt.tmp"
+        shutil.copyfile(last_pt, temporary)
+        temporary.replace(output_dir / "last.pt")
+
+    model.add_callback("on_model_save", _sync_last_checkpoint)
     model.train(
         data=str(data_yaml),
         epochs=epochs,
         batch=batch_size,
         imgsz=image_size,
         lr0=float(config["learning_rate"]),
+        freeze=config.get("freeze_layers") or 0,
         seed=seed,
         project=str(project),
         name="train",
@@ -119,6 +137,8 @@ def _train_and_export(
     if best is None:
         raise RuntimeError("Training did not produce a best checkpoint.")
     best = _verify_path_within(best, output_dir, label="Best checkpoint")
+
+    shutil.copyfile(best, output_dir / "source.pt")
     best_model = yolo(str(best))
     pytorch_metrics = best_model.val(
         data=str(data_yaml),
@@ -129,6 +149,18 @@ def _train_and_export(
         workers=1,
         device=device,
     )
+    source_metrics = None
+    if source_checkpoint is not None:
+        source_model = yolo(str(source_checkpoint), task="detect")
+        source_metrics = source_model.val(
+            data=str(data_yaml),
+            split="test",
+            imgsz=image_size,
+            batch=batch_size,
+            plots=False,
+            workers=1,
+            device=device,
+        )
     exported_path = Path(best_model.export(format="onnx", imgsz=image_size, simplify=True))
     exported_path = _verify_path_within(exported_path, output_dir, label="ONNX export")
     onnx_model = yolo(str(exported_path), task="detect")
@@ -141,14 +173,29 @@ def _train_and_export(
         workers=1,
         device="cpu",
     )
-    return exported_path, pytorch_metrics, onnx_metrics
+    if not _held_out_metrics(pytorch_metrics, onnx_metrics, source_metrics)["export_parity"][
+        "within_tolerance"
+    ]:
+        raise ValueError("Exported ONNX held-out metrics exceed the checkpoint parity tolerance.")
+    return exported_path, pytorch_metrics, onnx_metrics, source_metrics
 
 
-def _held_out_metrics(pytorch_metrics: Any, onnx_metrics: Any) -> dict[str, Any]:
+def _held_out_metrics(
+    pytorch_metrics: Any, onnx_metrics: Any, source_metrics: Any | None = None
+) -> dict[str, Any]:
     pytorch_measured = extract_held_out_metrics(pytorch_metrics)
     onnx_measured = extract_held_out_metrics(onnx_metrics)
+    parent_comparison = None
+    if source_metrics is not None:
+        parent_measured = extract_held_out_metrics(source_metrics)
+        parent_comparison = {
+            "source_checkpoint_test": parent_measured,
+            "absolute_deltas": {
+                key: abs(onnx_measured[key] - parent_measured[key]) for key in onnx_measured
+            },
+        }
     # Gate promotion on the exported ONNX artifact, while retaining checkpoint metrics.
-    return {
+    result = {
         "test": onnx_measured,
         "onnx_test": onnx_measured,
         "pytorch_test": pytorch_measured,
@@ -164,6 +211,9 @@ def _held_out_metrics(pytorch_metrics: Any, onnx_metrics: Any) -> dict[str, Any]
         },
         "measured_at": time.time(),
     }
+    if parent_comparison is not None:
+        result["parent_comparison"] = parent_comparison
+    return result
 
 
 def _dependency_versions(torch_module: Any, ultralytics_module: Any) -> dict[str, str]:
@@ -204,12 +254,12 @@ def main() -> int:
         torch.manual_seed(seed)
         if hasattr(torch, "set_num_threads"):
             torch.set_num_threads(max(1, int(os.environ.get("TORCH_NUM_THREADS", "1"))))
-        exported_path, pytorch_metrics, onnx_metrics = _train_and_export(
+        exported_path, pytorch_metrics, onnx_metrics, source_metrics = _train_and_export(
             data_yaml, output_dir, config, YOLO
         )
         payload = {
             "onnx_path": str(exported_path),
-            "metrics": _held_out_metrics(pytorch_metrics, onnx_metrics),
+            "metrics": _held_out_metrics(pytorch_metrics, onnx_metrics, source_metrics),
             "dependencies": _dependency_versions(torch, ultralytics),
             "seed": seed,
         }

@@ -43,7 +43,12 @@ it.each(["object_detection", "anomaly", "classification", "segmentation"])(
         };
         render(
             <QueryClientProvider client={new QueryClient()}>
-                <ModelVersionPanel model={model} onChanged={onChanged} />
+                <ModelVersionPanel
+                    model={model}
+                    onChanged={onChanged}
+                    uploadOpen={false}
+                    onUploadOpenChange={vi.fn()}
+                />
             </QueryClientProvider>,
         );
         fireEvent.click(screen.getByRole("button", { name: "Validate" }));
@@ -53,13 +58,117 @@ it.each(["object_detection", "anomaly", "classification", "segmentation"])(
 );
 
 it.each([
-    ["weights.pt", "pt"],
-    ["model.onnx", "onnx"],
-])("uploads %s with the matching model format", async (filename, format) => {
+    ["object_detection", "weights.pt", "pt"],
+    ["object_detection", "model.onnx", "onnx"],
+    ["anomaly", "anomaly.onnx", "onnx"],
+    ["segmentation", "mask.onnx", "onnx"],
+    ["classification", "classifier.onnx", "onnx"],
+    ["classification", "classifier.pt", "pt"],
+])("uploads %s artifact %s with the matching format", async (task, filename, format) => {
     const upload = vi.spyOn(crystalApi, "uploadModelVersion").mockResolvedValue({
         ...version,
         status: format === "pt" ? "converting" : "uploaded",
     });
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+    const model: CrystalModelDetail = {
+        id: "model",
+        name: "Model",
+        task_type: task,
+        description: null,
+        created_by_id: "user",
+        created_at: version.created_at,
+        updated_at: version.updated_at,
+        versions: [],
+    };
+    render(
+        <QueryClientProvider client={new QueryClient()}>
+            <ModelVersionPanel model={model} onChanged={onChanged} uploadOpen={false} onUploadOpenChange={vi.fn()} />
+        </QueryClientProvider>,
+    );
+
+    const fileLabel =
+        task === "object_detection" || task === "classification"
+            ? "ONNX or YOLO checkpoint (.pt)"
+            : "ONNX model (.onnx)";
+    fireEvent.change(screen.getByLabelText(fileLabel), {
+        target: { files: [new File(["checkpoint"], filename)] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Upload version" }));
+
+    await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+    const formData = upload.mock.calls[0][1];
+    expect(formData.get("format")).toBe(format);
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+});
+
+it.each(["anomaly", "segmentation"])("rejects YOLO checkpoints for %s models", (task) => {
+    const upload = vi.spyOn(crystalApi, "uploadModelVersion");
+    const model: CrystalModelDetail = {
+        id: "model",
+        name: "Model",
+        task_type: task,
+        description: null,
+        created_by_id: "user",
+        created_at: version.created_at,
+        updated_at: version.updated_at,
+        versions: [],
+    };
+    render(
+        <QueryClientProvider client={new QueryClient()}>
+            <ModelVersionPanel model={model} onChanged={vi.fn()} uploadOpen onUploadOpenChange={vi.fn()} />
+        </QueryClientProvider>,
+    );
+
+    fireEvent.change(screen.getByLabelText("ONNX model (.onnx)"), {
+        target: { files: [new File(["checkpoint"], "checkpoint.pt")] },
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("unsupported file type");
+    expect(screen.getByRole("button", { name: "Upload version" })).toBeDisabled();
+    expect(upload).not.toHaveBeenCalled();
+});
+
+it("shows the controlled upload form without repeating the model header", () => {
+    const model: CrystalModelDetail = {
+        id: "model",
+        name: "Model",
+        task_type: "object_detection",
+        description: "Detects defects",
+        created_by_id: "user",
+        created_at: version.created_at,
+        updated_at: version.updated_at,
+        versions: [version],
+    };
+    const onUploadOpenChange = vi.fn();
+    const { rerender } = render(
+        <QueryClientProvider client={new QueryClient()}>
+            <ModelVersionPanel
+                model={model}
+                onChanged={vi.fn()}
+                uploadOpen={false}
+                onUploadOpenChange={onUploadOpenChange}
+            />
+        </QueryClientProvider>,
+    );
+
+    expect(screen.queryByText("Model")).not.toBeInTheDocument();
+    expect(screen.queryByText("Detects defects")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete Model" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("ONNX or YOLO checkpoint (.pt)")).not.toBeInTheDocument();
+
+    rerender(
+        <QueryClientProvider client={new QueryClient()}>
+            <ModelVersionPanel model={model} onChanged={vi.fn()} uploadOpen onUploadOpenChange={onUploadOpenChange} />
+        </QueryClientProvider>,
+    );
+
+    expect(screen.getByLabelText("ONNX or YOLO checkpoint (.pt)")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onUploadOpenChange).toHaveBeenCalledWith(false);
+});
+
+it("deletes a version after confirmation and refreshes the model", async () => {
+    const remove = vi.spyOn(crystalApi, "deleteModelVersion").mockResolvedValue(undefined);
     const onChanged = vi.fn().mockResolvedValue(undefined);
     const model: CrystalModelDetail = {
         id: "model",
@@ -69,21 +178,18 @@ it.each([
         created_by_id: "user",
         created_at: version.created_at,
         updated_at: version.updated_at,
-        versions: [],
+        versions: [version],
     };
     render(
         <QueryClientProvider client={new QueryClient()}>
-            <ModelVersionPanel model={model} onChanged={onChanged} />
+            <ModelVersionPanel model={model} onChanged={onChanged} uploadOpen={false} onUploadOpenChange={vi.fn()} />
         </QueryClientProvider>,
     );
 
-    fireEvent.change(screen.getByLabelText("ONNX or YOLO checkpoint file"), {
-        target: { files: [new File(["checkpoint"], filename)] },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Upload version" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete version 1.0.0" }));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
 
-    await waitFor(() => expect(upload).toHaveBeenCalledOnce());
-    const formData = upload.mock.calls[0][1];
-    expect(formData.get("format")).toBe(format);
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("version"));
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
 });

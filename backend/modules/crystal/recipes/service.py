@@ -145,6 +145,32 @@ async def update_recipe(
     return entity
 
 
+async def delete_recipe(db: AsyncSession, *, user_id: str, recipe_id: str) -> None:
+    await authorize_crystal_operator(db, user_id, editor=True)
+    entity = await get_recipe(db, user_id=user_id, recipe_id=recipe_id)
+    # Check for active deployments that reference this recipe's versions
+    active_deployment = await db.scalar(
+        workspace_select(CrystalDeployment)
+        .join(CrystalRecipeVersion, CrystalDeployment.recipe_version_id == CrystalRecipeVersion.id)
+        .where(CrystalRecipeVersion.recipe_id == recipe_id)
+        .where(CrystalDeployment.status == DeploymentStatus.ACTIVE.value)
+        .limit(1)
+    )
+    if active_deployment is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot delete recipe with active deployments. Deactivate the deployment first.",
+        )
+    await AuditRepository(db).log(
+        "crystal.recipe.deleted",
+        user_id=user_id,
+        resource_type="crystal_recipe",
+        resource_id=recipe_id,
+    )
+    await db.delete(entity)
+    await db.commit()
+
+
 async def list_versions(
     db: AsyncSession, *, user_id: str, recipe_id: str
 ) -> list[CrystalRecipeVersion]:

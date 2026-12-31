@@ -12,6 +12,7 @@ from backend.modules.crystal.cameras.live_preview import (
     stream_camera_preview,
 )
 from backend.modules.crystal.cameras.models import CrystalCamera
+from backend.modules.crystal.cameras.runtime_controller import start_continuous_runtime
 from backend.modules.crystal.cameras.schemas import (
     CameraCreate,
     CameraHealthResponse,
@@ -23,6 +24,7 @@ from backend.modules.crystal.cameras.schemas import (
     RuntimeRecipeResponse,
     RuntimeRegisterRequest,
     RuntimeRegisterResponse,
+    RuntimeStartResponse,
 )
 from backend.modules.crystal.cameras.service import CameraService
 from backend.modules.crystal.dependencies import get_crystal_principal as get_current_principal
@@ -333,6 +335,32 @@ async def camera_preview_stream(
             "X-Content-Type-Options": "nosniff",
             "X-Crystal-Frame-Format": "uint32be-jpeg",
         },
+    )
+
+
+@router.post(
+    "/cameras/{camera_id}/runtime/start",
+    response_model=RuntimeStartResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def start_camera_runtime(
+    camera_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: Principal = Depends(get_current_principal),
+) -> RuntimeStartResponse:
+    """Start a continuous-inference runtime for this camera.
+
+    Spawns a detached ``crystal-runtime --continuous`` process that connects
+    back to the API, fetches the active recipe, downloads the approved model
+    artifact and publishes detection results via heartbeats.
+    """
+    camera, _token = await start_continuous_runtime(
+        db, user_id=current_user.id, camera_id=camera_id
+    )
+    return RuntimeStartResponse(
+        camera_id=camera.id,
+        status="started",
+        message="Continuous inference runtime started. Detections will appear shortly.",
     )
 
 
