@@ -56,9 +56,7 @@ def provision_kaggle_training_task(
 
     async def execute() -> None:
         async with SessionLocal() as db:
-            await service.provision_kaggle_job(
-                db, job_id=job_id, expected_attempt=attempt
-            )
+            await service.provision_kaggle_job(db, job_id=job_id, expected_attempt=attempt)
 
     del event_id
     run_async_in_sync_context(execute())
@@ -144,6 +142,7 @@ def dispatch_crystal_training_outbox_task(*, limit: int = 100) -> int:
 
     async def dispatch() -> int:
         async with SessionLocal() as db:
+
             def _publisher(**kwargs):
                 action = kwargs.pop("action", None)
                 if action == "kaggle_provision":

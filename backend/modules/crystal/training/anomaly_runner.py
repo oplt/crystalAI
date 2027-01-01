@@ -57,7 +57,8 @@ def evaluate_test(root: Path, output: Path, size: int) -> dict[str, float]:
         if image is None:
             raise ValueError("Test image could not be decoded.")
         tensor = preprocess_bgr(image, width=size, height=size)
-        score = float(session.run(["score"], {"image": tensor.numpy()})[0].item())
+        raw_score = session.run(["score"], {"image": tensor.numpy()})[0]
+        score = float(np.asarray(raw_score).item())
         if not np.isfinite(score) or not 0 <= score <= 1:
             raise ValueError("Exported model returned an invalid anomaly score.")
         predicted, actual = score >= threshold, annotations[0]["is_anomaly"]

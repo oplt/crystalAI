@@ -19,7 +19,7 @@ from backend.modules.crystal.datasets.importers.contracts import (
 _IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 _BOX_EPSILON = 1e-8
 _YOLO_LABEL_FIELDS = 5
-_SPLITS = {
+_SPLITS: dict[str, Literal["train", "validation", "test"]] = {
     "train": "train",
     "val": "validation",
     "valid": "validation",
@@ -178,7 +178,9 @@ def _coco_sources(root: Path) -> list[tuple[Path, Literal["train", "validation",
     return sources
 
 
-def _read_coco_sources(root: Path) -> tuple[dict[int, str], list[tuple[Path, str, dict]]]:
+def _read_coco_sources(
+    root: Path,
+) -> tuple[dict[int, str], list[tuple[Path, Literal["train", "validation", "test"], dict]]]:
     category_names: dict[int, str] = {}
     parsed = []
     for path, split in _coco_sources(root):

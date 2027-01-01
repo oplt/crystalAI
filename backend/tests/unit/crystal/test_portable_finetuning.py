@@ -150,9 +150,10 @@ def test_exported_autoencoder_finetunes_and_recalibrates_the_new_checkpoint(tmp_
     with zipfile.ZipFile(io.BytesIO(package)) as archive:
         archive.extractall(root)
     output = tmp_path / "output"
-    process = subprocess.run(
+    process = subprocess.run(  # noqa: S603
         [sys.executable, str(root / "train_anomaly.py"), "--output", str(output)],
         capture_output=True,
+        check=False,
         text=True,
         timeout=60,
         env={**os.environ, "OMP_NUM_THREADS": "1"},

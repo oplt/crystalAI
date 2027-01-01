@@ -93,6 +93,7 @@ def test_active_worker_is_never_stopped(monkeypatch) -> None:
 def test_reconcile_restores_worker_when_queue_is_queued(monkeypatch) -> None:
     supervisor = DevWorkerSupervisor()
     started: list[str] = []
+    monkeypatch.setattr(settings, "CELERY_TASK_ALWAYS_EAGER", False)
     monkeypatch.setattr(supervisor, "_queue_busy", lambda profile: profile == "crystal-inference")
     monkeypatch.setattr(supervisor, "start", lambda profile: started.append(profile) or True)
 

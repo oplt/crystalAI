@@ -375,7 +375,7 @@ async def queue_model_conversion(db: AsyncSession, version: CrystalModelVersion)
                 extra={"event": "model_conversion_worker_start_failed", "version_id": version.id},
             )
         await asyncio.to_thread(
-            convert_crystal_model_checkpoint_task.apply_async,
+            convert_crystal_model_checkpoint_task.apply_async,  # type: ignore[attr-defined]
             kwargs={"version_id": version.id},
             task_id=f"model-conversion-{version.id}",
         )

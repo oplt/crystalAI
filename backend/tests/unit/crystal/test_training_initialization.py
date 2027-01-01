@@ -90,7 +90,7 @@ def test_anomalib_families_do_not_silently_refit_when_finetuning_is_requested(fa
     model.task_type = "anomaly"
     version.checkpoint_format = "torch.state_dict"
     version.checkpoint_metadata_json["family"] = family
-    with pytest.raises(ValueError, match="reuse|rebuilding"):
+    with pytest.raises(ValueError, match=r"reuse|rebuilding"):
         checkpoint_initialization(version, model)
 
 

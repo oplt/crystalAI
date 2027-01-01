@@ -5,3 +5,5 @@
 bd1a26668511cd9d2386be1f2afb5450e1f2b43c:backend/tests/unit/memory/test_ranking.py:generic-api-key:186
 484bcf25d45f9f7f40e98975b512a5829a7d0a3d:frontend/src/features/messaging/installationForm.test.ts:generic-api-key:55
 frontend/storybook-static/assets/iframe-C8_wv2Z5.js:generic-api-key:1041
+# Local gitignored backend .env file contains developer credentials.
+backend/.env:generic-api-key:182

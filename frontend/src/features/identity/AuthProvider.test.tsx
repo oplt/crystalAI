@@ -8,7 +8,7 @@ import { queryKeys } from "../../lib/queryKeys";
 import { AuthProvider } from "./AuthProvider";
 import { useAuth } from "./authContext";
 
-vi.mock("@/features/identity/authApi", () => ({
+vi.mock("@/shared/auth/authApi", () => ({
     logout: vi.fn(),
     me: vi.fn(),
 }));

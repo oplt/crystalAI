@@ -1,0 +1,449 @@
+
+===== [backend] ruff-lint =====
+FAIL: ruff-lint (0s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/backend-ruff-lint.log
+note: This suggestion may be incorrect or produce invalid syntax. It requires manual review and cannot be applied automatically
+
+S603 `subprocess` call: check for execution of untrusted input
+   --> backend/tests/unit/crystal/test_portable_finetuning.py:153:15
+    |
+151 |         archive.extractall(root)
+152 |     output = tmp_path / "output"
+153 |     process = subprocess.run(
+    |               ^^^^^^^^^^^^^^
+154 |         [sys.executable, str(root / "train_anomaly.py"), "--output", str(output)],
+155 |         capture_output=True,
+    |
+
+RUF043 Pattern passed to `match=` contains metacharacters but is neither escaped nor raw
+  --> backend/tests/unit/crystal/test_training_initialization.py:93:42
+   |
+91 |     version.checkpoint_format = "torch.state_dict"
+92 |     version.checkpoint_metadata_json["family"] = family
+93 |     with pytest.raises(ValueError, match="reuse|rebuilding"):
+   |                                          ^^^^^^^^^^^^^^^^^^
+94 |         checkpoint_initialization(version, model)
+   |
+help: Use a raw string or `re.escape()` to make the intention explicit
+
+Found 3 errors.
+
+===== [backend] ruff-format =====
+FAIL: ruff-format (0s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/backend-ruff-format.log
+unformatted: File would be reformatted
+   --> backend/workers/tasks.py:59:48
+    |
+58  |         async with SessionLocal() as db:
+    -             await service.provision_kaggle_job(
+    -                 db, job_id=job_id, expected_attempt=attempt
+    -             )
+59  +             await service.provision_kaggle_job(db, job_id=job_id, expected_attempt=attempt)
+60  |
+--------------------------------------------------------------------------------
+144 |         async with SessionLocal() as db:
+145 +
+146 |             def _publisher(**kwargs):
+    |
+
+1 file would be reformatted, 387 files already formatted
+
+===== [backend] pyright =====
+FAIL: pyright (12s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/backend-pyright.log
+      "None" is not assignable to "str" (reportArgumentType)
+  /home/polat/Desktop/Projects/crystalai/backend/modules/crystal/training/providers.py:970:20 - error: Argument of type "str | None" cannot be assigned to parameter "object_key" of type "str" in function "upload_bytes_sync"
+    Type "str | None" is not assignable to type "str"
+      "None" is not assignable to "str" (reportArgumentType)
+  /home/polat/Desktop/Projects/crystalai/backend/modules/crystal/training/providers.py:1265:33 - error: Operator "+" not supported for types "str" and "str | None"
+    Operator "+" not supported for types "str" and "None" (reportOperatorIssue)
+/home/polat/Desktop/Projects/crystalai/backend/modules/crystal/training/service.py
+  /home/polat/Desktop/Projects/crystalai/backend/modules/crystal/training/service.py:122:29 - error: "get" is not a known attribute of "None" (reportOptionalMemberAccess)
+  /home/polat/Desktop/Projects/crystalai/backend/modules/crystal/training/service.py:138:49 - error: "get" is not a known attribute of "None" (reportOptionalMemberAccess)
+  /home/polat/Desktop/Projects/crystalai/backend/modules/crystal/training/service.py:156:49 - error: "get" is not a known attribute of "None" (reportOptionalMemberAccess)
+/home/polat/Desktop/Projects/crystalai/backend/modules/crystal/training/supervised_runner.py
+  /home/polat/Desktop/Projects/crystalai/backend/modules/crystal/training/supervised_runner.py:359:9 - error: Argument of type "Tensor" cannot be assigned to parameter "args" of type "tuple[Any, ...]" in function "export"
+    "Tensor" is not assignable to "tuple[Any, ...]" (reportArgumentType)
+  /home/polat/Desktop/Projects/crystalai/backend/modules/crystal/training/supervised_runner.py:370:5 - error: No overloads for "assert_allclose" match the provided arguments (reportCallIssue)
+  /home/polat/Desktop/Projects/crystalai/backend/modules/crystal/training/supervised_runner.py:370:32 - error: Argument of type "ndarray[_AnyShape, dtype[Any]] | SparseTensor | list[Unknown] | dict[Unknown, Unknown]" cannot be assigned to parameter "actual" of type "_NumericArrayLike" in function "assert_allclose"
+    Type "ndarray[_AnyShape, dtype[Any]] | SparseTensor | list[Unknown] | dict[Unknown, Unknown]" is not assignable to type "_NumericArrayLike"
+      Type "SparseTensor" is not assignable to type "_NumericArrayLike"
+        "SparseTensor" is incompatible with protocol "_SupportsArray[dtype[numpy.bool[builtins.bool] | number[Any, Any]]]"
+          "__array__" is not present
+        "SparseTensor" is incompatible with protocol "_NestedSequence[_SupportsArray[dtype[numpy.bool[builtins.bool] | number[Any, Any]]]]"
+          "__len__" is not present
+          "__getitem__" is not present
+          "__contains__" is not present
+    ... (reportArgumentType)
+18 errors, 0 warnings, 0 informations
+
+===== [backend] vulture =====
+PASS: vulture (2s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/backend-vulture.log
+
+===== [backend] dependency-consistency =====
+FAIL: dependency-consistency (0s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/backend-dependency-consistency.log
+Using Python 3.14.4 environment at: backend/.venv
+Checked 338 packages in 3ms
+Found 2 incompatibilities
+The package `crystalai` requires `httpcore2==2.16.2 ; sys_platform != 'emscripten'`, but `2.18.4` is installed
+The package `crystalai` requires `httpx2==2.16.2`, but `2.18.4` is installed
+
+===== [backend] lock-consistency =====
+PASS: lock-consistency (0s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/backend-lock-consistency.log
+
+===== [frontend] eslint =====
+FAIL: eslint (7s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/frontend-eslint.log
+
+/home/polat/Desktop/Projects/crystalai/frontend/src/features/crystal/pages/CrystalTrainingPage.test.tsx
+  318:1  warning  File has too many lines (318). Maximum allowed is 300  max-lines
+
+/home/polat/Desktop/Projects/crystalai/frontend/src/features/identity/AuthForms.tsx
+  353:1  warning  File has too many lines (399). Maximum allowed is 300  max-lines
+
+/home/polat/Desktop/Projects/crystalai/frontend/src/features/integrations/mcp/McpConfigurationDialog.tsx
+  310:1  warning  File has too many lines (411). Maximum allowed is 300  max-lines
+
+/home/polat/Desktop/Projects/crystalai/frontend/src/features/integrations/mcp/McpConnectionsPanel.tsx
+  311:1  warning  File has too many lines (356). Maximum allowed is 300  max-lines
+
+/home/polat/Desktop/Projects/crystalai/frontend/src/i18n/resources.ts
+  301:1  warning  File has too many lines (579). Maximum allowed is 300  max-lines
+
+/home/polat/Desktop/Projects/crystalai/frontend/src/lib/api.test.tsx
+  100:66  warning  Too many nested callbacks (4). Maximum allowed is 3    max-nested-callbacks
+  343:1   warning  File has too many lines (521). Maximum allowed is 300  max-lines
+
+/home/polat/Desktop/Projects/crystalai/frontend/src/lib/api.ts
+  345:1  warning  File has too many lines (344). Maximum allowed is 300  max-lines
+
+✖ 21 problems (7 errors, 14 warnings)
+
+
+===== [frontend] prettier =====
+FAIL: prettier (2s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/frontend-prettier.log
+
+> frontend@0.0.0 format:check
+> prettier --check "src/**/*.{ts,tsx,js,jsx,css,json}" "scripts/**/*.{js,mjs,ts}" "*.{js,ts}"
+
+Checking formatting...
+[[33mwarn[39m] src/api/crystalCameras.ts
+[[33mwarn[39m] src/app/dashboard/DashboardPage.tsx
+[[33mwarn[39m] src/features/crystal/components/CameraFrameInspection.tsx
+[[33mwarn[39m] src/features/crystal/components/ExternalTrainingImportForm.tsx
+[[33mwarn[39m] src/features/crystal/components/HistoryComponents.tsx
+[[33mwarn[39m] src/features/crystal/components/StationList.tsx
+[[33mwarn[39m] src/features/crystal/components/TrainingInitialization.tsx
+[[33mwarn[39m] src/features/crystal/configuration/RecipeVersions.test.ts
+[[33mwarn[39m] src/features/crystal/configuration/RecipeVersions.tsx
+[[33mwarn[39m] src/features/crystal/pages/CrystalRecipesPage.tsx
+[[33mwarn[39m] src/features/crystal/pages/CrystalStationsPage.tsx
+[[33mwarn[39m] Code style issues found in 11 files. Run Prettier with --write to fix.
+
+===== [frontend] typescript =====
+FAIL: typescript (7s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/frontend-typescript.log
+
+> frontend@0.0.0 typecheck
+> tsc -b
+
+src/features/crystal/pages/CrystalRecipesPage.tsx(6,1): error TS6133: 'z' is declared but its value is never read.
+src/features/crystal/pages/CrystalRecipesPage.tsx(10,29): error TS6133: 'CardHeader' is declared but its value is never read.
+src/features/crystal/pages/CrystalRecipesPage.tsx(10,41): error TS6133: 'CardTitle' is declared but its value is never read.
+src/features/crystal/pages/CrystalRecipesPage.tsx(28,13): error TS2322: Type '{}' is not assignable to type 'number'.
+src/features/crystal/pages/CrystalRecipesPage.tsx(203,42): error TS6133: 'models' is declared but its value is never read.
+
+===== [frontend] unused-code =====
+FAIL: unused-code (1s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/frontend-unused-code.log
+BreadcrumbTrail                    function  src/app/AppLayout.tsx:84:17                                       
+ADMIN_ROUTES                                 src/app/routes.ts:5:14                                            
+StatCardSkeletonGrid               function  src/components/Metrics.tsx:74:17                                  
+AlertDialogTrigger                           src/components/ui/alert-dialog.tsx:53:5                           
+CameraFormSection                  function  src/features/crystal/components/CameraManagementSections.tsx:34:17
+HistoryFilters                     function  src/features/crystal/components/HistoryComponents.tsx:31:17       
+summarizeInspections               function  src/features/crystal/components/inspectionMetrics.ts:19:17        
+StationFormSection                 function  src/features/crystal/components/StationForm.tsx:28:17             
+readyTrainingProviders             function  src/features/crystal/components/trainingUtils.ts:49:17            
+ALL_TRAINING_PROVIDERS                       src/features/crystal/components/trainingUtils.ts:58:14            
+selectedTask                       function  src/features/crystal/configuration/recipeVersionRules.ts:11:17    
+recipeRule                         function  src/features/crystal/configuration/recipeVersionRules.ts:22:17    
+modelFormDisabled                  function  src/features/crystal/configuration/recipeVersionRules.ts:43:17    
+useInspectionDetail                function  src/features/crystal/hooks/useCrystalInspections.ts:36:17         
+AuthContext                                  src/features/identity/authContext.ts:1:10                         
+formatCurrency                     function  src/lib/formatters.ts:7:17                                        
+formatDateOnly                     function  src/lib/formatters.ts:23:17                                       
+humanizeKey                        function  src/lib/formatters.ts:53:17                                       
+NOTIFICATIONS_REFETCH_INTERVAL_MS            src/lib/queryTiming.ts:27:14                                      
+parseEnumParam                     function  src/lib/searchParams.ts:5:17                                      
+parsePositiveIntParam              function  src/lib/searchParams.ts:16:17                                     
+Unused exported types (3)
+ChartDatum        type  src/components/ui/charts.tsx:24:13       
+AuthContextValue  type  src/features/identity/authContext.ts:1:37
+AuthStatus        type  src/features/identity/authContext.ts:1:60
+
+===== [frontend] unused-production-code =====
+FAIL: unused-production-code (1s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/frontend-unused-production-code.log
+useInspectionDetail                function  src/features/crystal/hooks/useCrystalInspections.ts:36:17         
+createRuleDraft                    function  src/features/crystal/types/validation.ts:52:17                    
+logout                                       src/features/identity/authApi.ts:4:10                             
+me                                           src/features/identity/authApi.ts:4:18                             
+AuthContext                                  src/features/identity/authContext.ts:1:10                         
+readOneTimeAuthToken               function  src/features/identity/useOneTimeAuthToken.ts:9:17                 
+sanitizeOneTimeAuthTokenUrl        function  src/features/identity/useOneTimeAuthToken.ts:13:17                
+readLanguage                       function  src/i18n/config.ts:23:17                                          
+formatCurrency                     function  src/i18n/formatters.ts:30:17                                      
+localizeValidationIssue            function  src/i18n/formatters.ts:41:17                                      
+formatCurrency                     function  src/lib/formatters.ts:7:17                                        
+formatDateOnly                     function  src/lib/formatters.ts:23:17                                       
+humanizeKey                        function  src/lib/formatters.ts:53:17                                       
+HELP_TERMS                                   src/lib/helpText.ts:39:14                                         
+NOTIFICATIONS_REFETCH_INTERVAL_MS            src/lib/queryTiming.ts:27:14                                      
+jobPollInterval                    function  src/lib/queryTiming.ts:31:17                                      
+parseEnumParam                     function  src/lib/searchParams.ts:5:17                                      
+parsePositiveIntParam              function  src/lib/searchParams.ts:16:17                                     
+Unused exported types (6)
+SectionTabDefinition  type  src/app/navigation/sections.ts:12:13     
+CanonicalRunStatus    type  src/components/runStatusModel.ts:6:13    
+ChartDatum            type  src/components/ui/charts.tsx:24:13       
+AuthUser              type  src/features/identity/authApi.ts:4:46    
+AuthContextValue      type  src/features/identity/authContext.ts:1:37
+AuthStatus            type  src/features/identity/authContext.ts:1:60
+
+===== [architecture] backend-import-boundaries =====
+PASS: backend-import-boundaries (0s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/architecture-backend-import-boundaries.log
+
+===== [architecture] frontend-boundary-tests =====
+PASS: frontend-boundary-tests (0s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/architecture-frontend-boundary-tests.log
+
+===== [architecture] frontend-dependency-rules =====
+PASS: frontend-dependency-rules (2s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/architecture-frontend-dependency-rules.log
+
+===== [architecture] frontend-api-contract =====
+PASS: frontend-api-contract (3s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/architecture-frontend-api-contract.log
+
+===== [architecture] dependency-cruiser =====
+PASS: dependency-cruiser (2s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/architecture-dependency-cruiser.log
+SKIP [architecture] backend-policy: No scripts/check_architecture.py; import-linter may cover this
+SKIP [architecture] openapi-contract: No dedicated OpenAPI contract checker; provide baseline and checker
+
+===== [security] npm-audit =====
+FAIL: npm-audit (3s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/security-npm-audit.log
+
+minimatch  11.0.0 - 11.0.24
+Severity: moderate
+minimatch: Superlinear Compile-Time CPU DoS in mergeRows via Repeated #mergeKeys Recomputation - https://github.com/advisories/GHSA-p9q2-3w37-w9wr
+minimatch: DFA cache eviction bypass causes excessive memory retention in minimatch with fixed patterns - https://github.com/advisories/GHSA-69rp-mmxg-f33g
+minimatch cache weight ignores optimizationLevel:2 row expansion, retaining about 50 MB per 144-byte pattern and exhausting the Node.js heap - https://github.com/advisories/GHSA-x3pc-7mcg-p4r2
+fix available via `npm audit fix`
+node_modules/minimatch
+
+ws  8.0.0 - 8.23.3
+Severity: high
+ws: Memory exhaustion DoS via retained backing buffers - https://github.com/advisories/GHSA-rx28-c24h-x234
+ws: DoS via uncaught TypeError when parsing WebSocket frames - https://github.com/advisories/GHSA-w7p6-25gg-jppr
+ws: DoS via unaborted decompression after payload limit exceeded - https://github.com/advisories/GHSA-8862-65x6-997w
+ws: DoS via event loop blocking when parsing WebSocket frames - https://github.com/advisories/GHSA-25qv-j4h4-x525
+fix available via `npm audit fix`
+node_modules/ws
+
+11 vulnerabilities (10 moderate, 1 high)
+
+To address issues that do not require attention, run:
+  npm audit fix
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+===== [security] pip-audit =====
+FAIL: pip-audit (19s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/security-pip-audit.log
+chromadb   1.5.9   PYSEC-2026-311
+chromadb   1.5.9   PYSEC-2026-311
+chromadb   1.5.9   PYSEC-2026-3814
+chromadb   1.5.9   PYSEC-2026-3815
+chromadb   1.5.9   PYSEC-2026-3813
+orjson     3.13.0  PYSEC-2026-4404
+orjson     3.13.0  PYSEC-2026-4405
+orjson     3.13.0  PYSEC-2026-4403
+orjson     3.13.0  PYSEC-2026-4406
+orjson     3.13.0  PYSEC-2026-4406
+orjson     3.13.0  PYSEC-2026-4403
+orjson     3.13.0  PYSEC-2026-4404
+orjson     3.13.0  PYSEC-2026-4405
+pillow     13.0.0  CVE-2026-137940
+setuptools 78.1.0  PYSEC-2025-49       78.1.1
+setuptools 78.1.0  PYSEC-2025-49       78.1.1
+setuptools 78.1.0  PYSEC-2026-3447     83.0.0
+setuptools 78.1.0  PYSEC-2026-3447     83.0.0
+setuptools 78.1.0  GHSA-xmj3-9gf7-h52w 84.1.0
+
+Name        Skip Reason
+----------- -------------------------------------------------------------------------------
+crystalai   Dependency not found on PyPI and could not be audited: crystalai (0.1.0)
+torch       Dependency not found on PyPI and could not be audited: torch (2.16.0+cpu)
+torchvision Dependency not found on PyPI and could not be audited: torchvision (0.29.2+cpu)
+SKIP [security] bandit: bandit not installed
+
+===== [security] gitleaks =====
+FAIL: gitleaks (1s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/security-gitleaks.log
+
+    ○
+    │╲
+    │ ○
+    ○ ░
+    ░    gitleaks
+
+[90m1:49AM[0m [32mINF[0m [1mscanned ~46611115 bytes (46.61 MB) in 871ms[0m
+[90m1:49AM[0m [33mWRN[0m [1mleaks found: 1[0m
+
+===== [security] compose-config =====
+PASS: compose-config (0s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/security-compose-config.log
+
+===== [security] trivy-filesystem =====
+PASS: trivy-filesystem (28s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/security-trivy-filesystem.log
+
+===== [integration] disposable-services =====
+PASS: disposable-services (3s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/integration-disposable-services.log
+
+===== [integration] alembic-upgrade =====
+PASS: alembic-upgrade (1s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/integration-alembic-upgrade.log
+
+===== [integration] alembic-schema-drift =====
+FAIL: alembic-schema-drift (1s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/integration-alembic-schema-drift.log
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.schemas
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.tables
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.types
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.constraints
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.defaults
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.comments
+INFO  [alembic.autogenerate.compare.server_defaults] User defined function <function compare_server_default at 0x777a4d755640> detected server default on column 'crystal_industrial_integrations.capability_json'
+INFO  [alembic.autogenerate.compare.server_defaults] Dialect impl <alembic.ddl.postgresql.PostgresqlImpl object at 0x777a4d78b380> detected server default on column 'crystal_model_versions.is_inference_only'
+ERROR [alembic.util.messaging] New upgrade operations detected: [[('modify_default', None, 'crystal_industrial_integrations', 'capability_json', {'existing_nullable': False, 'existing_type': JSON(astext_type=Text()), 'existing_comment': None}, DefaultClause(<sqlalchemy.sql.elements.TextClause object at 0x777a4d1e5160>, for_update=False), None)], [('modify_default', None, 'crystal_model_versions', 'is_inference_only', {'existing_nullable': False, 'existing_type': BOOLEAN(), 'existing_comment': None}, DefaultClause(<sqlalchemy.sql.elements.TextClause object at 0x777a4d350360>, for_update=False), None)]]
+  FAILED: New upgrade operations detected: [[('modify_default', None, 'crystal_industrial_integrations', 'capability_json', {'existing_nullable': False, 'existing_type': JSON(astext_type=Text()), 'existing_comment': None},
+  DefaultClause(<sqlalchemy.sql.elements.TextClause object at 0x777a4d1e5160>, for_update=False), None)], [('modify_default', None, 'crystal_model_versions', 'is_inference_only', {'existing_nullable': False, 'existing_type':
+  BOOLEAN(), 'existing_comment': None}, DefaultClause(<sqlalchemy.sql.elements.TextClause object at 0x777a4d350360>, for_update=False), None)]]
+
+===== [backend] pytest =====
+FAIL: pytest (47s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/backend-pytest.log
+tests/unit/crystal/test_portable_finetuning.py::test_exported_supervised_package_finetunes_and_evaluates_onnx[True]
+  /home/polat/Desktop/Projects/crystalai/backend/.venv/lib/python3.14/site-packages/torch/onnx/_internal/torchscript_exporter/utils.py:218: DeprecationWarning: The feature will be removed. Please remove usage of this function
+    setup_onnx_logging(verbose) as log_ctx,
+
+tests/unit/crystal/test_portable_finetuning.py::test_exported_supervised_package_finetunes_and_evaluates_onnx[True]
+  /tmp/pytest-of-polat/pytest-0/test_exported_supervised_packa1/package/train_supervised.py:357: DeprecationWarning: You are using the legacy TorchScript-based ONNX export. Starting in PyTorch 2.9, the new torch.export-based ONNX exporter has become the default. Learn more about the new export logic: https://docs.pytorch.org/docs/stable/onnx_export.html. For exporting control flow: https://pytorch.org/tutorials/beginner/onnx/export_control_flow_model_to_onnx_tutorial.html
+    torch.onnx.export(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/backend-junit.xml -
+
+------------------------------------------------ benchmark: 1 tests ------------------------------------------------
+Name (time in us)         Min      Max     Mean  StdDev   Median     IQR  Outliers  OPS (Kops/s)  Rounds  Iterations
+--------------------------------------------------------------------------------------------------------------------
+test_cursor_codec     19.3880  73.4970  23.7557  5.5622  21.9780  2.5225   318;406       42.0952    3551           1
+--------------------------------------------------------------------------------------------------------------------
+
+Legend:
+  Outliers: 1 Standard Deviation from Mean; 1.5 IQR (InterQuartile Range) from 1st Quartile and 3rd Quartile.
+  OPS: Operations Per Second, computed as 1 / Mean
+=========================== short test summary info ============================
+FAILED backend/tests/integration/crystal/test_training_recovery.py::test_fenced_finalize_rolls_back_registry_writes[head]
+FAILED backend/tests/unit/crystal/test_anomaly_calibration.py::test_runtime_contract_is_generated_from_canonical_schema
+FAILED backend/tests/unit/workers/test_dev_worker_supervisor.py::test_reconcile_restores_worker_when_queue_is_queued
+============ 3 failed, 845 passed, 65 skipped, 6 warnings in 43.89s ============
+
+===== [frontend] component-tests =====
+FAIL: component-tests (11s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/frontend-component-tests.log
+        [0mbecome-user[0m
+      [36m</button>[31m
+    [36m</div>[31m
+  [36m</body>[31m
+[36m</html>[31m[39m
+[36m [2m❯[22m src/features/identity/AuthProvider.test.tsx:[2m165:71[22m[39m
+    [90m163|[39m         )[33m;[39m
+    [90m164|[39m
+    [90m165|[39m         await waitFor(() => expect(screen.getByTestId("switch-user")).…
+    [90m   |[39m                                                                       [31m^[39m
+    [90m166|[39m         expect(screen.getByTestId("switch-admin")).toHaveTextContent("…
+    [90m167|[39m
+[90m [2m❯[22m runWithExpensiveErrorDiagnosticsDisabled node_modules/@testing-library/dom/dist/config.js:[2m47:12[22m[39m
+[90m [2m❯[22m checkCallback node_modules/@testing-library/dom/dist/wait-for.js:[2m124:77[22m[39m
+[90m [2m❯[22m checkRealTimersCallback node_modules/@testing-library/dom/dist/wait-for.js:[2m118:16[22m[39m
+[90m [2m❯[22m Timeout.task [as _onTimeout] node_modules/jsdom/lib/jsdom/browser/Window.js:[2m552:19[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m84 passed[39m[22m[90m (85)[39m
+[2m      Tests [22m [1m[31m5 failed[39m[22m[2m | [22m[1m[32m346 passed[39m[22m[90m (351)[39m
+[2m   Start at [22m 01:50:46
+[2m   Duration [22m 10.57s[2m (tests 52%, import 21%, worker 14%, environment 7%, setup 6%)[22m
+
+
+===== [frontend] production-build =====
+PASS: production-build (2s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/frontend-production-build.log
+
+===== [architecture] pwa =====
+PASS: pwa (1s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/architecture-pwa.log
+
+===== [architecture] frontend-performance =====
+FAIL: frontend-performance (0s) -> /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/architecture-frontend-performance.log
+
+{
+  "files": 86,
+  "totalGzip": 974140,
+  "javascriptGzip": 533159,
+  "cssGzip": 15584,
+  "assetCount": 72,
+  "budgets": {
+    "totalGzip": 1200000,
+    "javascriptGzip": 400000,
+    "cssGzip": 35000,
+    "assetCount": 60
+  }
+}
+file:///home/polat/Desktop/Projects/crystalai/frontend/scripts/check-bundle-size.mjs:53
+if (failures.length) throw new Error(`Bundle budget failed: ${failures.join("; ")}`);
+                           ^
+
+Error: Bundle budget failed: JavaScript gzip 533159 exceeds 400000; asset count 72 exceeds 60
+    at file:///home/polat/Desktop/Projects/crystalai/frontend/scripts/check-bundle-size.mjs:53:28
+    at ModuleJob.run (node:internal/modules/esm/module_job:561:25)
+    at async node:internal/modules/esm/loader:647:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v24.22.3
+SKIP [frontend] playwright: Set RUN_E2E=1 and provide test application URLs
+
+===== FINAL SUMMARY =====
+PASS=13 FAIL=16 SKIP=4
+Results: /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096
+category      name                       status  seconds  log
+backend       ruff-lint                  FAIL    0        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/backend-ruff-lint.log
+backend       ruff-format                FAIL    0        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/backend-ruff-format.log
+backend       pyright                    FAIL    12       /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/backend-pyright.log
+backend       vulture                    PASS    2        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/backend-vulture.log
+backend       dependency-consistency     FAIL    0        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/backend-dependency-consistency.log
+backend       lock-consistency           PASS    0        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/backend-lock-consistency.log
+frontend      eslint                     FAIL    7        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/frontend-eslint.log
+frontend      prettier                   FAIL    2        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/frontend-prettier.log
+frontend      typescript                 FAIL    7        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/frontend-typescript.log
+frontend      unused-code                FAIL    1        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/frontend-unused-code.log
+frontend      unused-production-code     FAIL    1        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/frontend-unused-production-code.log
+architecture  backend-import-boundaries  PASS    0        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/architecture-backend-import-boundaries.log
+architecture  frontend-boundary-tests    PASS    0        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/architecture-frontend-boundary-tests.log
+architecture  frontend-dependency-rules  PASS    2        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/architecture-frontend-dependency-rules.log
+architecture  frontend-api-contract      PASS    3        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/architecture-frontend-api-contract.log
+architecture  dependency-cruiser         PASS    2        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/architecture-dependency-cruiser.log
+architecture  backend-policy             SKIP    0        No scripts/check_architecture.py; import-linter may cover this
+architecture  openapi-contract           SKIP    0        No dedicated OpenAPI contract checker; provide baseline and checker
+security      npm-audit                  FAIL    3        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/security-npm-audit.log
+security      pip-audit                  FAIL    19       /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/security-pip-audit.log
+security      bandit                     SKIP    0        bandit not installed
+security      gitleaks                   FAIL    1        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/security-gitleaks.log
+security      compose-config             PASS    0        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/security-compose-config.log
+security      trivy-filesystem           PASS    28       /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/security-trivy-filesystem.log
+integration   disposable-services        PASS    3        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/integration-disposable-services.log
+integration   alembic-upgrade            PASS    1        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/integration-alembic-upgrade.log
+integration   alembic-schema-drift       FAIL    1        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/integration-alembic-schema-drift.log
+backend       pytest                     FAIL    47       /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/backend-pytest.log
+frontend      component-tests            FAIL    11       /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/frontend-component-tests.log
+frontend      production-build           PASS    2        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/frontend-production-build.log
+architecture  pwa                        PASS    1        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/architecture-pwa.log
+architecture  frontend-performance       FAIL    0        /home/polat/Desktop/Projects/crystalai/.audit-artifacts/20270101-014823-168096/logs/architecture-frontend-performance.log
+frontend      playwright                 SKIP    0        Set RUN_E2E=1 and provide test application URLs

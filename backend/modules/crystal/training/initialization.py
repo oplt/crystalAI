@@ -38,7 +38,11 @@ def _family_base(metadata: dict, model: CrystalModel, checkpoint_format: str | N
         "segmentation": "crystal_binary_segmenter",
         "anomaly": "crystal_conv_autoencoder",
     }
-    if checkpoint_format == "torch.state_dict" and supported.get(model.task_type) == family:
+    if (
+        checkpoint_format == "torch.state_dict"
+        and isinstance(family, str)
+        and supported.get(model.task_type) == family
+    ):
         return family
     raise ValueError("Checkpoint family, task or format does not support fine-tuning.")
 

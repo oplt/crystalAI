@@ -24,6 +24,7 @@ import yaml
 
 from backend.core.config import settings
 from backend.core.storage import ObjectStorage
+from backend.modules.crystal.datasets.models import CrystalDatasetVersion
 from backend.modules.crystal.training.anomaly_package import training_source_dir
 from backend.modules.crystal.training.checkpoint_io import (
     sandbox_command,
@@ -599,7 +600,7 @@ class LocalTrainingProvider:
         self,
         *,
         job_id: str,
-        dataset_version: object,
+        dataset_version: CrystalDatasetVersion,
         config: dict,
         cancel_check: Callable[[], bool] | None = None,
         timeout_seconds: int = 1800,
@@ -740,7 +741,12 @@ class ExternalTrainingProvider:
     name = "external"
 
     def execute(  # noqa: PLR0915 - provider packages task-specific immutable datasets
-        self, *, job_id: str, dataset_version: object, config: dict, max_items: int = 10000
+        self,
+        *,
+        job_id: str,
+        dataset_version: CrystalDatasetVersion,
+        config: dict,
+        max_items: int = 10000,
     ) -> TrainingProviderResult:
         config = ValidatedTrainingConfig.model_validate(config).model_dump(mode="json")
         manifest = getattr(dataset_version, "manifest_json", {})
@@ -949,6 +955,8 @@ def _remote_package(job_id, dataset_version, config, max_items):
         job_id=job_id, dataset_version=dataset_version, config=config, max_items=max_items
     )
     storage = ObjectStorage()
+    if result.export_storage_key is None or result.export_checksum is None:
+        raise RuntimeError("Remote training package is missing storage metadata.")
     content = storage.download_bytes_sync(result.export_storage_key)
     if hashlib.sha256(content).hexdigest() != result.export_checksum:
         raise RuntimeError("Remote package checksum mismatch.")
@@ -1262,6 +1270,8 @@ class KaggleTrainingProvider:
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", username):
             raise RuntimeError("Configure CRYSTAL_KAGGLE_USERNAME.")
         result, content = _remote_package(job_id, dataset_version, config, max_items)
+        if result.export_checksum is None:
+            raise RuntimeError("Remote training package is missing its checksum.")
         digest = hashlib.sha256((str(job_id) + result.export_checksum).encode()).hexdigest()
         slug = f"crystal-{digest[:24]}"
         remote_id = f"{username}/{slug}"

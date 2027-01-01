@@ -3,11 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Plus, Save, Trash2, FileUp, Workflow, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { z } from "zod";
 import { crystalApi, type CrystalRecipe, type CrystalRecipeVersion } from "@/api/crystal";
 import { PageShell, Stack } from "@/components/PageLayout";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { QueryBoundary } from "@/components/ui/QueryBoundary";
 import { queryKeys } from "@/lib/queryKeys";
@@ -24,7 +23,7 @@ type RecipeRow = {
 function extractMaxDefects(version: CrystalRecipeVersion | null): number | null {
     const rules = version?.rules_json ?? [];
     for (const rule of rules) {
-        if (rule.rule_type === "max_defects" && rule.max_count !== null && rule.max_count !== undefined) {
+        if (rule.rule_type === "max_defects" && typeof rule.max_count === "number") {
             return rule.max_count;
         }
     }
@@ -37,7 +36,10 @@ function useRecipeRows() {
         queryFn: ({ signal }) => crystalApi.listRecipes(signal),
     });
     const recipes = recipesQuery.data ?? [];
-    const recipeIds = recipes.map((r) => r.id).sort().join(",");
+    const recipeIds = recipes
+        .map((r) => r.id)
+        .sort()
+        .join(",");
     const versionsQueries = useQuery({
         queryKey: [...queryKeys.crystal.recipes, "all-versions", recipeIds],
         queryFn: async ({ signal }) => {
@@ -48,9 +50,7 @@ function useRecipeRows() {
                     try {
                         const versions = await crystalApi.listRecipeVersions(recipe.id, signal);
                         const published = versions.filter((v) => v.status === "published");
-                        const latest = published.sort((a, b) =>
-                            b.created_at.localeCompare(a.created_at),
-                        )[0] ?? null;
+                        const latest = published.sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
                         return { recipeId: recipe.id, version: latest };
                     } catch {
                         return { recipeId: recipe.id, version: null };
@@ -62,7 +62,6 @@ function useRecipeRows() {
         enabled: recipes.length > 0,
     });
     const models = useCrystalModels();
-
     const versionMap = new Map(versionsQueries.data?.map((v) => [v.recipeId, v.version]) ?? []);
     const modelMap = new Map(models.approvedVersions.map(({ model, version }) => [version.id, model.name]));
 
@@ -77,7 +76,7 @@ function useRecipeRows() {
         };
     });
 
-    return { recipesQuery, versionsQuery: versionsQueries, models, rows };
+    return { recipesQuery, versionsQuery: versionsQueries, rows };
 }
 
 function NewRecipeRow({ onSave, onCancel }: { onSave: () => void; onCancel: () => void }) {
@@ -200,7 +199,7 @@ function RecipeRowActions({ row }: { row: RecipeRow }) {
 
 export default function CrystalRecipesPage() {
     const [adding, setAdding] = useState(false);
-    const { recipesQuery, versionsQuery, models, rows } = useRecipeRows();
+    const { recipesQuery, versionsQuery, rows } = useRecipeRows();
     const presentation = crystalErrorPresentation(
         recipesQuery.error ?? versionsQuery.error,
         "Recipes didn't load",
@@ -220,12 +219,7 @@ export default function CrystalRecipesPage() {
                             Create an immutable version, publish it, then activate it on a station.
                         </p>
                     </div>
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setAdding(true)}
-                        disabled={adding}
-                    >
+                    <Button size="sm" variant="outline" onClick={() => setAdding(true)} disabled={adding}>
                         <Plus aria-hidden="true" className="size-4" />
                         New recipe
                     </Button>

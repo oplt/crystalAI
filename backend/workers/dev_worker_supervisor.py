@@ -251,7 +251,7 @@ class DevWorkerSupervisor:
         return True
 
     def reconcile(self) -> None:
-        if os.environ.get("CELERY_TASK_ALWAYS_EAGER", "false").lower() in {"1", "true", "yes"}:
+        if settings.CELERY_TASK_ALWAYS_EAGER:
             return
         for profile in PROFILE_QUEUES:
             if profile in self.running and not self._unit_active(profile):

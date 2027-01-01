@@ -117,9 +117,9 @@ logger = logging.getLogger(__name__)
 def training_inference_metadata(
     job: Any, metadata: dict | None, *, manifest: dict | None = None
 ) -> dict:
-    manifest = manifest if manifest is not None else job.dataset_snapshot_json
+    snapshot = dict(manifest if manifest is not None else (job.dataset_snapshot_json or {}))
     size = job.config_json.get("image_size", 640)
-    dataset_task = manifest.get("task_type", "detection")
+    dataset_task = snapshot.get("task_type", "detection")
     if dataset_task in {"classification", "semantic_segmentation"}:
         expected_task = _inference_task(dataset_task)
         try:
@@ -135,7 +135,7 @@ def training_inference_metadata(
             if expected_task == "classification":
                 if signature.get("class_names") != [
                     item["name"]
-                    for item in sorted(manifest.get("classes", []), key=lambda item: item["id"])
+                    for item in sorted(snapshot.get("classes", []), key=lambda item: item["id"])
                 ]:
                     raise ValueError("Classification class names do not match the dataset.")
             elif signature.get("output_shape") != [1, 1, size, size]:
@@ -153,7 +153,7 @@ def training_inference_metadata(
                 "input_height": size,
                 "class_names": [
                     item["name"]
-                    for item in sorted(manifest.get("classes", []), key=lambda item: item["id"])
+                    for item in sorted(snapshot.get("classes", []), key=lambda item: item["id"])
                 ],
                 "output_format": "nms_free"
                 if job.config_json.get("base_model", "").startswith("yolo26")
@@ -1149,11 +1149,12 @@ async def _remove_unregistered_training_artifacts(claimed, result) -> None:
 
 def _measured_training_metrics(claimed, dataset_version, result) -> dict:
     test_metrics = result.metrics.get("test", {})
+    manifest = getattr(dataset_version, "manifest_json", None) or {}
     evaluation_schema = {
         "anomaly": AnomalyEvaluation,
         "classification": ClassificationEvaluation,
         "semantic_segmentation": SegmentationEvaluation,
-    }.get(dataset_version.manifest_json.get("task_type"), HeldOutEvaluation)
+    }.get(manifest.get("task_type"), HeldOutEvaluation)
     try:
         test_metrics = evaluation_schema.model_validate(test_metrics).model_dump()
     except ValueError as exc:

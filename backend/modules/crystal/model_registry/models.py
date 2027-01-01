@@ -92,7 +92,9 @@ class CrystalModelVersion(WorkspaceScoped, Base):
         JSON, nullable=False, default=dict, server_default=text("'{}'")
     )
     # True for historical ONNX-only versions with no retained checkpoint.
-    is_inference_only: Mapped[bool] = mapped_column(nullable=False, default=True)
+    is_inference_only: Mapped[bool] = mapped_column(
+        nullable=False, default=True, server_default=text("false")
+    )
     metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     provenance_json: Mapped[dict] = mapped_column(
         JSON, nullable=False, default=dict, server_default=text("'{}'")

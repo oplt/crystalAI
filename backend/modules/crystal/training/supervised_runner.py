@@ -356,7 +356,7 @@ def _export_and_evaluate(model, test, context):
     )
     torch.onnx.export(
         export_model,
-        example,
+        (example,),
         str(onnx_path),
         opset_version=17,
         dynamo=False,
@@ -366,7 +366,7 @@ def _export_and_evaluate(model, test, context):
     onnx.checker.check_model(onnx.load(str(onnx_path)))
     session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
     expected = export_model(example).detach().numpy()
-    actual = session.run([output_name], {"image": example.numpy()})[0]
+    actual = np.asarray(session.run([output_name], {"image": example.numpy()})[0])
     np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=1e-5)
     pytorch_metrics = _evaluate(model, test, task, int(config["batch_size"]))
     metrics = _evaluate_export(session, test, task)
