@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { logout, me, type AuthUser } from "@/features/identity/authApi";
+import { logout, me, type AuthUser } from "@/shared/auth/authApi";
 import { ApiError } from "@/lib/api";
 import { queryKeys } from "../../lib/queryKeys";
 import { AuthProvider } from "./AuthProvider";

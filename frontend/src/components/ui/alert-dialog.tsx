@@ -4,9 +4,6 @@ import { cn } from "@/lib/utils";
 function AlertDialog(props: AlertDialogPrimitive.Root.Props) {
     return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
 }
-function AlertDialogTrigger(props: AlertDialogPrimitive.Trigger.Props) {
-    return <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />;
-}
 function AlertDialogClose(props: AlertDialogPrimitive.Close.Props) {
     return <AlertDialogPrimitive.Close data-slot="alert-dialog-close" {...props} />;
 }
@@ -44,11 +41,4 @@ function AlertDialogDescription({ className, ...props }: AlertDialogPrimitive.De
         />
     );
 }
-export {
-    AlertDialog,
-    AlertDialogClose,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogTitle,
-    AlertDialogTrigger,
-};
+export { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle };

@@ -1,17 +1,4 @@
-import {
-    formatDate as formatLocalizedDate,
-    formatDateTime as formatLocalizedDateTime,
-    formatNumber,
-} from "../i18n/formatters";
-
-export function formatCurrency(priceCents: number, currency = "USD") {
-    return formatNumber(priceCents / 100, {
-        style: "currency",
-        currency,
-        maximumFractionDigits: 0,
-    });
-}
-
+import { formatDate as formatLocalizedDate, formatDateTime as formatLocalizedDateTime } from "../i18n/formatters";
 export function formatDate(value: string) {
     return formatLocalizedDate(value, {
         month: "short",
@@ -19,15 +6,6 @@ export function formatDate(value: string) {
         year: "numeric",
     });
 }
-
-export function formatDateOnly(value: string) {
-    return formatLocalizedDate(`${value}T12:00:00`, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-    });
-}
-
 export function formatDateTime(value: string) {
     return formatLocalizedDateTime(value, {
         month: "short",
@@ -48,12 +26,4 @@ export function getInitials(name?: string | null, fallback?: string | null) {
         .slice(0, 2)
         .map((part) => part[0]?.toUpperCase() ?? "")
         .join("");
-}
-
-export function humanizeKey(value: string) {
-    return value
-        .replace(/[_-]+/g, " ")
-        .replace(/\s+/g, " ")
-        .trim()
-        .replace(/\b\w/g, (match) => match.toUpperCase());
 }

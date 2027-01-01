@@ -17,10 +17,11 @@ function readCssToken(name: string) {
 }
 
 function manualChunk(id: string) {
-    const normalizedId = id.replaceAll("\\\\", "/");
-    if (!normalizedId.includes("/node_modules/")) return undefined;
-    if (normalizedId.includes("/@fullcalendar/") || normalizedId.includes("/@full-ui/headless-calendar/"))
-        return "calendar-runtime";
+    const normalizedId = id.replaceAll("\\", "/");
+    if (!normalizedId.includes("/node_modules/")) {
+        if (normalizedId.includes("/src/components/ui/")) return "ui-components";
+        return undefined;
+    }
     if (
         /\/node_modules\/(?:react|react-dom)\//.test(normalizedId) ||
         /\/node_modules\/@base-ui\/(?:react|utils)\//.test(normalizedId)
@@ -50,13 +51,6 @@ export default defineConfig({
             "@base-ui/react/alert-dialog",
             "@base-ui/react/checkbox",
             "@base-ui/react/progress",
-            "@fullcalendar/react",
-            "@fullcalendar/react/daygrid",
-            "@fullcalendar/react/interaction",
-            "@fullcalendar/react/locales/fr",
-            "@fullcalendar/react/locales/nl",
-            "@fullcalendar/react/multimonth",
-            "@fullcalendar/react/timegrid",
             "@tanstack/react-table",
         ],
     },

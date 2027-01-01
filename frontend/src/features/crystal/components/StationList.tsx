@@ -29,14 +29,7 @@ type StationListSectionProps = {
     onDelete: (station: CrystalStation) => void;
 };
 
-export function StationListSection({
-    stations,
-    loading,
-    error,
-    onRetry,
-    onEdit,
-    onDelete,
-}: StationListSectionProps) {
+export function StationListSection({ stations, loading, error, onRetry, onEdit, onDelete }: StationListSectionProps) {
     const presentation = crystalErrorPresentation(
         error,
         "Stations unavailable",
@@ -143,13 +136,7 @@ type DeleteStationDialogProps = {
     onConfirm: () => void;
 };
 
-export function DeleteStationDialog({
-    candidate,
-    pending,
-    error,
-    onOpenChange,
-    onConfirm,
-}: DeleteStationDialogProps) {
+export function DeleteStationDialog({ candidate, pending, error, onOpenChange, onConfirm }: DeleteStationDialogProps) {
     return (
         <AlertDialog open={Boolean(candidate)} onOpenChange={onOpenChange}>
             <AlertDialogContent>

@@ -81,7 +81,7 @@ function breadcrumbLabel(segment: string): string {
     return BREADCRUMB_LABELS[segment] ?? segment.replaceAll("-", " ");
 }
 
-export function BreadcrumbTrail({
+function BreadcrumbTrail({
     crumbs,
     workspaceLabel,
     ariaLabel,

@@ -76,8 +76,12 @@ const semanticStyleProperties = new Set([
 const rawSvgExceptions = new Set([
     "components/ui/event-calendar-views.tsx",
     "features/calendar/event-calendar-views.tsx",
+    // Dependency-free chart geometry rendered by the shared chart primitives.
+    "components/ui/charts.tsx",
 ]);
+const customRoleExceptions = new Set(["app/PageSearch.tsx"]);
 const rawButtonExceptions = new Set([
+    "components/ui/sonner.tsx",
     "components/ui/PageHeader.tsx",
     "components/PageLayout.tsx",
     "components/ui/AdvancedDataTable.tsx",

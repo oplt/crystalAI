@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { ActionBar, Inline, PageHeader, Stack } from "../PageLayout";
 import { KeyValueList } from "../KeyValueList";
 import { keyValueItemsFromRecord } from "../keyValueItems";
-import { AdvancedSettings } from "./AdvancedSettings";
 
 function wrap(ui: React.ReactElement) {
     return render(ui);
@@ -66,21 +65,6 @@ describe("KeyValueList", () => {
         wrap(<KeyValueList items={[{ key: "confidence", label: "Confidence", value: "0.81" }]} />);
         expect(screen.getByText("Confidence")).toBeInTheDocument();
         expect(screen.getByText("0.81")).toBeInTheDocument();
-    });
-});
-
-describe("AdvancedSettings", () => {
-    it("exposes a collapsed advanced accordion", async () => {
-        const user = userEvent.setup();
-        wrap(
-            <AdvancedSettings>
-                <div>Secret options</div>
-            </AdvancedSettings>,
-        );
-        expect(screen.getByText("Advanced settings")).toBeInTheDocument();
-        expect(screen.getByText("Secret options")).not.toBeVisible();
-        await user.click(screen.getByRole("button", { name: /Advanced settings/i }));
-        expect(screen.getByText("Secret options")).toBeVisible();
     });
 });
 

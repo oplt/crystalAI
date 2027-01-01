@@ -33,7 +33,7 @@ export function useInspectionHistory(
     });
 }
 
-export function useInspectionDetail(inspectionId: string) {
+function useInspectionDetail(inspectionId: string) {
     const statusQuery = useQuery({
         queryKey: queryKeys.crystal.inspection(inspectionId),
         queryFn: ({ signal }) => crystalApi.getInspection(inspectionId, signal),

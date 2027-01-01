@@ -1,7 +1,7 @@
 import { apiFetch } from "@/lib/api";
-import { logout, me, type AuthResponse, type AuthUser, type MfaSetup } from "@/shared/auth/authApi";
+import type { AuthResponse, MfaSetup } from "@/shared/auth/authApi";
 
-export { logout, me, type AuthResponse, type AuthUser, type MfaSetup };
+export type { AuthResponse, MfaSetup };
 
 export async function signUp(payload: {
     email: string;

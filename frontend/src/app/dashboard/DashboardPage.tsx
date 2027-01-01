@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Camera, ChevronRight, CircleAlert, CircleX, Eye, Factory, Play, Loader2 } from "lucide-react";
 import {
     crystalApi,
@@ -22,9 +22,14 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { ROUTES } from "@/lib/routePaths";
 import { formatLatency } from "@/features/crystal/components/inspectionMetrics";
 import { useCrystalAnalytics, type AnalyticsPeriod } from "@/features/crystal/hooks/useCrystalAnalytics";
-import { useCrystalCameraHealth, useCrystalCameraPreview, useCrystalCameras } from "@/features/crystal/hooks/useCrystalCameras";
+import {
+    useCrystalCameraHealth,
+    useCrystalCameraPreview,
+    useCrystalCameras,
+} from "@/features/crystal/hooks/useCrystalCameras";
 import { useCrystalCameraStream } from "@/features/crystal/hooks/useCrystalCameraStream";
 import { useObjectUrl } from "@/features/crystal/hooks/useObjectUrl";
+import type { RuntimeDetection } from "@/lib/generated/types";
 import { DetectionOverlay } from "@/features/crystal/components/DetectionOverlay";
 import { crystalErrorPresentation } from "@/features/crystal/utils";
 
@@ -70,6 +75,107 @@ function stationPreviewStatus(
     return { live, label: live ? "Live" : sentenceCase(status) };
 }
 
+function StationPreviewMedia({
+    camera,
+    imageUrl,
+    live,
+    detections,
+    imageWidth,
+    imageHeight,
+    placeholder,
+}: {
+    camera: CrystalCamera;
+    imageUrl?: string;
+    live: boolean;
+    detections: readonly RuntimeDetection[];
+    imageWidth?: number;
+    imageHeight?: number;
+    placeholder: string;
+}) {
+    const alt = `${live ? "Live view" : "Last image"} from ${camera.name}`;
+    let content;
+    if (!imageUrl) {
+        content = (
+            <div className="grid place-content-center justify-items-center gap-2 text-sm text-muted-foreground">
+                <Camera aria-hidden="true" className="size-8" />
+                <span>{placeholder}</span>
+            </div>
+        );
+    } else if (detections.length > 0) {
+        content = (
+            <DetectionOverlay
+                imageUrl={imageUrl}
+                alt={alt}
+                detections={detections}
+                imageWidth={imageWidth}
+                imageHeight={imageHeight}
+                className="size-full object-cover"
+            />
+        );
+    } else {
+        content = <img src={imageUrl} alt={alt} className="size-full object-cover" />;
+    }
+    return (
+        <>
+            <div className="relative grid aspect-[16/9] overflow-hidden rounded-sm border border-border bg-muted">
+                {content}
+                {imageUrl && !live ? (
+                    <Badge variant="warning" className="absolute left-2 top-2">
+                        Saved image, not live
+                    </Badge>
+                ) : null}
+            </div>
+            <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
+                <span>{camera.name}</span>
+                <span>{camera.source_type.toUpperCase()}</span>
+                {detections.length > 0 && (
+                    <span className="text-success-deep">
+                        {detections.length} detection{detections.length !== 1 ? "s" : ""}
+                    </span>
+                )}
+            </div>
+        </>
+    );
+}
+
+function RuntimeStatus({ live, label }: { live: boolean; label: string }) {
+    return (
+        <span
+            className={`inline-flex items-center gap-1.5 text-xs font-medium ${live ? "text-success-deep" : "text-muted-foreground"}`}
+        >
+            <span className={`size-2 rounded-full ${live ? "bg-success" : "bg-muted-foreground"}`} />
+            {label}
+        </span>
+    );
+}
+
+function RunDetectionButton({
+    pending,
+    disabled,
+    onStart,
+}: {
+    pending: boolean;
+    disabled: boolean;
+    onStart: () => void;
+}) {
+    return (
+        <Button
+            variant="outline"
+            size="sm"
+            onClick={onStart}
+            disabled={pending || disabled}
+            title="Start continuous inference runtime"
+        >
+            {pending ? (
+                <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+            ) : (
+                <Play aria-hidden="true" className="size-3.5" />
+            )}
+            {pending ? "Starting…" : "Run detection"}
+        </Button>
+    );
+}
+
 function StationPreview({ camera, stationName }: { camera: CrystalCamera; stationName: string }) {
     const enabled = camera.status !== "inactive";
     const sourceKey = `${camera.source_type}:${JSON.stringify(camera.source_config_json)}`;
@@ -88,18 +194,14 @@ function StationPreview({ camera, stationName }: { camera: CrystalCamera; statio
         onSuccess: (data) => {
             toast.success(data.message || "Detection runtime started");
             queryClient.invalidateQueries({ queryKey: ["crystal", "cameras"] });
-            queryClient.invalidateQueries({
-                queryKey: ["crystal", "camera-health", camera.id],
-            });
+            queryClient.invalidateQueries({ queryKey: ["crystal", "camera-health", camera.id] });
         },
         onError: (error) => {
-            const message = error instanceof Error ? error.message : "Failed to start runtime";
-            toast.error(message);
+            toast.error(error instanceof Error ? error.message : "Failed to start runtime");
         },
     });
-    const detections = healthQuery.data?.latest_result?.detections ?? [];
-    const imgWidth = healthQuery.data?.latest_result?.image_width;
-    const imgHeight = healthQuery.data?.latest_result?.image_height;
+    const latest = healthQuery.data?.latest_result;
+    const detections = latest?.detections ?? [];
     return (
         <Card className="overflow-hidden">
             <CardHeader className="flex-row items-center justify-between gap-2">
@@ -107,66 +209,24 @@ function StationPreview({ camera, stationName }: { camera: CrystalCamera; statio
                     {stationName}
                 </CardTitle>
                 <div className="flex items-center gap-2">
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => startRuntime.mutate()}
-                        disabled={startRuntime.isPending || !enabled}
-                        title="Start continuous inference runtime"
-                    >
-                        {startRuntime.isPending ? (
-                            <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
-                        ) : (
-                            <Play aria-hidden="true" className="size-3.5" />
-                        )}
-                        {startRuntime.isPending ? "Starting…" : "Run detection"}
-                    </Button>
-                    <span
-                        className={`inline-flex items-center gap-1.5 text-xs font-medium ${live ? "text-success-deep" : "text-muted-foreground"}`}
-                    >
-                        <span className={`size-2 rounded-full ${live ? "bg-success" : "bg-muted-foreground"}`} />
-                        {label}
-                    </span>
+                    <RunDetectionButton
+                        pending={startRuntime.isPending}
+                        disabled={!enabled}
+                        onStart={() => startRuntime.mutate()}
+                    />
+                    <RuntimeStatus live={live} label={label} />
                 </div>
             </CardHeader>
             <CardContent className="pt-0">
-                <div className="relative grid aspect-[16/9] overflow-hidden rounded-sm border border-border bg-muted">
-                    {imageUrl ? (
-                        detections.length > 0 ? (
-                            <DetectionOverlay
-                                imageUrl={imageUrl}
-                                alt={`${live ? "Live view" : "Last image"} from ${camera.name}`}
-                                detections={detections}
-                                imageWidth={imgWidth}
-                                imageHeight={imgHeight}
-                                className="size-full object-cover"
-                            />
-                        ) : (
-                            <img
-                                src={imageUrl}
-                                alt={`${live ? "Live view" : "Last image"} from ${camera.name}`}
-                                className="size-full object-cover"
-                            />
-                        )
-                    ) : (
-                        <div className="grid place-content-center justify-items-center gap-2 text-sm text-muted-foreground">
-                            <Camera aria-hidden="true" className="size-8" />
-                            <span>{previewPlaceholder(enabled, Boolean(stream.error), stream.isLoading)}</span>
-                        </div>
-                    )}
-                    {imageUrl && !live ? (
-                        <Badge variant="warning" className="absolute left-2 top-2">
-                            Saved image, not live
-                        </Badge>
-                    ) : null}
-                </div>
-                <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-                    <span>{camera.name}</span>
-                    <span>{camera.source_type.toUpperCase()}</span>
-                    {detections.length > 0 && (
-                        <span className="text-success-deep">{detections.length} detection{detections.length !== 1 ? "s" : ""}</span>
-                    )}
-                </div>
+                <StationPreviewMedia
+                    camera={camera}
+                    imageUrl={imageUrl}
+                    live={live}
+                    detections={detections}
+                    imageWidth={latest?.image_width}
+                    imageHeight={latest?.image_height}
+                    placeholder={previewPlaceholder(enabled, Boolean(stream.error), stream.isLoading)}
+                />
             </CardContent>
         </Card>
     );
@@ -296,24 +356,30 @@ function RecentAttention({ inspections, period }: { inspections: CrystalInspecti
     );
 }
 
-function AnalyticsKpiGrid({ analytics }: { analytics: CrystalInspectionAnalyticsSummary | undefined }) {
+function excludedCounts(counts: CrystalInspectionAnalyticsSummary["counts"]): string[] {
+    const excluded: string[] = [];
+    if (counts.review) excluded.push(`${counts.review.toLocaleString()} in review`);
+    if (counts.error) excluded.push(`${counts.error.toLocaleString()} with errors`);
+    if (counts.pending) excluded.push(`${counts.pending.toLocaleString()} pending`);
+    return excluded;
+}
+
+function buildKpiCards(analytics: CrystalInspectionAnalyticsSummary | undefined) {
     const counts = analytics?.counts ?? ZERO_COUNTS;
-    const yieldPct = analytics?.operational_yield_pct ?? null;
-    const excluded = [
-        counts.review ? `${counts.review.toLocaleString()} in review` : "",
-        counts.error ? `${counts.error.toLocaleString()} with errors` : "",
-        counts.pending ? `${counts.pending.toLocaleString()} pending` : "",
-    ].filter(Boolean);
-    const cards = [
+    const yieldPct = analytics?.operational_yield_pct;
+    const excluded = excludedCounts(counts);
+    const passRateHint = excluded.length > 0 ? `Not counted: ${excluded.join(", ")}` : "Passed vs. rejected";
+    const passRate = yieldPct == null ? "—" : `${yieldPct.toFixed(1)}%`;
+    return [
         ["Inspections", counts.total.toLocaleString(), `${counts.completed.toLocaleString()} completed`],
-        [
-            "Pass rate",
-            yieldPct == null ? "—" : `${yieldPct.toFixed(1)}%`,
-            excluded.length ? `Not counted: ${excluded.join(", ")}` : "Passed vs. rejected",
-        ],
+        ["Pass rate", passRate, passRateHint],
         ["Rejected", counts.failed.toLocaleString(), `${counts.passed.toLocaleString()} passed`],
         ["Avg. analysis time", formatLatency(analytics?.average_inference_ms), "Per inspection"],
     ] as const;
+}
+
+function AnalyticsKpiGrid({ analytics }: { analytics: CrystalInspectionAnalyticsSummary | undefined }) {
+    const cards = buildKpiCards(analytics);
     return (
         <div className="grid w-full min-w-0 grid-cols-2 items-stretch gap-[var(--layout-gap,0.75rem)] @min-[640px]/page-content:grid-cols-4">
             {cards.map(([label, value, hint]) => (

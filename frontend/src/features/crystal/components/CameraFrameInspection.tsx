@@ -76,11 +76,13 @@ export function CameraFrameInspection({ camera }: { camera: CrystalCamera }) {
                     {stream.error ? (
                         <ErrorState
                             title="Camera frame unavailable"
-                            description={crystalErrorPresentation(
-                                stream.error,
-                                "Camera frame unavailable",
-                                "The live camera frame could not be loaded.",
-                            ).description}
+                            description={
+                                crystalErrorPresentation(
+                                    stream.error,
+                                    "Camera frame unavailable",
+                                    "The live camera frame could not be loaded.",
+                                ).description
+                            }
                         />
                     ) : stream.frame ? (
                         <p className="text-sm text-muted-foreground">Latest camera frame ready to inspect.</p>

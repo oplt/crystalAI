@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Camera, Play, Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { crystalApi } from "@/api/crystal";
 import type { CrystalCamera, CrystalRuntimeEventResult } from "@/api/crystal";
 import { EmptyState, ErrorState, LoadingState } from "@/components/Feedback";
@@ -133,52 +133,26 @@ export function CameraPreview({ camera, result }: CameraPreviewProps) {
         },
     });
 
+    const toggleLive = () => {
+        if (!liveRequested) stream.retry();
+        setLiveRequested((value) => !value);
+    };
+
     return (
         <SectionCard
             descriptionAsTooltip
             title="Live camera preview"
             description="Saved cameras connect automatically while the app is open. Stopping this preview pauses viewing; background capture continues. Detection overlays are available on saved inspection snapshots."
             action={
-                <div className="flex flex-wrap gap-2">
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={camera.status === "inactive" || startRuntime.isPending}
-                        onClick={() => startRuntime.mutate()}
-                        title="Start continuous inference runtime"
-                    >
-                        {startRuntime.isPending ? (
-                            <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
-                        ) : (
-                            <Play aria-hidden="true" className="size-3.5" />
-                        )}
-                        {startRuntime.isPending ? "Starting…" : "Run detection"}
-                    </Button>
-                    <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={camera.status === "inactive"}
-                        onClick={() => {
-                            if (!liveRequested) stream.retry();
-                            setLiveRequested((value) => !value);
-                        }}
-                    >
-                        {liveEnabled ? "Stop preview" : "Start live preview"}
-                    </Button>
-                    {!liveEnabled && (
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void previewQuery.refetch()}
-                            disabled={previewQuery.isFetching}
-                        >
-                            Refresh preview
-                        </Button>
-                    )}
-                </div>
+                <CameraPreviewActions
+                    inactive={camera.status === "inactive"}
+                    runtimePending={startRuntime.isPending}
+                    onStartRuntime={() => startRuntime.mutate()}
+                    liveEnabled={liveEnabled}
+                    onToggleLive={toggleLive}
+                    previewFetching={previewQuery.isFetching}
+                    onRefreshPreview={() => void previewQuery.refetch()}
+                />
             }
         >
             <PreviewContent
@@ -192,5 +166,51 @@ export function CameraPreview({ camera, result }: CameraPreviewProps) {
                 onRetry={retry}
             />
         </SectionCard>
+    );
+}
+
+function CameraPreviewActions({
+    inactive,
+    runtimePending,
+    onStartRuntime,
+    liveEnabled,
+    onToggleLive,
+    previewFetching,
+    onRefreshPreview,
+}: {
+    inactive: boolean;
+    runtimePending: boolean;
+    onStartRuntime: () => void;
+    liveEnabled: boolean;
+    onToggleLive: () => void;
+    previewFetching: boolean;
+    onRefreshPreview: () => void;
+}) {
+    return (
+        <div className="flex flex-wrap gap-2">
+            <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={inactive || runtimePending}
+                onClick={onStartRuntime}
+                title="Start continuous inference runtime"
+            >
+                {runtimePending ? (
+                    <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                ) : (
+                    <Play aria-hidden="true" className="size-3.5" />
+                )}
+                {runtimePending ? "Starting…" : "Run detection"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={inactive} onClick={onToggleLive}>
+                {liveEnabled ? "Stop preview" : "Start live preview"}
+            </Button>
+            {!liveEnabled && (
+                <Button type="button" size="sm" variant="outline" onClick={onRefreshPreview} disabled={previewFetching}>
+                    Refresh preview
+                </Button>
+            )}
+        </div>
     );
 }

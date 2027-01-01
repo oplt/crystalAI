@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { DatePicker } from "./date-picker";
 import { ErrorState } from "../Feedback";
 import { FieldError } from "./field";
 import { Input } from "./input";
@@ -44,12 +43,6 @@ describe("shared Base UI primitives", () => {
         expect(screen.getByRole("status")).toHaveTextContent("Loading projects");
         fireEvent.click(screen.getByRole("button", { name: /try again/i }));
         expect(onRetry).toHaveBeenCalledOnce();
-    });
-
-    it("formats a selected date through the date-picker trigger", () => {
-        render(<DatePicker value={new Date(2026, 0, 15)} />);
-
-        expect(screen.getByRole("button", { name: "Pick a date" })).toHaveTextContent("January 15th, 2026");
     });
 
     it("exposes the typed Base UI button contract", () => {

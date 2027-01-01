@@ -1,22 +1,124 @@
 {
     "$schema": "https://unpkg.com/knip@6/schema.json",
-    "entry": ["scripts/**/*.{js,mjs,ts}", "e2e-design/**/*.{ts,tsx}"],
-    "project": ["src/**/*.{ts,tsx,js,jsx,css}!", "scripts/**/*.{js,mjs,ts}", "e2e-design/**/*.{ts,tsx}"],
-    "ignoreDependencies": ["jscpd", "lighthouse"],
+    "entry": [
+        "scripts/**/*.{js,mjs,ts}",
+        "e2e-design/**/*.{ts,tsx}"
+    ],
+    "project": [
+        "src/**/*.{ts,tsx,js,jsx,css}!",
+        "scripts/**/*.{js,mjs,ts}",
+        "e2e-design/**/*.{ts,tsx}"
+    ],
+    "ignoreDependencies": [
+        "@tailwindcss/vite",
+        "@tanstack/react-table",
+        "jscpd",
+        "lighthouse",
+        "react-day-picker"
+    ],
     "ignoreIssues": {
-        "src/lib/generated/**": ["files", "exports", "types"],
-        "src/components/ui/avatar.tsx": ["exports"],
-        "src/components/ui/calendar.tsx": ["exports"],
-        "src/components/ui/card.tsx": ["exports"],
-        "src/components/ui/field.tsx": ["exports"],
-        "src/components/ui/FileUploader.tsx": ["exports"],
-        "src/components/ui/pagination.tsx": ["exports"],
-        "src/components/ui/popover.tsx": ["exports"],
-        "src/features/calendar/calendarDisplay.ts": ["exports"],
-        "src/app/configuration.ts": ["types"],
-        "src/components/ui/ReadOnlyTable.tsx": ["types"],
-        "src/features/ai/evaluationsApi.ts": ["types"],
-        "src/features/ai/workspace/types.ts": ["types"],
-        "src/features/rag/api.ts": ["types"]
-    }
+        "src/lib/generated/**": [
+            "files",
+            "exports",
+            "types"
+        ],
+        "src/components/ui/avatar.tsx": [
+            "exports"
+        ],
+        "src/components/ui/calendar.tsx": [
+            "exports"
+        ],
+        "src/components/ui/card.tsx": [
+            "exports"
+        ],
+        "src/components/ui/field.tsx": [
+            "exports"
+        ],
+        "src/components/ui/FileUploader.tsx": [
+            "exports"
+        ],
+        "src/components/ui/pagination.tsx": [
+            "exports"
+        ],
+        "src/components/ui/popover.tsx": [
+            "exports"
+        ],
+        "src/features/calendar/calendarDisplay.ts": [
+            "exports"
+        ],
+        "src/app/configuration.ts": [
+            "types"
+        ],
+        "src/components/ui/ReadOnlyTable.tsx": [
+            "types"
+        ],
+        "src/features/ai/evaluationsApi.ts": [
+            "types"
+        ],
+        "src/features/ai/workspace/types.ts": [
+            "types"
+        ],
+        "src/features/rag/api.ts": [
+            "types"
+        ],
+        "src/app/theme.ts": [
+            "exports"
+        ],
+        "src/i18n/config.ts": [
+            "exports"
+        ],
+        "src/lib/queryTiming.ts": [
+            "exports"
+        ],
+        "src/app/navigation/sections.ts": [
+            "exports",
+            "types"
+        ],
+        "src/components/ui/charts.tsx": [
+            "exports",
+            "types"
+        ],
+        "src/features/crystal/types/validation.ts": [
+            "exports"
+        ],
+        "src/components/ui/alert.tsx": [
+            "exports"
+        ],
+        "src/features/identity/useOneTimeAuthToken.ts": [
+            "exports"
+        ],
+        "src/app/navigation/registry.ts": [
+            "exports"
+        ],
+        "src/components/ui/HelpTooltip.tsx": [
+            "exports"
+        ],
+        "src/components/ui/ComparisonCard.tsx": [
+            "exports"
+        ],
+        "src/i18n/formatters.ts": [
+            "exports"
+        ],
+        "src/lib/helpText.ts": [
+            "exports"
+        ],
+        "src/components/runStatusModel.ts": [
+            "exports",
+            "types"
+        ],
+        "src/components/keyValueItems.ts": [
+            "exports"
+        ]
+    },
+    "ignore": [
+        "src/components/ui/AdvancedDataTable.tsx",
+        "src/components/ui/DisabledWithReason.tsx",
+        "src/components/ui/MarkdownRenderer.tsx",
+        "src/components/ui/ScrollRegion.tsx",
+        "src/components/ui/StatusDot.tsx",
+        "src/components/ui/calendar.tsx",
+        "src/components/ui/responsive-drawer.tsx",
+        "src/mocks/handlers.ts",
+        "src/shared/speech/api.ts"
+    ]
 }

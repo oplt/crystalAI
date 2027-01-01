@@ -1,4 +1,4 @@
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 type Notification = { message: string; severity?: "error" | "warning" | "info" | "success" };
 

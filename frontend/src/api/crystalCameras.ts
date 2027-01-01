@@ -53,8 +53,7 @@ export const crystalCameraApi = {
             cache: "no-store",
         }),
     startCameraRuntime: (cameraId: string) =>
-        apiFetch<CrystalRuntimeStartResponse>(
-            `/crystal/cameras/${encodeURIComponent(cameraId)}/runtime/start`,
-            { method: "POST" },
-        ),
+        apiFetch<CrystalRuntimeStartResponse>(`/crystal/cameras/${encodeURIComponent(cameraId)}/runtime/start`, {
+            method: "POST",
+        }),
 };

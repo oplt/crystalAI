@@ -105,8 +105,7 @@ function importSchema(task: string): z.ZodType<Omit<CrystalTrainingJobImportInpu
 function testSampleCount(job: CrystalTrainingJob) {
     const items = job.dataset_snapshot_json?.items;
     return Array.isArray(items)
-        ? items.filter((item) => item && typeof item === "object" && "split" in item && item.split === "test")
-              .length
+        ? items.filter((item) => item && typeof item === "object" && "split" in item && item.split === "test").length
         : 0;
 }
 
@@ -135,12 +134,12 @@ export function ExternalTrainingImportForm({ job, onSuccess }: { job: CrystalTra
             {metrics.map((item) => (
                 <TextField key={item.name} {...item} type="number" step="any" min={0} max={1} required />
             ))}
-            {classification ? (
-                <input type="hidden" name="sampleCount" value={testSampleCount(job)} />
-            ) : null}
+            {classification ? <input type="hidden" name="sampleCount" value={testSampleCount(job)} /> : null}
             {requiresMetadata ? (
                 <Field>
-                    <FieldLabel htmlFor={metadataId}>{anomaly ? "Calibration metadata JSON" : "Model metadata JSON"}</FieldLabel>
+                    <FieldLabel htmlFor={metadataId}>
+                        {anomaly ? "Calibration metadata JSON" : "Model metadata JSON"}
+                    </FieldLabel>
                     <Textarea id={metadataId} name="metadata" required maxLength={32768} />
                     <p className="text-sm text-muted-foreground">
                         Paste the metadata.json produced by the training package. It must match this job’s dataset

@@ -1,13 +1,10 @@
 import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Trash2, Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { crystalApi, type CrystalInspectionStatus } from "@/api/crystal";
-import { PageToolbar } from "@/components/PageLayout";
 import { RunStatusBadge } from "@/components/RunStatus";
 import { Button } from "@/components/ui/button";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { NativeSelect } from "@/components/ui/native-select";
 import { ReadOnlyTable, type ReadOnlyTableColumn } from "@/components/ui/ReadOnlyTable";
 import { ROUTES } from "@/lib/routePaths";
 import { queryKeys } from "@/lib/queryKeys";
@@ -26,53 +23,6 @@ const columns: readonly ReadOnlyTableColumn[] = [
 
 function inspectionPath(inspectionId: string): string {
     return ROUTES.crystalInspection.replace(":inspectionId", encodeURIComponent(inspectionId));
-}
-
-export function HistoryFilters({
-    decision,
-    execution,
-    onDecisionChange,
-    onExecutionChange,
-}: {
-    decision: string;
-    execution: string;
-    onDecisionChange: (value: string) => void;
-    onExecutionChange: (value: string) => void;
-}) {
-    return (
-        <PageToolbar aria-label="Inspection filters">
-            <FieldGroup className="flex min-w-0 flex-row flex-wrap gap-2">
-                <Field className="w-auto">
-                    <FieldLabel htmlFor="crystal-history-decision">Decision</FieldLabel>
-                    <NativeSelect
-                        id="crystal-history-decision"
-                        value={decision}
-                        onChange={(event) => onDecisionChange(event.target.value)}
-                    >
-                        <option value="">All decisions</option>
-                        <option value="PASS">PASS</option>
-                        <option value="FAIL">FAIL</option>
-                        <option value="REVIEW">REVIEW</option>
-                        <option value="ERROR">ERROR</option>
-                    </NativeSelect>
-                </Field>
-                <Field className="w-auto">
-                    <FieldLabel htmlFor="crystal-history-execution">Execution</FieldLabel>
-                    <NativeSelect
-                        id="crystal-history-execution"
-                        value={execution}
-                        onChange={(event) => onExecutionChange(event.target.value)}
-                    >
-                        <option value="">All executions</option>
-                        <option value="QUEUED">QUEUED</option>
-                        <option value="RUNNING">RUNNING</option>
-                        <option value="COMPLETED">COMPLETED</option>
-                        <option value="FAILED">FAILED</option>
-                    </NativeSelect>
-                </Field>
-            </FieldGroup>
-        </PageToolbar>
-    );
 }
 
 function DeleteInspectionButton({ inspectionId }: { inspectionId: string }) {
@@ -102,11 +52,7 @@ function DeleteInspectionButton({ inspectionId }: { inspectionId: string }) {
             title="Delete inspection"
             className="text-destructive hover:text-destructive"
         >
-            {deleteMutation.isPending ? (
-                <Loader2 className="size-4 animate-spin" />
-            ) : (
-                <Trash2 className="size-4" />
-            )}
+            {deleteMutation.isPending ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
         </Button>
     );
 }

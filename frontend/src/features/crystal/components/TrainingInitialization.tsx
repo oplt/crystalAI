@@ -85,7 +85,8 @@ export function TrainingInitialization({
                         />
                     ) : null}
                     <p className="text-sm text-muted-foreground">
-                        Fine-tuning starts a new optimizer. A different class count adapts a supported classification or detection head. With the same class count, IDs and names must match.
+                        Fine-tuning starts a new optimizer. A different class count adapts a supported classification or
+                        detection head. With the same class count, IDs and names must match.
                     </p>
                 </>
             )}

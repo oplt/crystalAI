@@ -31,7 +31,7 @@ type CameraFormSectionProps = {
     error?: string | null;
 };
 
-export function CameraFormSection({
+function CameraFormSection({
     editing,
     stations,
     stationsLoading,

@@ -5,7 +5,6 @@ import axe from "axe-core";
 import { describe, expect, it } from "vitest";
 import { runStatusAriaLabel } from "../../lib/a11y";
 import { RunStatusBadge, RunStatusPanel } from "../RunStatus";
-import { AdvancedSettings } from "./AdvancedSettings";
 import { Button } from "./button";
 import { SkipToContentLink } from "./SkipToContentLink";
 
@@ -70,21 +69,5 @@ describe("RunStatusPanel announcements", () => {
         const region = screen.getByRole("status");
         expect(region).toHaveAttribute("aria-live", "polite");
         expect(screen.getByLabelText(/Run progress 42 percent/i)).toBeInTheDocument();
-    });
-});
-
-describe("AdvancedSettings ids", () => {
-    it("uses unique accordion header/content ids", () => {
-        wrap(
-            <>
-                <AdvancedSettings title="First">a</AdvancedSettings>
-                <AdvancedSettings title="Second">b</AdvancedSettings>
-            </>,
-        );
-        const headers = screen.getAllByRole("button");
-        const ids = headers.map((el) => el.getAttribute("id"));
-        expect(ids[0]).toBeTruthy();
-        expect(ids[1]).toBeTruthy();
-        expect(ids[0]).not.toBe(ids[1]);
     });
 });

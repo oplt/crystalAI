@@ -46,19 +46,11 @@ export function supportedTrainingVersions(versions: readonly CrystalDatasetVersi
         )
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
-export function readyTrainingProviders(module: CrystalModule | undefined) {
-    return ["external", "local", "kaggle", "colab"]
-        .filter((name) => {
-            const provider = module?.providers?.[name];
-            return provider?.enabled && provider.ready;
-        })
-        .map((name) => ({ id: name, name: trainingProviderLabel(name) }));
-}
-
-export const ALL_TRAINING_PROVIDERS = ["local", "external", "kaggle", "colab"] as const;
-
 export function allTrainingProviders() {
-    return ALL_TRAINING_PROVIDERS.map((name) => ({ id: name, name: trainingProviderLabel(name) }));
+    return (["local", "external", "kaggle", "colab"] as const).map((name) => ({
+        id: name,
+        name: trainingProviderLabel(name),
+    }));
 }
 
 const FALLBACK_DETECTION_BASES = [

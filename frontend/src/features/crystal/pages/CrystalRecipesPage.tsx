@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Plus, Save, Trash2, FileUp, Workflow, Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { crystalApi, type CrystalRecipe, type CrystalRecipeVersion } from "@/api/crystal";
 import { PageShell, Stack } from "@/components/PageLayout";
 import { Button } from "@/components/ui/button";

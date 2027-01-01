@@ -25,7 +25,7 @@ type StationFormSectionProps = {
     error?: string | null;
 };
 
-export function StationFormSection({
+function StationFormSection({
     editing,
     draft,
     onDraftChange,

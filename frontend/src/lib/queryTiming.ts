@@ -24,7 +24,6 @@ export const QUERY_STALE_TIMES = {
     aiRuns: 30_000,
 } as const;
 
-export const NOTIFICATIONS_REFETCH_INTERVAL_MS = 60_000;
 export const QUERY_GC_TIME_MS = 10 * 60_000;
 export const CRYSTAL_EVIDENCE_GC_TIME_MS = 2 * 60_000;
 

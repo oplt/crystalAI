@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { GraduationCap } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { crystalApi, type CrystalModule } from "@/api/crystal";
 import { PageHeader, PageShell, Stack } from "@/components/PageLayout";
 import { Button } from "@/components/ui/button";
